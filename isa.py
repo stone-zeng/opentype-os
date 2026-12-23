@@ -2,15 +2,17 @@
 
 BASE = 16
 BANKS = 4
-SIZE = 1024
 ABC = "0123456789ABCDEFGHIJKLMNOPQRSTUV"
+# Extend the high digit while keeping the original base-32 addresses.
+HIABC = ABC + "WXYZabcd"
+SIZE = 32 * len(HIABC)
 BYTES = (0, *range(32, 127))
 BRANCH = "JT|&"
 IMM = '="'
 
 
 def addr(n: int) -> str:
-    return ABC[n // 32] + ABC[n % 32]
+    return HIABC[n // 32] + ABC[n % 32]
 
 
 class Image:

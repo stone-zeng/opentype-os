@@ -7,12 +7,13 @@ branches, I/O, file searches, and writes take place in the shaper.
 
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from itertools import product
 from typing import Any
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
 from guest import image
-from isa import ABC, BANKS, BASE, BRANCH, BYTES, IMM, SIZE
+from isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, SIZE
 from ot import Assembler, GlyphSet
 
 # A field maps a value to the glyph that stores it. Glyph inputs also
@@ -66,7 +67,7 @@ def apply(first: GlyphSet, actions: Iterable[int], ahead: Iterable[GlyphSet] = (
 SLOTS = BANKS
 ROW = 48
 RAM = 40
-SCREEN = 64
+SCREEN = 65
 STEPS = 3072
 QUANTUM = 32
 USER_STEPS = 32
@@ -114,10 +115,12 @@ states = {
     "ir": BYTES,
     "im": BYTES,
     "high": BYTES,
+    **{key: D for key in ("aux0", "aux1", "aux2", "aux3")},
 }
 reg = {k: field(k, r) for k, r in states.items()}
 word = "azjk"
 private = "rhil"
+aux = ("aux0", "aux1", "aux2", "aux3")
 F, A, B, X, Y, R = (reg[k] for k in "fabxyr")
 reg["m"] = field("shared0", D)
 reg["n"] = field("shared1", D)
@@ -164,8 +167,8 @@ for i, p in rom_pc.items():
     next_pc[p] = rom_pc.get(i + width, done)
     if op in BRANCH + "^":
         u, v = PROG[i + 1 : i + 3]
-        if u in ABC and v in ABC:
-            jump_target[p] = 32 * ABC.index(u) + ABC.index(v)
+        if u in HIABC and v in ABC:
+            jump_target[p] = 32 * HIABC.index(u) + ABC.index(v)
 
 CAP = ROW - BASE - 1
 dyn = field("ip", range(CAP))
@@ -290,41 +293,43 @@ def immediate(op: str, compare: bool = False) -> int:
 
 
 def carry_alu(op: str) -> list[int]:
+    # Inspect the three carry bits before changing any byte, then write all
+    # four lanes at once. The uppermost bit is discarded on overflow.
+    if op == "D":
+        rules = []
+        for bits in product((0, 1), repeat=3):
+            ins = [vals(reg[k])[b * 128 : b * 128 + 128] for k, b in zip(word, bits)]
+            acts = [
+                (i + 1, move(reg[k], reg[k], lambda n, c=c: (n * 2 + c) % 256))
+                for i, (k, c) in enumerate(zip(word, (0, *bits)))
+            ]
+            rules.append(chain([pc_all, *ins, vals(reg[word[-1]])], acts))
+        return [action(rules, [reg[k] for k in word])]
     actions = []
+    sign = 1 if op == "+" else -1
     for i in range(3, -1, -1):
         d = reg[word[i]]
         keys = word[: i + 1]
-        if op == "D":
-            fn = move(d, d, lambda n: n * 2 % 256)
-            if not i:
-                actions.append(fixed(keys, [(word[i], fn)]))
-            else:
-                bit = vals(reg[word[i - 1]])[128:]
-                ins, acts, fields = registers(
-                    keys,
-                    [(word[i], move(d, d, lambda n: (n * 2 + 1) % 256))],
-                    {word[i - 1]: bit},
-                )
-                actions.append(
-                    action(
-                        [
-                            chain([pc_all, *ins], acts),
-                            chain([pc_all, *[vals(q) for q in fields]], [(i + 1, fn)]),
-                        ],
-                        fields,
-                    )
-                )
-        else:
-            sign = 1 if op == "+" else -1
-            cond = {k: reg[k][255 if sign == 1 else 0] for k in keys[:-1]}
-            actions.append(
-                fixed(
-                    keys,
-                    [(word[i], move(d, d, lambda n, sign=sign: (n + sign) % 256))],
-                    cond,
-                )
-            )
+        cond = {k: reg[k][255 if sign == 1 else 0] for k in keys[:-1]}
+        actions.append(fixed(keys, [(word[i], move(d, d, lambda n: (n + sign) % 256))], cond))
     return actions
+
+
+def copy_word(src: Sequence[str], dst: Sequence[str]) -> int:
+    """A four-lane transfer only needs to locate the two words once."""
+    effects = []
+    for u, v in zip(src, dst, strict=True):
+        first = order.index(u) < order.index(v)
+        effects.extend(
+            [
+                (u, move(reg[u], send)),
+                (v, const(reg[v], empty)),
+                (u if first else v, write_link if first else read_link),
+                (u, move(send, reg[u])),
+                (v, move(receive, reg[v])),
+            ]
+        )
+    return fixed([*src, *dst], effects)
 
 
 def zero_high() -> int:
@@ -519,6 +524,19 @@ def access_disk() -> dict[str, list[int]]:
     }
 
 
+def advance(d: GlyphField, delta: int, *stops: int) -> int:
+    """Update a cursor and its boundary flag in a single transaction."""
+    step = move(d, d, lambda n: (n + delta) % len(d))
+    before = [d[(k - delta) % len(d)] for k in stops]
+    return action(
+        [
+            chain([pc_all, vals(F), before], [(1, put("f", 1)), (2, step)]),
+            chain([pc_all, vals(F), vals(d)], [(1, put("f", 0)), (2, step)]),
+        ],
+        [F, d],
+    )
+
+
 def assemble() -> int:
     handlers = {}
 
@@ -543,7 +561,7 @@ def assemble() -> int:
         newline(),
     )
     op("[", setreg("b", 0))
-    op("]", mutate("b", lambda i: (i + 1) % SLOTS), flag_if({"b": B[0]}))
+    op("]", advance(B, 1, 0))
     op("B", copy("a", "b", lambda i: (i - 48) % SLOTS))
     for c, k in [("G", "code"), ("V", "b")]:
         op(c, copy(k, "a", lambda n: n + 48), zero_high())
@@ -553,14 +571,10 @@ def assemble() -> int:
         op(c, copy("a", k))
     op("(", setreg("x", 0))
     op(")", setreg("x", BASE))
-    op(
-        ">",
-        mutate("x", lambda j: (j + 1) % SIZE),
-        flag_if({"x": [X[ROW - 1], X[SIZE - 1]]}),
-    )
+    op(">", advance(X, 1, ROW - 1, SIZE - 1))
     op("<", mutate("x", lambda j: (j - 1) % SIZE))
     op("{", setreg("y", 0))
-    op("}", mutate("y", lambda j: (j + 1) % RAM), flag_if({"y": Y[RAM - 1]}))
+    op("}", advance(Y, 1, RAM - 1))
     op("Y", copy("y", "s"))
     op("y", copy("s", "y"))
     for c in ",.:":
@@ -580,10 +594,12 @@ def assemble() -> int:
     for c, src, dst in [
         ("R", private, word),
         ("W", word, private),
+        ("w", word, aux),
+        ("v", aux, word),
         ("L", "mnop", word),
         ("S", word, "mnop"),
     ]:
-        steps = [copy(u, v) for u, v in zip(src, dst)]
+        steps = [copy_word(src, dst)]
         op(
             c,
             *(
@@ -592,6 +608,7 @@ def assemble() -> int:
                 else steps
             ),
         )
+    arithmetic(handlers)
     op("A", setreg("free", 0))
     op("F", setreg("free", 1), fixed(private, [(k, put(k, 0)) for k in private]))
     held = table(
@@ -653,9 +670,10 @@ def assemble() -> int:
 
 
 def boot() -> None:
+    # Only a leading tilde starts the machine; other input remains text.
     a.add(
         [
-            chain([raw[126]], [], back=[vis(raw, start)]),
+            chain([raw[126]], [], back=[vis(raw, start, ".notdef")]),
             apply(raw[126], [const(raw[126], start)]),
         ],
         vis(raw, start),
@@ -676,13 +694,10 @@ def boot() -> None:
         }
     )
     a.multi({g("allocRAM"): [ram[0]] * RAM})
-    # Put backing storage after the final input cell, keeping the serial
-    # port close to the CPU. The raw string stays editable at its own width.
+    # Allocate storage only after boot, keeping ordinary text unchanged.
     rhs = [g("init" + str(i)) for i in slots]
-    # Keep the common first file and the screen near the serial port.
     rhs.insert(1, g("display"))
     rhs.extend([*[reg[k][0] for k in "mnopuvwg"], reg["mailbox"][0], g("allocB")])
-    # Only allocate the machine after a boot marker. Plain text stays text.
     input_end = g("inputEnd")
     last = a.multi({v: [v, input_end] for v in raw.values()}, tag=None)
     a.add([chain([vals(raw)], [], ahead=[vals(raw)]), apply(vals(raw), [last])], vals(raw))
@@ -897,11 +912,11 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
     handlers["~"] = [return_pc(target)]
     nxt = {d: sub({v: target.get(k + d, done) for k, v in target.items()}) for d in [1, 2, 3]}
     jump = target_address(target)
-    sea = field("seek", range(32))
+    sea = field("seek", range(len(HIABC)))
     seek = action(
         [
             chain([scope, vals(X)], [(1, const(X, sea[i]))], ahead=[IM[ord(c)]])
-            for i, c in enumerate(ABC)
+            for i, c in enumerate(HIABC)
         ],
         [X, IM],
     )
@@ -923,7 +938,7 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
         cond = action([apply(scope, [jump], [F[int(c == "T")]]), apply(scope, [nxt[3]])], [F])
         rules.append(apply(scope, [cond], [IR[ord(c)]]))
     for op, src, dst, full in [("!", word, "uvwg", 0), ("?", "uvwg", word, 1)]:
-        transfer = [copy(u, v) for u, v in zip(src, dst)]
+        transfer = [copy_word(src, dst)]
         ready = action(
             [
                 apply(
@@ -999,9 +1014,9 @@ def render() -> None:
 
 
 def target_address(target: GlyphField) -> int:
-    prefix = field("br" + str(len(target)), range(32))
+    prefix = field("br" + str(len(target)), range(len(HIABC)))
     hi = action(
-        [apply(vals(target), [const(target, prefix[i])], [IM[ord(c)]]) for i, c in enumerate(ABC)]
+        [apply(vals(target), [const(target, prefix[i])], [IM[ord(c)]]) for i, c in enumerate(HIABC)]
         + [apply(vals(target), [const(target, fault)])],
         [IM],
     )
@@ -1200,3 +1215,116 @@ order = [
     "mailbox",
 ]
 assert set(order) == set(reg)
+
+
+def word_add() -> int:
+    wide = field("sum9", range(512))
+    carry = table(
+        [
+            chain(
+                [vals(wide)],
+                [at(move(wide, wide, lambda v: (v + 1) % 512))],
+                back=[vals(wide)[256:]],
+            )
+        ],
+        vals(wide),
+    )
+    steps = []
+    for i, (key, src) in enumerate(zip(word, private)):
+        steps.append((key, move(reg[key], wide)))
+        if i:
+            steps.append((key, carry))
+        # Two half-byte choices select a single-substitution shift for
+        # each lane. The ninth bit survives until the next carry is read.
+        rhs = reg[src]
+        for scale in [1, 16]:
+            rules = []
+            for digit in range(1, 16):
+                delta = scale * digit
+                shift = move(wide, wide, lambda n, delta=delta: (n + delta) % 512)
+                match = [rhs[n] for n in D if n // scale % 16 == digit]
+                rules.append(apply(vals(wide), [shift], [match]))
+            steps.append((key, table(rules, vis(wide, rhs))))
+    steps.extend((key, move(wide, reg[key], lambda n: n % 256)) for key in word)
+    return fixed(word, steps)
+
+
+def decimal_shift(divide: bool) -> int:
+    # Long division goes from MSB to LSB. Scaling runs in the other
+    # direction. A temporary glyph holds the byte and its carry together.
+    wide = field("radix10", range(2560))
+    steps = []
+    keys = word[::-1] if divide else word
+    for i, key in enumerate(keys):
+        lane = reg[key]
+        rules = []
+        for carry in range(10 if i else 1):
+            if divide:
+                op = move(lane, wide, lambda n, c=carry: n + 256 * c)
+                cond = {"ahead": [vals(wide)[carry::10]]} if i else {}
+            else:
+                op = move(lane, wide, lambda n, c=carry: n * 10 + c)
+                cond = {"back": [vals(wide)[carry * 256 : carry * 256 + 256]]} if i else {}
+            rules.append(chain([vals(lane)], [at(op)], **cond))
+        steps.append((key, table(rules, vis(wide, lane))))
+    if divide:
+        # The last remainder belongs to the low byte, which is the first
+        # lane in memory. Read it before restoring the quotient lanes.
+        digit = table(
+            [
+                chain(
+                    [
+                        vals(wide)[i::10],
+                        vals(wide),
+                        vals(wide),
+                        vals(wide),
+                        vals(reg["t"]),
+                    ],
+                    [(4, put("t", i))],
+                )
+                for i in range(10)
+            ],
+            vis(wide, reg["t"]),
+        )
+        steps.append(("a", digit))
+    reduce = (lambda v: v // 10) if divide else (lambda v: v % 256)
+    steps.extend((key, move(wide, reg[key], reduce)) for key in word)
+    return fixed(word, steps)
+
+
+def arithmetic(handlers: dict[str, list[int]]) -> None:
+    add = word_add()
+    invert = fixed(word, [(k, move(reg[k], reg[k], lambda n: 255 - n)) for k in word])
+    handlers["u"] = [add]
+    # ~(~A + P) equals A - P modulo 2**32.
+    handlers["s"] = [invert, add, invert]
+    handlers["N"] = [invert, *handlers["+"]]
+    handlers["M"] = [flag_if({"k": vals(reg["k"])[128:]})]
+    handlers["x"] = [decimal_shift(False)]
+    handlers["/"] = [decimal_shift(True)]
+    handlers["r"] = [mutate("a", lambda n: n ^ 48)]
+    handlers["z"] = [flag_if({"a": vals(A)[:10]})]
+    handlers["'"] = [advance(Y, -1, 0)]
+
+    # Preserve the input in AUX, then scan its bits from high to low.
+    # Each step doubles the partial product and optionally adds P.
+    multiply = [*handlers["w"], *handlers["_"]]
+    double = handlers["D"][0]
+    for key in reversed(aux):
+        source = reg[key]
+        byte_steps = []
+        for bit in range(7, -1, -1):
+            selected = [source[n] for n in D if n & (1 << bit)]
+            gated = action([apply(pc_all, [add], [selected])], [source])
+            byte_steps.extend([double, gated])
+        # Suppress a whole leading zero byte while the product is zero.
+        multiply.append(
+            action(
+                [
+                    chain([pc_all], [], ahead=[reg[k][0] for k in word] + [source[0]]),
+                    apply(pc_all, byte_steps),
+                ],
+                [*[reg[k] for k in word], source],
+            )
+        )
+    handlers["*"] = multiply

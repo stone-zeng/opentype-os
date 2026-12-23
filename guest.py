@@ -79,7 +79,9 @@ def assemble() -> Image:
             emit("=" + c)
             jump("T", "prefix_" + prefix + c)
         emit("=" + letters[-1])
-        jump("|", "error")
+        # Preserve the original ROM addresses while extending dispatch.
+        fallback = {"": "math_cmd", "m": "check_mul"}.get(prefix, "error")
+        jump("|", fallback)
         for c in reversed(letters):
             label("prefix_" + prefix + c)
             emit("},")
@@ -93,7 +95,7 @@ def assemble() -> Image:
     emit("GB)>>>")
     label("help_byte")
     emit("@=|")
-    jump("T", "newline")
+    jump("T", "more_help")
     emit("E>")
     jump("J", "help_byte")
 
@@ -323,8 +325,109 @@ def assemble() -> Image:
     label("newline")
     emit("#")
     jump("J", "input")
+    arithmetic(sh)
     return sh
 
 
 def image(sh: Image | None = None) -> dict[int, str]:
     return {0: "sh".ljust(BASE, "\0") + (sh or assemble()).link()}
+
+
+def arithmetic(sh: Image) -> None:
+    """Guest code only. The CPU sees bytes, flags, addresses and two words."""
+    emit, label, jump = sh.emit, sh.mark, sh.branch
+
+    def expect(c: str) -> None:
+        emit("=" + c)
+        jump("|", "error")
+
+    label("math_cmd")
+    emit("=a")
+    jump("T", "check_add")
+    expect("s")
+    emit("},")
+    expect("u")
+    emit("},")
+    expect("b")
+    jump("J", "operands")
+    label("check_add")
+    for c in "dd":
+        emit("},")
+        expect(c)
+    jump("J", "operands")
+    label("check_mul")
+    expect("u")
+    emit("},")
+    expect("l")
+
+    # Leave the first parsed integer in the auxiliary register, the
+    # second in the private word. Check delimiters before executing.
+    label("operands")
+    emit("},")
+    expect(" ")
+    jump("&", "number")
+    emit("w,")
+    expect(" ")
+    jump("&", "number")
+    emit("W,`")
+    jump("|", "error")
+    emit("{,=a")
+    jump("T", "do_add")
+    emit("=s")
+    jump("T", "do_sub")
+    emit("v*")
+    jump("J", "decimal")
+    label("do_add")
+    emit("vu")
+    jump("J", "decimal")
+    label("do_sub")
+    emit("vs")
+
+    # Print signed 32-bit decimal. The magnitude of INT_MIN is handled
+    # as unsigned, and zero goes through the loop once.
+    label("decimal")
+    emit("M")
+    jump("|", "digits")
+    emit('NW"-ER')
+    label("digits")
+    emit("{")
+    label("divide")
+    emit("/WCr.}R`")
+    jump("|", "divide")
+    label("backwards")
+    emit("',E")
+    jump("|", "backwards")
+    jump("J", "newline")
+
+    # Consume at least one digit after an optional sign. The caller checks
+    # the byte at Y when this routine returns. B holds the sign bit.
+    label("number")
+    emit("[},=-")
+    jump("|", "positive")
+    emit("]},")
+    jump("J", "digit")
+    label("positive")
+    emit("=+")
+    jump("|", "digit")
+    emit("},")
+    label("digit")
+    emit("rz")
+    jump("|", "error")
+    emit("W")
+    label("next_digit")
+    emit("},rz")
+    jump("|", "finish_number")
+    # P = P * 10 + digit, modulo 2**32.
+    emit("tRxWCuW")
+    jump("J", "next_digit")
+    label("finish_number")
+    emit("V=1R")
+    jump("|", "number_return")
+    emit("N")
+    label("number_return")
+    emit("~")
+
+    label("more_help")
+    for c in " add sub mul":
+        emit('"' + c + "E")
+    jump("J", "newline")

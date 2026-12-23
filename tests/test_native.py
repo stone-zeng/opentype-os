@@ -70,7 +70,23 @@ def test_each_shaping_run_starts_from_initial_disk(machine_font: tuple[bytes, li
     assert run_machine("~cat f;", machine_font) == "NOT FOUND"
 
 
-@pytest.mark.parametrize("text", ["hello", 'print("hi")', "x~echo hi;"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hello",
+        'print("hi")',
+        "x~echo hi;",
+        " ~echo hi;",
+        "addition",
+        "multiply",
+        "xadd 3 2",
+        "add 3 2",
+        "sub 2 5",
+        "mul 13 12",
+        "echo hello",
+        "pwd",
+    ],
+)
 def test_plain_text_does_not_start_machine(
     text: str, machine_font: tuple[bytes, list[str]]
 ) -> None:
@@ -84,3 +100,71 @@ def test_plain_text_does_not_start_machine(
     assert "divider" not in names
     rendered = "".join(chr(int(name[7:]) or 59) for name in names if name.startswith("literal"))
     assert rendered == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("~add 3 2;", "5"),
+        ("~sub 2 5;", "-3"),
+        ("~mul 13 12;", "156"),
+        ("~mul -12 -76;", "912"),
+        ("~mul -13 12;", "-156"),
+        ("~add +0003 -0002;", "1"),
+        ("~add 2147483647 1;", "-2147483648"),
+        ("~sub -2147483648 1;", "2147483647"),
+        ("~mul -2147483648 1;", "-2147483648"),
+        ("~mul 65536 65536;", "0"),
+        ("~add 12 34;sub 3 8;mul 7 9;", "46 | -5 | 63"),
+        ("~add;", "ERR"),
+        ("~add 1;", "ERR"),
+        ("~add 1 x;", "ERR"),
+        ("~mul 1 2 3;", "ERR"),
+        ("~write p ++W_+++uOH;run p;", "OK | 00000005"),
+        ("~write p ++W_+++sOH;run p;", "OK | 00000001"),
+        ("~write p ++W_+++*OH;run p;", "OK | 00000006"),
+    ],
+)
+def test_arithmetic(text: str, expected: str, machine_font: tuple[bytes, list[str]]) -> None:
+    assert run_machine(text, machine_font) == expected
+
+
+def test_arithmetic_against_integer_reference(machine_font: tuple[bytes, list[str]]) -> None:
+    import random
+
+    random_source = random.Random(42)
+    operations = {
+        "add": lambda a, b: a + b,
+        "sub": lambda a, b: a - b,
+        "mul": lambda a, b: a * b,
+    }
+    for name, operation in operations.items():
+        for _ in range(15):
+            a = random_source.randint(-(1 << 31), (1 << 31) - 1)
+            b = random_source.randint(-(1 << 31), (1 << 31) - 1)
+            result = operation(a, b) & 0xFFFFFFFF
+            signed = result if result < (1 << 31) else result - (1 << 32)
+            assert run_machine(f"~{name} {a} {b};", machine_font) == str(signed)
+
+
+def test_program_can_modify_shell_multiplication(machine_font: tuple[bytes, list[str]]) -> None:
+    assert run_machine('~write e [^YG"u$H;run e;mul 13 12;', machine_font) == "OK | 25"
+
+
+def test_unterminated_command_waits(machine_font: tuple[bytes, list[str]]) -> None:
+    assert run_machine("~echo hello", machine_font) == ""
+    assert run_machine("~add 3 2", machine_font) == ""
+    assert run_machine("~add 3 2;echo hello", machine_font) == "5"
+
+
+@pytest.mark.parametrize("prefix", ["é", "\t", "🙂"])
+def test_unmapped_prefix_does_not_start_machine(
+    prefix: str, machine_font: tuple[bytes, list[str]]
+) -> None:
+    data, glyph_order = machine_font
+    font = hb.Font(hb.Face(data))  # type: ignore
+    buffer = hb.Buffer()  # type: ignore
+    buffer.add_str(prefix + "~echo hi;")
+    buffer.guess_segment_properties()
+    hb.shape(font, buffer)  # type: ignore
+    assert "divider" not in [glyph_order[info.codepoint] for info in buffer.glyph_infos]
