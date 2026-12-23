@@ -12,9 +12,9 @@ from typing import Any
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from guest import image
-from isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, SIZE
-from ot import Assembler, GlyphSet
+from .guest import image
+from .isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, SIZE
+from .ot import Assembler, GlyphSet
 
 # A field maps a value to the glyph that stores it. Glyph inputs also
 # accept a single glyph or an iterable of glyph names.

@@ -7,10 +7,9 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-import native
-from pixels import draw
+from . import native, pixels
 
-OUTPUT = Path(__file__).resolve().parent / "build" / "opentype-os.ttf"
+OUTPUT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
 # 2026-12-23 20:00 UTC+8 in the OpenType epoch.
 TIMESTAMP = 3_880_872_000
 
@@ -47,7 +46,7 @@ def build() -> None:
     for name, (text, width, x, y) in assembler.glyphs.items():
         if x or y:
             raise ValueError(f"Unexpected glyph offset for {name}")
-        glyph = notdef() if name == ".notdef" else draw(text)
+        glyph = notdef() if name == ".notdef" else pixels.draw(text)
         if name == ".notdef" or text.strip():
             glyph.recalcBounds(glyphs)
         glyphs[name] = glyph

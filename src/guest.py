@@ -1,6 +1,6 @@
 """Assemble the resident shell. All parsing and filesystem work runs on the guest CPU."""
 
-from isa import BASE, Image
+from .isa import BASE, Image
 
 
 def assemble() -> Image:

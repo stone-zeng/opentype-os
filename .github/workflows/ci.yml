@@ -19,6 +19,6 @@ jobs:
       - name: Lint
         run: uv run ruff check .
       - name: Build font
-        run: uv run build.py
+        run: uv run python -m src.build
       - name: Test OpenType rules
         run: uv run python -m pytest

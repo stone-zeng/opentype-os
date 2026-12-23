@@ -7,7 +7,7 @@ An OpenType font with an operating system inside.
 ## Build
 
 ```sh
-uv run python build.py
+uv run python -m src.build
 ```
 
 The output is `build/opentype-os.ttf`.
@@ -54,4 +54,4 @@ uv run ruff check .
 
 ## License
 
-The font and its glyph data (`pixels.py`) are licensed under the [SIL Open Font License 1.1](OFL.txt). The remaining code is licensed under the [MIT License](LICENSE).
+The font and its glyph data (`src/pixels.py`) are licensed under the [SIL Open Font License 1.1](OFL.txt). The remaining code is licensed under the [MIT License](LICENSE).

@@ -6,8 +6,8 @@ import uharfbuzz as hb
 from fontTools.fontBuilder import FontBuilder
 from fontTools.ttLib import TTFont
 
-from ot import Assembler
-from pixels import ADVANCE, draw
+from src.ot import Assembler
+from src.pixels import ADVANCE, draw
 
 
 def make_test_font() -> TTFont:
