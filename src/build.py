@@ -9,6 +9,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 from . import color, native, outlines
+from .framebuffer import Framebuffer
 
 OUTPUT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
 COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")
@@ -38,7 +39,8 @@ def build() -> None:
     # builder is called more than once in the same Python process.
     if native.a.lookups:
         reload(native)
-    native.run()
+    video = Framebuffer(native)
+    native.run(video)
     assembler = native.a
     components = outlines.load()
     command_chars = "".join(
@@ -58,6 +60,10 @@ def build() -> None:
     }
     for name, (text, width, x, y) in assembler.glyphs.items():
         if name in components:
+            continue
+        if name in video.rects or name in video.layers:
+            glyphs[name] = video.outline(name)
+            metrics[name] = (width, 0)
             continue
         if x or y:
             raise ValueError(f"Unexpected glyph offset for {name}")
@@ -106,6 +112,7 @@ def build() -> None:
     font.setupPost(isFixedPitch=1)
     font.setupMaxp()
     assembler.install(font.font)
+    video.position(font.font)
     if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
         raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
     font.font["head"].fontRevision = 0.1  # type: ignore
@@ -117,7 +124,7 @@ def build() -> None:
     font.save(OUTPUT)
     print(f"Built {OUTPUT}")
     setup_names("OpenType OS Color", "OpenTypeOSColor-Regular")
-    color.install(font, native.input_colors | native.output_colors)
+    video.install_color(font)
     font.save(COLOR_OUTPUT)
     print(f"Built {COLOR_OUTPUT}")
 

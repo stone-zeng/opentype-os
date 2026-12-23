@@ -8,7 +8,7 @@ HIABC = ABC + "WXYZabcdefgh"
 SIZE = 32 * len(HIABC)
 BYTES = (0, *range(32, 127))
 BRANCH = "JT|&"
-IMM = '="'
+IMM = '="\\'
 
 
 def addr(n: int) -> str:

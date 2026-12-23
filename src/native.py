@@ -13,6 +13,7 @@ from typing import Any
 from fontTools.ttLib.tables.otBase import BaseTable
 
 from .color import Color
+from .framebuffer import Framebuffer
 from .guest import OutputRole, image
 from .guest import assemble as shell_image
 from .isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, SIZE
@@ -181,6 +182,7 @@ for i, p in rom_pc.items():
         u, v = PROG[i + 1 : i + 3]
         if u in HIABC and v in ABC:
             jump_target[p] = 32 * HIABC.index(u) + ABC.index(v)
+
 
 CAP = ROW - BASE - 1
 dyn = field("ip", range(CAP))
@@ -554,7 +556,7 @@ def advance(d: GlyphField, delta: int, *stops: int) -> int:
     )
 
 
-def assemble() -> int:
+def assemble(video: Framebuffer) -> int:
     handlers = {}
 
     def op(ch: str, *steps: int) -> None:
@@ -636,6 +638,8 @@ def assemble() -> int:
             ),
         )
     arithmetic(handlers)
+    op("\\", video.request())
+
     op("A", setreg("free", 0))
     op("F", setreg("free", 1), fixed(private, [(k, put(k, 0)) for k in private]))
     held = table(
@@ -669,8 +673,11 @@ def assemble() -> int:
     ]
     for c, v in [("T", 1), ("|", 0)]:
         rules.append(apply(group(c), [jump], [F[v]]))
+    for (instruction, byte), sites in literal.items():
+        if instruction == "\\":
+            rules.append(apply(sites, [setreg("im", byte), *handlers[instruction], inc]))
     for c, steps in handlers.items():
-        if group(c):
+        if c != "\\" and group(c):
             rules.append(apply(group(c), steps + ([] if c in "H\0X" else [inc])))
     rules.append(apply(pc_all, [inc]))
     standard = action(rules, [F])
@@ -696,7 +703,7 @@ def assemble() -> int:
     )
 
 
-def boot() -> None:
+def boot(video: Framebuffer) -> None:
     # Permit leading ASCII spaces while keeping other prefixes as plain text.
     nonspace = [value for key, value in raw.items() if key != 32]
     a.add(
@@ -726,6 +733,7 @@ def boot() -> None:
     rhs = [g("init" + str(i)) for i in slots]
     rhs.insert(1, g("display"))
     rhs.extend([*[reg[k][0] for k in "mnopuvwg"], reg["mailbox"][0], g("allocB")])
+    rhs.append(video.off)
     input_end = g("inputEnd")
     last = a.multi({v: [v, input_end] for v in raw.values()}, tag=None)
     a.add([chain([vals(raw)], [], ahead=[vals(raw)]), apply(vals(raw), [last])], vals(raw))
@@ -737,11 +745,12 @@ def boot() -> None:
     sub({v: inp[0 if k == 59 else k] for k, v in raw.items()}, tag="rlig")
 
 
-def run() -> None:
-    boot()
-    cycle = assemble()
-    schedule(cycle)
+def run(video: Framebuffer) -> None:
+    boot(video)
+    cycle = assemble(video)
+    schedule(cycle, video)
     render()
+    video.scanout()
 
 
 def exec_bank() -> int:
@@ -797,12 +806,18 @@ def spawn() -> int:
     return action([apply(pc_all, [setreg("f", 0), start_child])], [])
 
 
-def schedule(cycle: int) -> None:
+def schedule(cycle: int, video: Framebuffer) -> None:
     # A and B use precisely the same dispatch lookup. Keep B parked except
     # during its time slice. A standalone inactive PC costs no execution.
     pcB = vals(otherpc)
     wake = sub({v: k for k, v in otherpc.items()})
-    park = sub({**otherpc, **{v: pendingB[k] for k, v in pendingPC.items()}})
+    park = sub(
+        {
+            **otherpc,
+            **{v: pendingB[k] for k, v in pendingPC.items()},
+            **video.park,
+        }
+    )
     inputs = [anchor, sleep[1], pcB, *[vals(q) for q in parked.values()]]
     act = [
         (2, wake),
@@ -881,8 +896,14 @@ def schedule(cycle: int) -> None:
         ],
         vis(anchor, sleep),
     )
-    assert STEPS % QUANTUM == 0
-    a.add([apply(anchor, [wakeable] * (STEPS // QUANTUM))])
+    # Expanding a page inside a register swap would invalidate its
+    # remaining sequence indices. Service VRAM between scheduler passes.
+    interval = 3
+    assert STEPS % (QUANTUM * interval) == 0
+    start_index = len(a.features["rlig"])
+    a.add([apply(anchor, [wakeable] * interval)])
+    video.service()
+    a.repeat(start_index, len(a.features["rlig"]), STEPS // QUANTUM // interval - 1)
 
 
 def fetch() -> int:
@@ -1087,10 +1108,9 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "exec",
         "help",
         "exit",
-        "add",
-        "sub",
-        "mul",
     )
+    numeric = ("add", "sub", "mul", "vga")
+    commands += numeric
     space = literal(" ")
     gap = glyph("input_gap", " ")
     # Propagate across spaces at a command boundary without changing their
@@ -1130,7 +1150,11 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
 
     rules = arguments(
         number,
-        [*[after(word) for word in ("add", "sub", "mul")], [vals(number)], [space, vals(number)]],
+        [
+            *[after(word) for word in numeric],
+            [vals(number)],
+            [space, vals(number)],
+        ],
     )
     rules += arguments(
         filename,

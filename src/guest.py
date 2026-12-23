@@ -105,7 +105,7 @@ def assemble() -> ShellImage:
             jump("T", "prefix_" + prefix + c)
         emit("=" + letters[-1])
         # Preserve the original ROM addresses while extending dispatch.
-        fallback = {"": "math_cmd", "m": "check_mul"}.get(prefix, "error")
+        fallback = {"": "video", "m": "check_mul"}.get(prefix, "error")
         jump("|", fallback)
         for c in reversed(letters):
             label("prefix_" + prefix + c)
@@ -389,7 +389,41 @@ def assemble() -> ShellImage:
     emit("=/")
     jump("T", "root_end")
     jump("J", "dots")
+    graphics(sh)
     return sh
+
+
+def graphics(sh: ShellImage) -> None:
+    """vga selects the test chart, reads x y, or writes x y color."""
+    emit, label, jump = sh.emit, sh.mark, sh.branch
+    label("video")
+    emit("=v")
+    jump("|", "math_cmd")
+    for c in "ga":
+        emit("},=" + c)
+        jump("|", "error")
+    emit("},`")
+    jump("|", "video_xy")
+    emit(r"\G")
+    jump("J", "ok")
+    label("video_xy")
+    for target in (r"\X", "w"):
+        emit("= ")
+        jump("|", "error")
+        jump("&", "number")
+        emit(target + ",")
+    emit("`")
+    jump("|", "video_color")
+    emit(r"v\Y\R")
+    jump("J", "decimal")
+    label("video_color")
+    emit("= ")
+    jump("|", "error")
+    jump("&", "number")
+    emit("W")
+    jump("&", "require_end")
+    emit(r"v\YR\P")
+    jump("J", "ok")
 
 
 def image(sh: Image | None = None) -> dict[int, str]:

@@ -293,8 +293,69 @@ class Assembler:
             for index in indices[1:]:
                 self.lookups[index] = dispatch
 
+    def pack_classes(self) -> None:
+        """Merge disjoint contextual rules into class-based GSUB subtables.
+
+        The framebuffer needs more rules than two 16-bit offset windows can
+        address separately. Preserve rule order within each leading class.
+        Overlapping predicates still use independent Format 3 coverages.
+        """
+        seen = set()
+        for lookup in self.lookups:
+            if id(lookup) in seen or len(lookup.SubTable) < 16:
+                continue
+            seen.add(id(lookup))
+            rules = [st.ExtSubTable for st in lookup.SubTable]
+            if not all(isinstance(r, ot.ChainContextSubst) and r.Format == 3 for r in rules):
+                continue
+            packed = self._classes(rules)
+            if packed:
+                lookup.SubTable[0].ExtSubTable = packed
+                del lookup.SubTable[1:]
+
+    def _classes(self, rules):
+        defs, codes = {}, {}
+        for kind in ("Backtrack", "Input", "LookAhead"):
+            members, ids = {}, {}
+            for rule in rules:
+                for coverage in getattr(rule, kind + "Coverage"):
+                    if id(coverage) in ids:
+                        continue
+                    glyphs = coverage.glyphs
+                    if (
+                        not glyphs
+                        or len(glyphs) + len(members) > 5000
+                        or any(g in members for g in glyphs)
+                    ):
+                        return None
+                    ids[id(coverage)] = len(ids) + 1
+                    members.update(dict.fromkeys(glyphs, ids[id(coverage)]))
+            defs[kind + "ClassDef"] = record(ot.ClassDef, classDefs=members)
+            codes[kind] = ids
+        sets = [None] * (1 + len(codes["Input"]))
+        first = {}
+        for rule in rules:
+            head = rule.InputCoverage[0]
+            first.update(dict.fromkeys(head.glyphs))
+            key = codes["Input"][id(head)]
+            if sets[key] is None:
+                sets[key] = record(ot.ChainSubClassSet, ChainSubClassRule=[])
+            sets[key].ChainSubClassRule.append(
+                record(
+                    ot.ChainSubClassRule,
+                    Backtrack=[codes["Backtrack"][id(c)] for c in rule.BacktrackCoverage],
+                    Input=[codes["Input"][id(c)] for c in rule.InputCoverage[1:]],
+                    LookAhead=[codes["LookAhead"][id(c)] for c in rule.LookAheadCoverage],
+                    SubstLookupRecord=rule.SubstLookupRecord,
+                )
+            )
+        return record(
+            ot.ChainContextSubst, Format=2, Coverage=self.cov(first), ChainSubClassSet=sets, **defs
+        )
+
     def install(self, font: TTFont) -> None:
         self.compact()
+        self.pack_classes()
         ids = font.getReverseGlyphMap()
         for cov in self.coverages.values():
             cov.glyphs = sorted(set(cov.glyphs), key=ids.__getitem__)

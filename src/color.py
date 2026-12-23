@@ -36,7 +36,13 @@ PALETTES: list[list[RGBA]] = [
 ]
 
 
-def install(font: FontBuilder, semantic_colors: Mapping[str, Color]) -> None:
+def install(
+    font: FontBuilder,
+    semantic_colors: Mapping[str, Color],
+    *,
+    extra_colors: list[RGBA] | None = None,
+    extra_layers: Mapping[str, list[tuple[str, int]]] | None = None,
+) -> None:
     """Add solid-color layers while retaining the original fallback outlines."""
     roles = {
         **dict.fromkeys(("prompt", "divider", "separator"), Color.SEPARATOR),
@@ -48,8 +54,13 @@ def install(font: FontBuilder, semantic_colors: Mapping[str, Color]) -> None:
         **semantic_colors,
     }
     layers = {name: [(name, int(role))] for name, role in roles.items()}
+    # The video palette is identical for dark and light terminals. Its
+    # indices start at zero in VRAM, after the terminal roles in CPAL.
+    offset = len(PALETTES[0])
+    for glyph, parts in (extra_layers or {}).items():
+        layers[glyph] = [(name, offset + index) for name, index in parts]
     font.setupCPAL(
-        PALETTES,
+        [palette + (extra_colors or []) for palette in PALETTES],
         paletteTypes=[
             ColorPaletteType.USABLE_WITH_LIGHT_BACKGROUND,
             ColorPaletteType.USABLE_WITH_DARK_BACKGROUND,
