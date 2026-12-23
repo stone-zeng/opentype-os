@@ -47,6 +47,9 @@ def build():
     font.setupHorizontalHeader(ascent=800, descent=-200)
     font.setupNameTable(
         {
+            "copyright": "Copyright 2026 Xiangdong Zeng",
+            "licenseDescription": ("Licensed under the SIL Open Font License, Version 1.1."),
+            "licenseInfoURL": "https://openfontlicense.org",
             "familyName": "OpenType OS",
             "styleName": "Regular",
             "uniqueFontIdentifier": "OpenType OS Regular 0.1.0",
