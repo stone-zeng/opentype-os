@@ -20,3 +20,5 @@ jobs:
         run: uv run ruff check .
       - name: Build font
         run: uv run build.py
+      - name: Test OpenType rules
+        run: uv run python -m pytest
