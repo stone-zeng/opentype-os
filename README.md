@@ -12,6 +12,8 @@ uv run python build.py
 
 The output is `build/opentype-os.ttf`.
 
+Apply the font to a text field and type `~echo hello;` to run the Shell. Each edit reshapes the text and replays the input from the initial state.
+
 ## Development
 
 ```sh

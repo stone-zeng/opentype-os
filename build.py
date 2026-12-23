@@ -1,19 +1,21 @@
-"""Build the plain-text OpenType OS font from its bitmap outlines."""
+"""Build the OpenType OS font and its native GSUB machine."""
 
+from importlib import reload
 from pathlib import Path
 
-from fontTools.agl import UV2AGL
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-from pixels import ADVANCE, BITMAPS, draw
+import native
+from pixels import draw
 
 OUTPUT = Path(__file__).resolve().parent / "build" / "opentype-os.ttf"
 # 2026-12-23 20:00 UTC+8 in the OpenType epoch.
 TIMESTAMP = 3_880_872_000
 
 
-def notdef():
+def notdef() -> Glyph:
     """Draw a visible missing-character box using non-overlapping strokes."""
     pen = TTGlyphPen(None)
     for x0, y0, x1, y1 in (
@@ -30,20 +32,28 @@ def notdef():
     return pen.glyph()
 
 
-def build():
-    chars = [chr(codepoint) for codepoint in range(0x20, 0x7F)]
-    if set(chars) != set(BITMAPS):
-        raise ValueError("The bitmap repertoire must contain exactly printable ASCII")
-    cmap = {ord(char): UV2AGL.get(ord(char), f"uni{ord(char):04X}") for char in chars}
-    glyphs = {".notdef": notdef(), **{cmap[ord(char)]: draw(char) for char in chars}}
-
+def build() -> None:
+    # The generator stores its state in the module. Start afresh when the
+    # builder is called more than once in the same Python process.
+    if native.a.lookups:
+        reload(native)
+    native.run()
+    assembler = native.a
     font = FontBuilder(1000, isTTF=True)
-    font.setupGlyphOrder(list(glyphs))
-    font.setupCharacterMap(cmap)
+    font.setupGlyphOrder(list(assembler.glyphs))
+    font.setupCharacterMap(native.cmap)
+    glyphs: dict[str, Glyph] = {}
+    metrics: dict[str, tuple[int, int]] = {}
+    for name, (text, width, x, y) in assembler.glyphs.items():
+        if x or y:
+            raise ValueError(f"Unexpected glyph offset for {name}")
+        glyph = notdef() if name == ".notdef" else draw(text)
+        if name == ".notdef" or text.strip():
+            glyph.recalcBounds(glyphs)
+        glyphs[name] = glyph
+        metrics[name] = (width, getattr(glyph, "xMin", 0))
     font.setupGlyf(glyphs)
-    font.setupHorizontalMetrics(
-        {name: (ADVANCE, getattr(glyph, "xMin", 0)) for name, glyph in glyphs.items()}
-    )
+    font.setupHorizontalMetrics(metrics)
     font.setupHorizontalHeader(ascent=800, descent=-200)
     font.setupNameTable(
         {
@@ -67,6 +77,9 @@ def build():
     )
     font.setupPost(isFixedPitch=1)
     font.setupMaxp()
+    assembler.install(font.font)
+    if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
+        raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
     font.font["head"].fontRevision = 0.1  # type: ignore
     font.font["head"].created = TIMESTAMP  # type: ignore
     font.font["head"].modified = TIMESTAMP

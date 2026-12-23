@@ -1,18 +1,35 @@
 """Exercise generated OpenType rules with a real shaping engine."""
 
 from io import BytesIO
-from pathlib import Path
 
 import uharfbuzz as hb
+from fontTools.fontBuilder import FontBuilder
 from fontTools.ttLib import TTFont
 
 from ot import Assembler
+from pixels import ADVANCE, draw
 
-FONT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
+
+def make_test_font() -> TTFont:
+    """Build a small independent font for testing substitution rules."""
+    chars = " ABCDZ"
+    names = {c: "space" if c == " " else c for c in chars}
+    glyphs = {".notdef": draw(""), **{names[c]: draw(c) for c in chars}}
+    font = FontBuilder(1000, isTTF=True)
+    font.setupGlyphOrder(list(glyphs))
+    font.setupCharacterMap({ord(c): names[c] for c in chars})
+    font.setupGlyf(glyphs)
+    font.setupHorizontalMetrics({name: (ADVANCE, 0) for name in glyphs})
+    font.setupHorizontalHeader(ascent=800, descent=-200)
+    font.setupNameTable({"familyName": "Test", "styleName": "Regular"})
+    font.setupOS2()
+    font.setupPost()
+    font.setupMaxp()
+    return font.font
 
 
 def shape(assembler, text):
-    font = TTFont(FONT)
+    font = make_test_font()
     assembler.install(font)
     data = BytesIO()
     font.save(data)
