@@ -259,7 +259,6 @@ class Assembler:
         for tag, entries in self.features.items():
             self.features[tag] = [index[i] for i in entries]
         self.lookups = retained
-        self._share_replays()
 
     def _share_replays(self) -> None:
         """Reduce the subtable count that HarfBuzz validates on repeated passes.
@@ -356,6 +355,9 @@ class Assembler:
     def install(self, font: TTFont) -> None:
         self.compact()
         self.pack_classes()
+        # A class-packed lookup already has a single subtable. Wrapping it
+        # in a replay dispatcher would cost an extra call per painted pixel.
+        self._share_replays()
         ids = font.getReverseGlyphMap()
         for cov in self.coverages.values():
             cov.glyphs = sorted(set(cov.glyphs), key=ids.__getitem__)

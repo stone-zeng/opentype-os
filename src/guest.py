@@ -105,7 +105,7 @@ def assemble() -> ShellImage:
             jump("T", "prefix_" + prefix + c)
         emit("=" + letters[-1])
         # Preserve the original ROM addresses while extending dispatch.
-        fallback = {"": "video", "m": "check_mul"}.get(prefix, "error")
+        fallback = {"": "video", "m": "check_mul", "w": "check_wall"}.get(prefix, "error")
         jump("|", fallback)
         for c in reversed(letters):
             label("prefix_" + prefix + c)
@@ -394,11 +394,11 @@ def assemble() -> ShellImage:
 
 
 def graphics(sh: ShellImage) -> None:
-    """vga selects the test chart, reads x y, or writes x y color."""
+    """Parse display commands and issue the corresponding GPU instructions."""
     emit, label, jump = sh.emit, sh.mark, sh.branch
     label("video")
     emit("=v")
-    jump("|", "math_cmd")
+    jump("|", "draw")
     for c in "ga":
         emit("},=" + c)
         jump("|", "error")
@@ -424,6 +424,77 @@ def graphics(sh: ShellImage) -> None:
     jump("&", "require_end")
     emit(r"v\YR\P")
     jump("J", "ok")
+
+    label("draw")
+    for name in ("fill", "blit", "dma"):
+        emit("=" + name[0])
+        jump("T", name)
+    jump("J", "math_cmd")
+
+    def suffix(text: str) -> None:
+        for c in text:
+            emit("},=" + c)
+            jump("|", "error")
+        emit("},")
+
+    def coordinates(targets: str) -> None:
+        # The decimal parser clobbers T, so only the final operand can use \Y.
+        for target in targets:
+            jump("&", "draw_number")
+            emit("\\" + target + ",")
+
+    # Tail-call the decimal parser to keep the caller's return address.
+    label("draw_number")
+    emit("= ")
+    jump("|", "error")
+    jump("J", "number")
+
+    label("fill")
+    suffix("ill")
+    coordinates("XABC")
+    jump("&", "draw_number")
+    emit("W")
+    jump("&", "require_end")
+    emit(r"R\F")
+    jump("J", "ok")
+
+    label("blit")
+    suffix("lit")
+    coordinates("XABCDY")
+    jump("&", "require_end")
+    emit(r"\L")
+    jump("J", "ok")
+
+    label("dma")
+    suffix("ma")
+    coordinates("XA")
+    jump("&", "bitmap")
+    emit(r"y\M")
+    jump("J", "ok")
+
+    # The main dispatch checked 'w' while matching 'write'.
+    label("check_wall")
+    emit("=a")
+    jump("|", "error")
+    suffix("ll")
+    jump("&", "bitmap")
+    emit(r"y\W")
+    jump("J", "ok")
+
+    # Save the first digit's RAM address. Stop at the first NUL, even if
+    # a previous command left more digits in RAM. The GPU decodes the hex.
+    label("bitmap")
+    emit("= ")
+    jump("|", "error")
+    emit('}Y"0t')
+    label("bitmap_digit")
+    emit(",`")
+    jump("T", "error")
+    emit("= ")
+    jump("T", "error")
+    emit("}C+t=@")  # '@' is '0' + 16.
+    jump("|", "bitmap_digit")
+    jump("J", "require_end")
 
 
 def image(sh: Image | None = None) -> dict[int, str]:

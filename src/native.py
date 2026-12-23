@@ -733,7 +733,7 @@ def boot(video: Framebuffer) -> None:
     rhs = [g("init" + str(i)) for i in slots]
     rhs.insert(1, g("display"))
     rhs.extend([*[reg[k][0] for k in "mnopuvwg"], reg["mailbox"][0], g("allocB")])
-    rhs.append(video.off)
+    rhs.extend([video.dma.scratch, video.off])
     input_end = g("inputEnd")
     last = a.multi({v: [v, input_end] for v in raw.values()}, tag=None)
     a.add([chain([vals(raw)], [], ahead=[vals(raw)]), apply(vals(raw), [last])], vals(raw))
@@ -1109,8 +1109,8 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "help",
         "exit",
     )
-    numeric = ("add", "sub", "mul", "vga")
-    commands += numeric
+    numeric = ("add", "sub", "mul", "vga", "fill", "blit", "dma")
+    commands += (*numeric, "wall")
     space = literal(" ")
     gap = glyph("input_gap", " ")
     # Propagate across spaces at a command boundary without changing their

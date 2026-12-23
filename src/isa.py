@@ -4,7 +4,7 @@ BASE = 16
 BANKS = 4
 ABC = "0123456789ABCDEFGHIJKLMNOPQRSTUV"
 # Extend the high digit while keeping the original base-32 addresses.
-HIABC = ABC + "WXYZabcdefgh"
+HIABC = ABC + "WXYZabcdefghijklmnop"
 SIZE = 32 * len(HIABC)
 BYTES = (0, *range(32, 127))
 BRANCH = "JT|&"

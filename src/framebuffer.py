@@ -4,37 +4,40 @@ The CPU expands a region on first access. Both fonts use the same pixel
 indices, address decoding and positioning. Only the color tables differ.
 """
 
+from collections.abc import Callable
 from types import ModuleType
 from typing import Any
 
 from fontTools.fontBuilder import FontBuilder
-from fontTools.otlLib.builder import buildLookup, buildMultipleSubstSubtable, buildValue
+from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, buildValue
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import newTable
 
 from . import color
+from .blitter import transfers
+from .dma import BitmapDMA
 from .ot import ot, record
 
 SIDE = 256
 TILE = 16
 PITCH = 50
-COLORS = 1 << 14
+COLORS = 1 << 8
 
 
 def channels(index: int) -> tuple[int, int, int]:
-    """Unpack a 14-bit RGB554 value before quantizing it for either font."""
-    return index >> 9, (index >> 4) & 31, index & 15
+    """Unpack a byte in RGB332 order."""
+    return index >> 5, (index >> 2) & 7, index & 3
 
 
 def rgb(index: int) -> color.RGBA:
     r, g, b = channels(index)
-    return r / 31, g / 31, b / 15, 1.0
+    return r / 7, g / 7, b / 3, 1.0
 
 
 def foreground(index: int) -> bool:
     """Render the brighter half of the luma range in the text foreground."""
     r, g, b = channels(index)
-    return (299 * r + 587 * g) * 15 + 114 * b * 31 >= 500 * 31 * 15
+    return (299 * r + 587 * g) * 3 + 114 * b * 7 >= 500 * 7 * 3
 
 
 class Framebuffer:
@@ -46,68 +49,71 @@ class Framebuffer:
         self.column = cpu.g("vcolumn")
         self.end = cpu.g("vend")
         self.advance = cpu.g("vstep", width=PITCH, internal=False)
+        self.dma = BitmapDMA(cpu)
         self.base = cpu.g("vbase")
-        self.cold = cpu.g("vcold")
-        self.empty = cpu.field("emptyBlock", self.block)
+        self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
+        self.reset = cpu.g("vreset")
+        self.test = cpu.g("vtest")
+        self.clear = cpu.field("vclear", range(COLORS))
+        self.span = cpu.field("vspan", range(COLORS))
+        self.active, self.stop = cpu.g("vactive"), cpu.g("vstop")
         pcs = cpu.vals(cpu.dyn) + tuple(cpu.group("\\"))
         self.wait = {p: cpu.g("vio_" + p) for p in pcs}
         self.park = {v: cpu.g("vioB_" + p) for p, v in self.wait.items()}
-        self.cols = {self.cold: [self.column, *self.empty.values(), self.end]}
-        self.tiles = {v: [self.block[k]] + [self.mem[0]] * TILE for k, v in self.empty.items()}
-        self.dot = cpu.g("vrect", internal=False)
-        self.off, self.test = cpu.g("voff"), cpu.g("vtest")
-        self.rects = {self.dot: (0, PITCH)}
-        self.layers = {v: [(self.dot, k)] for k, v in self.mem.items()}
-        self.pattern = []
-        # Each 2 x 2 square in the initial chart has a distinct RGB554 value.
-        for i in range(0, SIDE, 2):
-            self.rects[cpu.g(f"pair{i}", internal=False)] = (self.top(i + 2), self.top(i))
-        for j, v in self.empty.items():
+        dot, bar, line = [cpu.g(name, internal=False) for name in ("vrect", "vbar", "vline")]
+        self.rects = {
+            dot: (0, PITCH),
+            bar: (0, PITCH * TILE),
+            line: (self.top(SIDE), self.top(0)),
+        }
+        self.layers = {v: [(dot, k)] for k, v in self.mem.items()}
+        self.layers.update({v: [(bar, k)] for k, v in self.span.items()})
+        for j in self.block:
             self.rects[cpu.g(f"strip{j}", internal=False)] = (
                 self.top((j + 1) * TILE),
                 self.top(j * TILE),
             )
-            self.layers[v] = [(f"strip{j}", 0)]
-        self.whole = {self.cold: cpu.g("blackColumn", width=PITCH, internal=False)}
-        self.rects[cpu.g("blackFill", internal=False)] = (self.top(SIDE), self.top(0))
-        self.layers[self.whole[self.cold]] = [("blackFill", 0)]
-        self.chart = []
-        for x in range(SIDE // 2):
-            cold = cpu.g(f"testCol{x}")
-            self.chart.extend((cold, cold))
-            self.whole[cold] = cpu.g(f"chart{x}", width=PITCH, internal=False)
-            self.layers[self.whole[cold]] = []
-            self.cols[cold] = [self.column]
-            for j in self.block:
-                page = cpu.g(f"testPage{x}_{j}")
-                self.cols[cold].append(page)
-                self.pattern.append(page)
-                colors = [self.sample(x, j * TILE // 2 + i) for i in range(TILE // 2)]
-                self.layers[page] = [(f"pair{j * TILE + i * 2}", n) for i, n in enumerate(colors)]
-                self.layers[self.whole[cold]].extend(self.layers[page])
-                self.tiles[page] = [self.block[j]] + [self.mem[n] for n in colors for _ in range(2)]
-            self.cols[cold].append(self.end)
-        self.margin = cpu.g("vmargin")
-        self.groups = {}
 
-        def columns(items, prefix):
-            result = [self.margin]
-            for i in range(0, len(items), TILE):
-                group = cpu.g(f"{prefix}{i}")
-                result.append(group)
-                self.groups[group] = [self.group, *items[i : i + TILE]]
-            return result
+        # A cold column costs one glyph. Opening it exposes sixteen bars.
+        # Only a nonuniform bar needs sixteen independently positioned pixels.
+        self.cols, self.whole, self.groups = {}, {}, {}
+        self.tiles = {v: [self.mem[i]] * TILE for i, v in self.span.items()}
 
-        self.screens = {
-            self.base: columns([self.cold] * SIDE, "monoBlock"),
-            self.test: columns(self.chart, "chartBlock"),
+        def column(name, values, solid=False):
+            cold = cpu.g("cold_" + name)
+            ink = cpu.g(name, width=PITCH, internal=False)
+            self.whole[cold] = ink
+            self.layers[ink] = (
+                [(line, values[0])] if solid else [(f"strip{j}", v) for j, v in enumerate(values)]
+            )
+            pages = [g for j, value in enumerate(values) for g in (self.block[j], self.span[value])]
+            self.cols[cold] = [self.column, *pages, self.end]
+            group = cpu.g("group_" + name)
+            self.groups[group] = [self.group] + [cold] * TILE
+            return group
+
+        self.screens = {}
+        for i, flag in self.clear.items():
+            group = column(f"solid{i}", [i] * len(self.block), solid=True)
+            self.screens[flag] = [self.margin] + [group] * (SIDE // TILE)
+        self.screens[self.base] = self.screens[self.clear[0]]
+        self.screens[self.test] = [self.margin] + [
+            column(f"chart{x}", [self.sample(x, y) for y in self.block])
+            for x in range(SIDE // TILE)
+        ]
+        # A transposed bitmap byte represents a column of eight 32 x 32 squares.
+        self.wall = {
+            byte: [column(f"wall{i}", [255 * ((i >> (7 - y // 2)) & 1) for y in self.block])] * 2
+            for i, byte in self.dma.columns.items()
         }
+
+        self.begin = cpu.g("vbegin")
 
     def top(self, y: int) -> int:
         return 350 + (SIDE // 2 - y) * PITCH
 
     def sample(self, x: int, y: int) -> int:
-        return ((x & 31) << 9) | ((y & 31) << 4) | ((y >> 5) << 2) | (x >> 5)
+        return ((x & 7) << 5) | ((y & 7) << 2) | ((y >> 3) << 1) | (x >> 3)
 
     def allocate(self) -> None:
         """Power up on first access, leaving plain terminal output unchanged."""
@@ -117,13 +123,11 @@ class Framebuffer:
             [c.a.rule(self.off, c.const(self.off, self.base), back=[wait])], c.vis(wait, self.off)
         )
         c.multi(self.screens)
+        c.multi(self.groups)
 
     def request(self) -> int:
         """Set a coordinate, select the initial chart, or suspend at a memory op."""
         c = self.cpu
-        test = c.action(
-            [c.chain([c.pc_all, self.off], [(1, c.const(self.off, self.test))])], [self.off]
-        )
 
         def coordinate(target: str) -> int:
             upper = c.word[1:]
@@ -137,7 +141,10 @@ class Framebuffer:
 
         return c.action(
             [
-                c.apply(c.pc_all, [test], [c.IM[ord("G")]]),
+                *[
+                    c.apply(c.pc_all, [coordinate(k)], [c.IM[ord(op)]])
+                    for op, k in zip("ABCD", c.aux, strict=True)
+                ],
                 c.apply(c.pc_all, [coordinate("x")], [c.IM[ord("X")]]),
                 c.apply(c.pc_all, [coordinate("t")], [c.IM[ord("Y")]]),
                 c.apply(c.pc_all, [c.sub(self.wait)]),
@@ -153,8 +160,8 @@ class Framebuffer:
         """
         c = self.cpu
         self.allocate()
-        wait, parked = c.vals(self.wait), c.vals(self.park)
-        lanes = c.sequence(["x", "t", "im", *c.word])
+        parked = c.vals(self.park)
+        lanes = c.sequence(["x", "y", "t", "im", *c.word, *c.aux])
 
         def swap(pcs, src, dst):
             c.a.add(
@@ -167,42 +174,58 @@ class Framebuffer:
                 c.vis(pcs, *[src[k] for k in lanes]),
             )
 
-        resume = c.sub({v: k for k, v in self.wait.items()})
+        service = c.g("videoService")
         next_ip = c.sub({v: c.dyn.get(k + 2, c.done) for k, v in c.dyn.items()} | c.next_pc)
-        instructions = self.instructions()
+        instructions, blit_flush = self.instructions()
         dispatch = c.action(
             [c.apply(c.pc_all, ops, [c.IM[ord(key)]]) for key, ops in instructions.items()]
             + [c.apply(c.pc_all, [c.const(c.pc_all, c.fault)])],
             [c.IM],
         )
-        c.a.add([c.apply(wait, [resume, dispatch, next_ip])])
+        c.multi({v: [service, k] for k, v in self.wait.items()})
+        start = len(c.a.features["rlig"])
+        c.a.add([c.chain([c.pc_all], [(0, dispatch)], back=[service])], c.vis(service, c.pc_all))
+        blit_flush()
+        self.flush()
+        end = len(c.a.features["rlig"])
+        remove = c.multi({service: []}, tag=None)
+        finished = c.vis(c.pc_all, c.fault)
+        c.a.add(
+            [c.chain([service, finished], [(1, next_ip), (0, remove)])], c.vis(service, finished)
+        )
         swap(parked, c.parked, c.reg)
-        unpark = c.sub({self.park[v]: k for k, v in self.wait.items()})
+        c.multi({self.park[v]: [service, k] for k, v in self.wait.items()})
         parked_after = {
             p: c.g("vioDone_" + p)
             for p in [*c.dyn.values(), c.fault, c.done, *(c.next_pc[k] for k in c.group("\\"))]
         }
-        c.a.add([c.apply(parked, [unpark, dispatch, next_ip, c.sub(parked_after)])])
+        c.a.repeat(start, end, 1)
+        c.a.add(
+            [c.chain([service, finished], [(1, next_ip), (1, c.sub(parked_after)), (0, remove)])],
+            c.vis(service, finished),
+        )
         swap(c.vals(parked_after), c.reg, c.parked)
         c.sub({v: c.otherpc[k] for k, v in parked_after.items()}, tag="rlig")
 
-    def instructions(self) -> dict[str, list[int]]:
+    def instructions(self) -> tuple[dict[str, list[int]], Callable[[], None]]:
         c = self.cpu
         chain, vals, vis = c.chain, c.vals, c.vis
-        pc, x, y, low, high = c.pc_all, c.X, c.reg["t"], c.A, c.reg["z"]
-        mem, blocks = vals(self.mem), vis(self.block, self.empty, self.pattern)
+        pc, x, y, low = c.pc_all, c.X, c.reg["t"], c.A
+        mem, blocks = vals(self.mem), vals(self.block)
         col = c.field("vx", range(TILE))
         row = c.field("vy", range(SIDE))
         segment = c.field("vseg", range(TILE))
         # The two nibbles of X select a group, then a column. The two
         # nibbles of T select a vertical page, then a pixel in that page.
         # Mark filters skip all sibling content on each descent.
-        active = c.g("vactive")
-        open_col = c.multi(self.cols, tag=None)
-        pages = list(self.tiles.items())
-        open_tile = [
-            c.multi(dict(pages[i : i + 1024]), tag=None) for i in range(0, len(pages), 1024)
-        ]
+        active = self.active
+        open_col = self.open_col = c.multi(self.cols, tag=None)
+        self.candidate = c.field("vstart", self.block)
+        opening = vis(blocks, self.candidate)
+        open_tile = self.open_tile = c.table(
+            [chain([opening, vals(self.span)], [(1, c.multi(self.tiles, tag=None))])],
+            vis(opening, self.span, mem),
+        )
         columns = [self.column, *self.cols]
         descend = c.table(
             [
@@ -218,36 +241,45 @@ class Framebuffer:
             ],
             vis(col, columns),
         )
-        groups = [self.group, *self.groups]
-        open_group = c.multi(self.groups, tag=None)
-        choose_col = c.action(
-            [
-                chain(
-                    [pc, x[n]] + [groups] * (n // TILE + 1),
-                    [
-                        (2 + n // TILE, open_group),
-                        (2 + n // TILE, c.const(self.group, col[n % TILE])),
-                        (2 + n // TILE, descend),
-                    ],
-                )
-                for n in range(SIDE)
-            ],
-            [x, groups],
-        )
-        # Only the addressed pixel splits into bytes while it is on the
-        # bus. This costs 320 shared glyphs instead of 16,384 selected
-        # copies. Each MultipleSubst chunk has its own 16-bit offsets.
-        data = c.field("vdata", range(256))
-        page = c.field("vhigh", range(COLORS // 256))
-        mark = c.a.add(
-            [
-                buildMultipleSubstSubtable(
-                    {self.mem[n]: [data[n & 255], page[n >> 8]] for n in range(start, start + 4096)}
-                )
-                for start in range(0, COLORS, 4096)
-            ],
-            tag=None,
-        )
+        groups = [self.group]
+
+        def select_column(register, action, offset=0):
+            return c.action(
+                [
+                    chain(
+                        [pc, register[n]] + [groups] * ((n + offset) // TILE + 1),
+                        [
+                            (
+                                2 + (n + offset) // TILE,
+                                c.const(self.group, col[(n + offset) % TILE]),
+                            ),
+                            (2 + (n + offset) // TILE, action),
+                        ],
+                    )
+                    for n in range(SIDE - offset)
+                ],
+                [register, groups],
+            )
+
+        def insert(marker):
+            prefix = c.multi({k: [marker, k] for k in columns}, tag=None)
+            return prefix, c.table(
+                [
+                    chain(
+                        [col[i]] + [columns] * (i + 1),
+                        [(0, c.const(col, self.group)), (1 + i, prefix)],
+                    )
+                    for i in col
+                ],
+                vis(col, columns),
+            )
+
+        choose_col = select_column(x, descend)
+        begin = select_column(x, insert(self.begin)[1])
+        stop = select_column(c.reg["aux1"], insert(self.stop)[1], 1)
+        # Mark just the addressed byte so the bus skips all other pixels.
+        data = c.field("vdata", range(COLORS))
+        mark = c.move(self.mem, data)
         cell = c.table(
             [chain([segment[i]] + [mem] * (i + 1), [(1 + i, mark)]) for i in segment],
             vis(segment, mem),
@@ -258,7 +290,7 @@ class Framebuffer:
                     [row[n]] + [blocks] * (n // TILE + 1),
                     [
                         (0, c.const(row, self.column)),
-                        *((1 + n // TILE, k) for k in open_tile),
+                        (1 + n // TILE, open_tile),
                         (1 + n // TILE, c.const(self.block, segment[n % TILE])),
                         (1 + n // TILE, cell),
                         (1 + n // TILE, c.const(segment, self.block[n // TILE])),
@@ -273,39 +305,17 @@ class Framebuffer:
             [y, active],
         )
         address = [choose_col, choose_row]
-        # Both transfers end by replacing the low byte with the final
-        # pixel and consuming the high byte. Keep the page intact on reads.
-        consume = c.multi({v: [] for v in page.values()}, tag=None)
-        combine = [c.move(data, self.mem, lambda lo, i=i: lo + 256 * i) for i in page]
+        # Stores truncate the accumulator to one byte. Loads zero-extend it.
         write = [
             c.action(
-                [chain([pc, low[i], vals(data)], [(2, c.setv(data, i))]) for i in data],
+                [chain([pc, low[i], vals(data)], [(2, c.const(data, self.mem[i]))]) for i in data],
                 [low, data],
-            ),
-            c.action(
-                [
-                    chain(
-                        [pc, vals(high)[i :: len(page)], vals(data), vals(page)],
-                        [(2, combine[i]), (3, consume)],
-                    )
-                    for i in page
-                ],
-                [high, data, page],
             ),
         ]
         read = [
             c.zero_high(),
             c.read_byte(data),
-            c.action(
-                [
-                    chain(
-                        [pc, vals(high), vals(data), page[i]],
-                        [(1, c.put("z", i)), (2, combine[i]), (3, consume)],
-                    )
-                    for i in page
-                ],
-                [high, data, page],
-            ),
+            c.action([chain([pc, vals(data)], [(1, c.move(data, self.mem))])], [data]),
         ]
 
         def check(ops):
@@ -317,11 +327,294 @@ class Framebuffer:
                 [x],
             )
 
-        return {"P": [check(write)], "R": [check(read)]}
+        redraw = c.action(
+            [chain([pc, self.margin], [(1, c.const(self.margin, self.test))])], [self.margin]
+        )
+        wallpaper = c.action(
+            [chain([pc, self.margin], [(1, c.const(self.margin, self.reset))])], [self.margin]
+        )
+        fetch = self.dma.fetch()
+        blit, flush = transfers(self, select_column, insert, fetch)
+        instructions = {
+            "P": [check(write)],
+            "R": [check(read)],
+            "G": [redraw],
+            "W": [fetch, self.dma.transpose(), wallpaper],
+            "F": self.rectangle(begin, stop),
+            **blit,
+        }
+        return instructions, flush
+
+    def rectangle(self, begin, stop) -> list[int]:
+        """Select an inclusive X interval. A full repaint never expands the old image."""
+        c = self.cpu
+        pc, x, y, right, bottom = c.pc_all, c.X, *(c.reg[k] for k in c.aux[:3])
+        fault = c.const(pc, c.fault)
+
+        def ordered(lo, hi):
+            # Both register pairs occur in increasing order in the frame.
+            return c.action(
+                [c.chain([pc], [], ahead=[lo[i], c.vals(hi)[i:]]) for i in range(SIDE)]
+                + [c.apply(pc, [fault])],
+                [lo, hi],
+            )
+
+        clear = c.action(
+            [
+                c.chain([pc, c.A[i], self.margin], [(2, c.const(self.margin, flag))])
+                for i, flag in self.clear.items()
+            ],
+            [c.A, self.margin],
+        )
+        return [
+            c.action(
+                [
+                    c.apply(pc, [clear], [x[0], y[0], right[255], bottom[255]]),
+                    c.apply(pc, [ordered(x, right), ordered(y, bottom), stop, begin]),
+                ],
+                [x, y, right, bottom],
+            )
+        ]
+
+    def paint(self) -> None:
+        """Broadcast the rectangle across columns, then paint the selected bars."""
+        c = self.cpu
+        vals, vis, chain = c.vals, c.vis, c.chain
+        columns = [self.column, *self.cols]
+        # Preserve the source of each cold column at both ends of the
+        # selected interval. Open columns already have addressable pages.
+        cold = {k: c.g("fill_" + k) for k in self.cols}
+        top, bottom = c.g("fillTop"), c.g("fillBottom")
+        activate = c.multi(
+            {k: [v, top, bottom, v] for k, v in cold.items()} | {self.column: [self.active]},
+            tag=None,
+        )
+        c.a.add(
+            [chain([columns], [(0, activate)], back=[vis(self.active, self.begin, cold)])],
+            vis(columns, self.active, self.begin, self.stop, cold),
+        )
+        c.multi({self.stop: [], self.begin: []})
+
+        def broadcast(target, source, result):
+            # Each updated cell carries the byte to the next one. Unrelated
+            # cells are invisible, so no scan back to the CPU is needed.
+            c.a.add(
+                [
+                    chain(
+                        [target], [(0, c.const(target, result[i]))], back=[[source[i], result[i]]]
+                    )
+                    for i in result
+                ],
+                vis(target, source, result),
+            )
+
+        candidate = self.candidate
+        selected = c.field("vpaint", self.block)
+        ignored = c.field("vskip", self.mem)
+        pixels = vis(self.mem, ignored)
+        headers = vis(self.block, candidate)
+        skip = c.move(self.mem, ignored)
+        bounds = c.field("vbound", range(SIDE))
+        middle = c.g("vmiddle")
+        edge = c.field("vedge", self.block)
+        expand = c.multi(self.tiles, tag=None)
+        for start, reg, before, after in (
+            (True, "aux0", self.active, middle),
+            (False, "aux2", middle, self.column),
+        ):
+            broadcast(before, c.reg[reg], bounds)
+            rules = []
+            mark = c.move(self.block, candidate) if start else c.move(candidate, selected)
+            src, dst = (self.block, candidate) if start else (candidate, selected)
+            for n, glyph in bounds.items():
+                j, i = divmod(n, TILE)
+                interval = range(j, len(self.block)) if start else range(j + 1)
+                cut = i != (0 if start else TILE - 1)
+                actions = [(k + 1, c.move(src, edge) if cut and k == j else mark) for k in interval]
+                rules.append(chain([glyph] + [headers] * len(self.block), actions))
+            c.a.add(rules, vis(bounds, headers))
+
+            # Expand boundary bars in stream order, never in a caller that
+            # has to rewind to a preceding page marker afterwards.
+            c.a.add(
+                [c.a.rule(vals(self.span), expand, back=[vals(edge)])], vis(edge, self.span, pixels)
+            )
+            trim = []
+            for i in range(TILE):
+                omit = range(i) if start else range(i + 1, TILE)
+                if omit:
+                    protect = c.table(
+                        [
+                            chain(
+                                [vals(edge)] + [pixels] * TILE,
+                                [(0, c.move(edge, dst))] + [(k + 1, skip) for k in omit],
+                            )
+                        ],
+                        vis(edge, pixels),
+                    )
+                    trim.append(chain([vals(edge)], [(0, protect)], back=[vals(bounds)[i::TILE]]))
+            c.a.add(trim, vis(bounds, edge))
+            c.sub(dict.fromkeys(vals(bounds), after), tag="rlig")
+
+        c.sub({v: self.block[j] for j, v in candidate.items()}, tag="rlig")
+        bar, point = c.g("vbarInk"), c.g("vdotInk")
+        restore = c.move(selected, self.block)
+        target = c.const(self.mem, point)
+        c.a.add(
+            [
+                chain(
+                    [vals(selected), vals(self.span)], [(0, restore), (1, c.const(self.span, bar))]
+                ),
+                chain(
+                    [vals(selected)] + [pixels] * TILE,
+                    [(0, restore)] + [(i + 1, target) for i in range(TILE)],
+                ),
+            ],
+            vis(selected, self.span, pixels),
+        )
+        # Cold columns need no read/modify/write. Keep the untouched prefix
+        # and suffix packed until the ink is known, so a wide rectangle
+        # doesn't exceed the shaper's operation budget moving between bars.
+
+        upper, lower = c.field("fillUpper", self.block), c.field("fillLower", self.block)
+        head, tail = c.field("fillHead", range(TILE)), c.field("fillTail", range(TILE))
+        prefix, suffix = c.field("fillPrefix", self.block), c.field("fillSuffix", self.block)
+
+        broadcast(top, c.reg["aux0"], bounds)
+        c.multi(
+            {g: [prefix[n // TILE], head[n % TILE], upper[n // TILE]] for n, g in bounds.items()}
+        )
+        broadcast(bottom, c.reg["aux2"], bounds)
+        c.multi(
+            {g: [lower[n // TILE], tail[n % TILE], suffix[n // TILE]] for n, g in bounds.items()}
+        )
+
+        # The high nibbles select a template. Split the interior into runs
+        # of at most four bars, so there are only 32 distinct run shapes.
+        pairs = c.field("fillPair", range(SIDE))
+        remove = c.multi({k: [] for k in upper.values()}, tag=None)
+        combine = []
+        for n in upper:
+            pack = c.move(lower, pairs, lambda i, n=n: n * TILE + i)
+            combine.append(chain([upper[n], vals(lower)], [(1, pack), (0, remove)]))
+        c.a.add(combine, vis(upper, lower))
+        first, last, same = c.g("fillFirst"), c.g("fillLast"), c.g("fillSame")
+        layouts, chunks = {}, {}
+        for n, glyph in pairs.items():
+            lo, hi = divmod(n, TILE)
+            if lo > hi:
+                continue
+            if lo == hi:
+                layouts[glyph] = [same]
+                continue
+            interior = []
+            for offset in range(0, TILE, 4):
+                pages = tuple(i for i in range(offset, offset + 4) if lo < i < hi)
+                if pages:
+                    if pages not in chunks:
+                        chunks[pages] = c.g(f"fillBars{pages[0]}_{pages[-1]}")
+                    interior.append(chunks[pages])
+            layouts[glyph] = [first, *interior, self.block[hi], last]
+        c.multi(layouts)
+
+        # The low nibbles trim just the first and last bars. A rectangle
+        # contained in one bar has both cuts on the same run.
+        runs = c.field("fillRun", range(1, TILE + 1))
+        cuts = [c.a.rule(first, c.const(first, runs[TILE - i]), back=[head[i]]) for i in head]
+        cuts += [c.a.rule(last, c.const(last, runs[i + 1]), ahead=[tail[i]]) for i in tail]
+        cuts += [
+            c.a.rule(same, c.const(same, runs[j - i + 1]), back=[head[i]], ahead=[tail[j]])
+            for i in head
+            for j in range(i, TILE)
+        ]
+        c.a.add(cuts, vis(head, tail, first, last, same))
+
+        # One color transfer per run. Expand it at the destination cursor.
+        seed, ink = c.g("fillSeed"), c.field("fillInk", self.mem)
+        markers = vis(runs, chunks.values())
+        c.multi({r: [r, seed] for r in markers})
+        broadcast(seed, c.A, ink)
+        launch = []
+        for count, marker in runs.items():
+            emit = {
+                v: [self.span[i]] if count == TILE else [self.mem[i]] * count
+                for i, v in ink.items()
+            }
+            launch.append(c.a.rule(vals(ink), c.multi(emit, tag=None), back=[marker]))
+        for pages, marker in chunks.items():
+            emit = {
+                v: [q for k in pages for q in (self.block[k], self.span[i])] for i, v in ink.items()
+            }
+            launch.append(c.a.rule(vals(ink), c.multi(emit, tag=None), back=[marker]))
+        c.a.add(launch, vis(markers, ink))
+        c.multi({k: [] for k in markers})
+
+        for marker, field in ((bar, self.span), (point, self.mem)):
+            ink = c.field(marker, field)
+            broadcast(marker, c.A, ink)
+            c.sub({v: field[i] for i, v in ink.items()}, tag="rlig")
+        c.sub({v: self.mem[i] for i, v in ignored.items()}, tag="rlig")
+
+        # Each cold column is [column, scan0, span0, ..., scan15, span15, end].
+        # Splice intact bars around the fill. Only the two boundary colors
+        # need to survive separately until their pixel count is known.
+        before = c.field("fillBefore", self.mem)
+        after = c.field("fillAfter", self.mem)
+        front = {self.span[i]: before[i] for i in self.span}
+        back = {self.span[i]: after[i] for i in self.span}
+        pieces = []
+        for j in self.block:
+            k = 2 * j + 2
+            heads = {cold[g]: col[:k] + [front[col[k]]] for g, col in self.cols.items()}
+            tails = {cold[g]: [back[col[k]]] + col[k + 1 :] for g, col in self.cols.items()}
+            pieces.append(c.a.rule(vals(cold), c.multi(heads, tag=None), ahead=[prefix[j]]))
+            pieces.append(c.a.rule(vals(cold), c.multi(tails, tag=None), back=[suffix[j]]))
+        c.a.add(pieces, vis(cold, prefix, suffix))
+        c.multi({k: [] for k in vis(prefix, suffix)})
+        crop = []
+        for n in range(TILE):
+            emit = c.multi(
+                {v: [self.mem[i]] * n for field in (before, after) for i, v in field.items()},
+                tag=None,
+            )
+            crop.append(c.a.rule(vals(before), emit, ahead=[head[n]]))
+            crop.append(c.a.rule(vals(after), emit, back=[tail[TILE - n - 1]]))
+        c.a.add(crop, vis(before, after, head, tail))
+        c.multi({k: [] for k in vis(head, tail)})
+
+    def flush(self) -> None:
+        """Finish bulk updates before the other process can touch VRAM."""
+        c = self.cpu
+        # Discard the previous screen, including any opened pages. Each deletion
+        # leaves the same reset marker immediately before the next VRAM glyph.
+        reset = c.vis(self.reset, self.test, self.clear)
+        old = c.vis(
+            self.group,
+            self.groups.keys(),
+            self.column,
+            self.cols.keys(),
+            self.end,
+            self.block,
+            self.span,
+            self.mem,
+        )
+        drop = c.multi({g: [] for g in old}, tag=None)
+        c.a.add([c.a.rule(old, drop, back=[reset])], c.vis(old, reset))
+        c.multi({self.reset: [], **self.screens})
+        columns = c.vals(self.dma.columns)
+        first = {k: [self.dma.scratch, self.margin, *v] for k, v in self.wall.items()}
+        c.a.add(
+            [
+                c.chain([columns] * 8, [(0, c.multi(first, tag=None))]),
+            ],
+            columns,
+        )
+        c.multi(self.wall)
+        c.multi(self.groups)
+        self.paint()
 
     def scanout(self) -> None:
         """Give every column one pitch of advance, including untouched columns."""
-        self.cpu.multi(self.groups)
         space = self.cpu.g("videoMargin", width=1200, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
 
@@ -350,42 +643,49 @@ class Framebuffer:
         )
 
     def position(self, font) -> None:
-        # Only expanded pages need GPOS. Express y as four base-4 digits
-        # so just 13 SinglePos lookups cover the entire pixel repertoire.
-        # Repeating a 16k-glyph coverage 256 times fails HB validation.
-        lookup = []
+        # A solid bar needs only one pair adjustment. For unpacked pages,
+        # use a single placement per pixel, with one common coverage for
+        # the entire RGB332 palette.
+        spans = tuple(self.span.values())
+        bars = buildPairPosClassesSubtable(
+            {
+                ((marker,), spans): (None, buildValue({"YPlacement": self.top((j + 1) * TILE)}))
+                for j, marker in self.block.items()
+            },
+            font.getReverseGlyphMap(),
+        )
+        lookup = [buildLookup([bars], table="GPOS")]
         pixel = record(ot.Coverage, glyphs=list(self.mem.values()))
         rules = []
-        shifts = {}
+        pixel_class = len(self.block) + 1
         for j in self.block:
             records = []
             for i in range(TILE):
-                y = j * TILE + i
-                for scale in (1, 4, 16, 64):
-                    delta = -PITCH * (y // scale % 4) * scale
-                    if scale == 1:
-                        delta += self.top(1)
-                    if delta == 0:
-                        continue
-                    if delta not in shifts:
-                        adjustment = buildValue({"YPlacement": delta})
-                        sub = record(
-                            ot.SinglePos, Format=1, Coverage=pixel, ValueFormat=2, Value=adjustment
-                        )
-                        lookup.append(buildLookup([sub], table="GPOS"))
-                        shifts[delta] = len(lookup)
-                    records.append(
-                        record(
-                            ot.PosLookupRecord, SequenceIndex=i + 1, LookupListIndex=shifts[delta]
-                        )
-                    )
-            rule = record(ot.PosClassRule, Class=[0] * TILE, PosLookupRecord=records)
+                placement = self.top(j * TILE + i + 1)
+                if not placement:
+                    continue
+                sub = record(
+                    ot.SinglePos,
+                    Format=1,
+                    Coverage=pixel,
+                    ValueFormat=2,
+                    Value=buildValue({"YPlacement": placement}),
+                )
+                lookup.append(buildLookup([sub], table="GPOS"))
+                records.append(
+                    record(ot.PosLookupRecord, SequenceIndex=i + 1, LookupListIndex=len(lookup))
+                )
+            rule = record(ot.PosClassRule, Class=[pixel_class] * TILE, PosLookupRecord=records)
             rules.append(record(ot.PosClassSet, PosClassRule=[rule]))
         context = record(
             ot.ContextPos,
             Format=2,
             Coverage=record(ot.Coverage, glyphs=list(self.block.values())),
-            ClassDef=record(ot.ClassDef, classDefs={k: i + 1 for i, k in self.block.items()}),
+            ClassDef=record(
+                ot.ClassDef,
+                classDefs={k: i + 1 for i, k in self.block.items()}
+                | dict.fromkeys(self.mem.values(), pixel_class),
+            ),
             PosClassSet=[None, *rules],
         )
         lookup.insert(0, buildLookup([context], table="GPOS"))
@@ -407,7 +707,7 @@ class Framebuffer:
                     record(
                         ot.FeatureRecord,
                         FeatureTag="mark",
-                        Feature=record(ot.Feature, FeatureParams=None, LookupListIndex=[0]),
+                        Feature=record(ot.Feature, FeatureParams=None, LookupListIndex=[0, 1]),
                     )
                 ],
             ),
