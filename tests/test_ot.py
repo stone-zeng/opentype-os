@@ -4,22 +4,22 @@ from io import BytesIO
 
 import uharfbuzz as hb
 from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
 from src.ot import Assembler
-from src.pixels import ADVANCE, draw
 
 
 def make_test_font() -> TTFont:
     """Build a small independent font for testing substitution rules."""
     chars = " ABCDZ"
     names = {c: "space" if c == " " else c for c in chars}
-    glyphs = {".notdef": draw(""), **{names[c]: draw(c) for c in chars}}
+    glyphs = {name: TTGlyphPen(None).glyph() for name in [".notdef", *names.values()]}
     font = FontBuilder(1000, isTTF=True)
     font.setupGlyphOrder(list(glyphs))
     font.setupCharacterMap({ord(c): names[c] for c in chars})
     font.setupGlyf(glyphs)
-    font.setupHorizontalMetrics({name: (ADVANCE, 0) for name in glyphs})
+    font.setupHorizontalMetrics({name: (600, 0) for name in glyphs})
     font.setupHorizontalHeader(ascent=800, descent=-200)
     font.setupNameTable({"familyName": "Test", "styleName": "Regular"})
     font.setupOS2()

@@ -5,11 +5,21 @@ from pathlib import Path
 
 import pytest
 import uharfbuzz as hb
+from fontTools.pens.recordingPen import DecomposingRecordingPen
+from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
 BUILD = Path(__file__).resolve().parent.parent / "build"
 MONO_FONT = BUILD / "opentype-os.ttf"
 COLOR_FONT = BUILD / "opentype-os-colr.ttf"
+SOURCE_FONT = BUILD.parent / "assets" / "GeistMono-Regular.ttf"
+
+
+def outline(font: TTFont, name: str) -> tuple[object, ...]:
+    glyphs = font.getGlyphSet()
+    pen = DecomposingRecordingPen(glyphs)
+    glyphs[name].draw(pen)
+    return tuple(pen.value)
 
 
 @pytest.fixture(scope="module")
@@ -25,6 +35,46 @@ def test_font_tables_and_metrics(fonts: tuple[TTFont, TTFont]) -> None:
     assert mono.getGlyphOrder() == color.getGlyphOrder()
     assert mono.getBestCmap() == color.getBestCmap()
     assert mono["hmtx"].metrics == color["hmtx"].metrics
+
+
+def test_visible_ascii_uses_geist_mono_outlines(fonts: tuple[TTFont, TTFont]) -> None:
+    """Check every printable ASCII outline, including composite source glyphs."""
+    with TTFont(SOURCE_FONT) as source:
+        assert source["head"].unitsPerEm == 1000  # type: ignore
+        cmap = source.getBestCmap()
+        assert cmap is not None
+
+        for codepoint in range(32, 127):
+            source_name = cmap[codepoint]
+            expected = outline(source, source_name)
+            assert source["hmtx"][source_name][0] == 600
+            names = [f"literal{codepoint}"]
+            if codepoint == ord(";"):
+                names.extend(["literal0", "input_separator"])
+            for font in fonts:
+                for name in names:
+                    assert font["hmtx"][name][0] == 600
+                    assert outline(font, name) == expected, chr(codepoint)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("separator", " | "), ("value0", "00"), ("full", "[OUTPUT LIMIT] ")],
+)
+def test_multicharacter_glyph_composition(
+    name: str, text: str, fonts: tuple[TTFont, TTFont]
+) -> None:
+    with TTFont(SOURCE_FONT) as source:
+        cmap = source.getBestCmap()
+        assert cmap is not None
+        glyphs = source.getGlyphSet()
+        pen = DecomposingRecordingPen(glyphs)
+        for index, char in enumerate(text):
+            offset = TransformPen(pen, (1, 0, 0, 1, 600 * index, 0))
+            glyphs[cmap[ord(char)]].draw(offset)
+        for font in fonts:
+            assert font["hmtx"][name][0] == 600 * len(text)
+            assert outline(font, name) == tuple(pen.value)
 
 
 def shape(path: Path, font: TTFont, text: str) -> list[tuple[str, int, int, int, int, int]]:

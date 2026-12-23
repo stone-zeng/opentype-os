@@ -7,6 +7,8 @@ An OpenType font with an operating system inside.
 ## Build
 
 ```sh
+mkdir -p assets
+curl --fail --location --output assets/GeistMono-Regular.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Regular.ttf
 uv run python -m src.build
 ```
 
@@ -54,4 +56,4 @@ uv run ruff check .
 
 ## License
 
-The font and its glyph data (`src/pixels.py`) are licensed under the [SIL Open Font License 1.1](OFL.txt). The remaining code is licensed under the [MIT License](LICENSE).
+The font uses outlines from [Geist Mono](https://github.com/vercel/geist-font) and is licensed under the [SIL Open Font License 1.1](OFL.txt). The remaining code is licensed under the [MIT License](LICENSE).

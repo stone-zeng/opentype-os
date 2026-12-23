@@ -2,12 +2,13 @@
 
 from importlib import reload
 from pathlib import Path
+from shutil import copyfile
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-from . import color, native, pixels
+from . import color, native, outlines
 
 OUTPUT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
 COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")
@@ -39,27 +40,38 @@ def build() -> None:
         reload(native)
     native.run()
     assembler = native.a
+    components = outlines.load()
+    for name in components:
+        assembler.glyph(name, width=outlines.ADVANCE, internal=False)
     font = FontBuilder(1000, isTTF=True)
     font.setupGlyphOrder(list(assembler.glyphs))
     font.setupCharacterMap(native.cmap)
-    glyphs: dict[str, Glyph] = {}
-    metrics: dict[str, tuple[int, int]] = {}
+    glyphs: dict[str, Glyph] = dict(components)
+    metrics: dict[str, tuple[int, int]] = {
+        name: (outlines.ADVANCE, getattr(glyph, "xMin", 0)) for name, glyph in components.items()
+    }
     for name, (text, width, x, y) in assembler.glyphs.items():
+        if name in components:
+            continue
         if x or y:
             raise ValueError(f"Unexpected glyph offset for {name}")
-        glyph = notdef() if name == ".notdef" else pixels.draw(text)
+        glyph = notdef() if name == ".notdef" else outlines.draw(text, components)
         if name == ".notdef" or text.strip():
             glyph.recalcBounds(glyphs)
         glyphs[name] = glyph
         metrics[name] = (width, getattr(glyph, "xMin", 0))
     font.setupGlyf(glyphs)
     font.setupHorizontalMetrics(metrics)
-    font.setupHorizontalHeader(ascent=800, descent=-200)
+    font.setupHorizontalHeader(ascent=1005, descent=-295)
 
     def setup_names(family: str, ps_name: str) -> None:
         font.setupNameTable(
             {
-                "copyright": "Copyright 2026 Xiangdong Zeng",
+                "copyright": (
+                    "Copyright 2026 Xiangdong Zeng; "
+                    "Copyright 2026 The Geist Project Authors "
+                    "(https://github.com/vercel/geist-font)"
+                ),
                 "licenseDescription": "Licensed under the SIL Open Font License, Version 1.1.",
                 "licenseInfoURL": "https://openfontlicense.org",
                 "familyName": family,
@@ -73,11 +85,11 @@ def build() -> None:
 
     setup_names("OpenType OS", "OpenTypeOS-Regular")
     font.setupOS2(
-        sTypoAscender=800,
-        sTypoDescender=-200,
+        sTypoAscender=1005,
+        sTypoDescender=-295,
         sTypoLineGap=0,
-        usWinAscent=800,
-        usWinDescent=200,
+        usWinAscent=1088,
+        usWinDescent=394,
     )
     font.setupPost(isFixedPitch=1)
     font.setupMaxp()
@@ -89,6 +101,7 @@ def build() -> None:
     font.font["head"].modified = TIMESTAMP
     font.font.recalcTimestamp = False
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    copyfile(OUTPUT.parent.parent / "OFL.txt", OUTPUT.parent / "OFL.txt")
     font.save(OUTPUT)
     print(f"Built {OUTPUT}")
     setup_names("OpenType OS Color", "OpenTypeOSColor-Regular")
