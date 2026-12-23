@@ -115,12 +115,13 @@ class Framebuffer:
     def sample(self, x: int, y: int) -> int:
         return ((x & 7) << 5) | ((y & 7) << 2) | ((y >> 3) << 1) | (x >> 3)
 
-    def allocate(self) -> None:
-        """Power up on first access, leaving plain terminal output unchanged."""
+    def allocate(self, service: str) -> None:
+        """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
-        wait = c.vis(self.wait, self.park)
+        video_ops = [v for n, v in c.IM.items() if n != ord("T")]
         c.a.add(
-            [c.a.rule(self.off, c.const(self.off, self.base), back=[wait])], c.vis(wait, self.off)
+            [c.a.rule(self.off, c.const(self.off, self.base), back=[video_ops, c.pc_all, service])],
+            c.vis(service, c.pc_all, c.IM, self.off),
         )
         c.multi(self.screens)
         c.multi(self.groups)
@@ -147,6 +148,8 @@ class Framebuffer:
                 ],
                 c.apply(c.pc_all, [coordinate("x")], [c.IM[ord("X")]]),
                 c.apply(c.pc_all, [coordinate("t")], [c.IM[ord("Y")]]),
+                c.apply(c.pc_all, [self.dma.valid()], [c.IM[ord("H")]]),
+                c.apply(c.pc_all, self.dma.load, [c.IM[ord("S")]]),
                 c.apply(c.pc_all, [c.sub(self.wait)]),
             ],
             [c.IM],
@@ -159,9 +162,8 @@ class Framebuffer:
         affected lanes of a waiting background task need to be unparked.
         """
         c = self.cpu
-        self.allocate()
         parked = c.vals(self.park)
-        lanes = c.sequence(["x", "y", "t", "im", *c.word, *c.aux])
+        lanes = c.sequence(["f", "b", "x", "y", "t", "im", *c.word, *c.aux])
 
         def swap(pcs, src, dst):
             c.a.add(
@@ -184,12 +186,14 @@ class Framebuffer:
         )
         c.multi({v: [service, k] for k, v in self.wait.items()})
         start = len(c.a.features["rlig"])
+        self.allocate(service)
         c.a.add([c.chain([c.pc_all], [(0, dispatch)], back=[service])], c.vis(service, c.pc_all))
+        self.dma.flush()
         blit_flush()
         self.flush()
         end = len(c.a.features["rlig"])
         remove = c.multi({service: []}, tag=None)
-        finished = c.vis(c.pc_all, c.fault)
+        finished = c.vis(c.pc_all, c.fault, c.overflow)
         c.a.add(
             [c.chain([service, finished], [(1, next_ip), (0, remove)])], c.vis(service, finished)
         )
@@ -197,7 +201,13 @@ class Framebuffer:
         c.multi({self.park[v]: [service, k] for k, v in self.wait.items()})
         parked_after = {
             p: c.g("vioDone_" + p)
-            for p in [*c.dyn.values(), c.fault, c.done, *(c.next_pc[k] for k in c.group("\\"))]
+            for p in [
+                *c.dyn.values(),
+                c.fault,
+                c.overflow,
+                c.done,
+                *(c.next_pc[k] for k in c.group("\\")),
+            ]
         }
         c.a.repeat(start, end, 1)
         c.a.add(
@@ -340,6 +350,7 @@ class Framebuffer:
             "R": [check(read)],
             "G": [redraw],
             "W": [fetch, self.dma.transpose(), wallpaper],
+            "T": self.dma.print_bitmap,
             "F": self.rectangle(begin, stop),
             **blit,
         }

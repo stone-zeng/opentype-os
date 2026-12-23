@@ -58,6 +58,25 @@ def shaped(text: str, font: TTFont) -> list[tuple[str, int]]:
         ),
         ("~  echo hi  ;", [("  ", None), ("echo", 1), (" ", None), ("hi  ", 4), (";", 0)]),
         (
+            "~glyph A 183C66667E666600;type A!;show A;",
+            [
+                ("glyph", 1),
+                (" ", None),
+                ("A", 3),
+                (" ", None),
+                ("183C66667E666600", 4),
+                (";", 0),
+                ("type", 1),
+                (" ", None),
+                ("A!", 4),
+                (";", 0),
+                ("show", 1),
+                (" ", None),
+                ("A", 3),
+                (";", 0),
+            ],
+        ),
+        (
             "~echo 12;add 3 4;",
             [
                 ("echo", 1),

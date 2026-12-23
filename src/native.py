@@ -90,6 +90,10 @@ inp = field("key", BYTES)
 used = field("used", BYTES)
 blank = g("blank")
 shown = field("print", BYTES)
+bitmap_parts = [
+    {n: g(f"bitmap{i}_{n}", width=600 if i == 15 else 0, internal=False) for n in range(16)}
+    for i in range(16)
+]
 output_roles = {"success": Color.SUCCESS, "error": Color.ERROR, "number": Color.NUMBER}
 output_characters: dict[OutputRole, set[int]] = defaultdict(set)
 for tag in shell.output_roles.values():
@@ -749,7 +753,7 @@ def run(video: Framebuffer) -> None:
     boot(video)
     cycle = assemble(video)
     schedule(cycle, video)
-    render()
+    render(video.dma.printed)
     video.scanout()
 
 
@@ -1029,17 +1033,18 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
     return action(rules, [IR])
 
 
-def render() -> None:
+def render(printed: GlyphField) -> None:
     def glyph(name: str, text: str) -> str:
         return g(name, text, len(text) * 600, internal=False)
 
     # Keep separators between outputs, suppress the final line break.
+    visible = vis(shown, lf, hexout, printed, *shown_roles.values())
     a.add(
         [
-            chain([lf], [], ahead=[vis(shown, lf, hexout, *shown_roles.values())]),
+            chain([lf], [], ahead=[visible]),
             apply(lf, [const(lf, term)]),
         ],
-        vis(lf, shown, hexout, *shown_roles.values()),
+        visible,
     )
     output = {v: glyph("dout" + str(k), chr(k) if k else "") for k, v in shown.items()}
     for role, field in shown_roles.items():
@@ -1078,6 +1083,14 @@ def render() -> None:
         visible=[lit, *delimiters],
     )
     sub(output, tag="rlig")
+    # Shape each 16-digit snapshot from left to right. The preceding
+    # half-row selects the next position, and only the last one advances.
+    decode = [sub({v: part[int(chr(n), 16)] for n, v in printed.items()}) for part in bitmap_parts]
+    a.add(
+        [a.rule(vals(printed), decode[i], back=[vals(bitmap_parts[i - 1])]) for i in range(1, 16)]
+        + [apply(vals(printed), [decode[0]])],
+        vals(printed),
+    )
     highlight_input(glyph, separator)
 
 
@@ -1110,7 +1123,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "exit",
     )
     numeric = ("add", "sub", "mul", "vga", "fill", "blit", "dma")
-    commands += (*numeric, "wall")
+    commands += (*numeric, "wall", "glyph", "type", "show")
     space = literal(" ")
     gap = glyph("input_gap", " ")
     # Propagate across spaces at a command boundary without changing their
@@ -1158,10 +1171,15 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
     )
     rules += arguments(
         filename,
-        [*[after(word) for word in ("mkdir", "cat", "cd", "rm", "run", "exec")], [vals(filename)]],
+        [
+            *[after(word) for word in ("mkdir", "cat", "cd", "rm", "run", "exec", "show")],
+            [vals(filename)],
+        ],
     )
-    rules += arguments(write_filename, [after("write"), [vals(write_filename)]])
-    rules += arguments(text, [after("echo"), [space, vals(write_filename)], [vals(text)]])
+    rules += arguments(write_filename, [after("write"), after("glyph"), [vals(write_filename)]])
+    rules += arguments(
+        text, [after("echo"), after("type"), [space, vals(write_filename)], [vals(text)]]
+    )
     a.add(rules, visible=[])
 
 

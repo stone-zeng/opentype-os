@@ -27,6 +27,8 @@ Apply either font to a text field. Start the line with `~` and end each command 
 | `~write f hi;cat f;` | `OK \| hi` |
 | `~mkdir d;cd d;pwd;` | `OK \| OK \| /d` |
 | `~write p -OH;run p;` | `OK \| FFFFFFFF` |
+| `~glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | ABBA in your own pixel lettering |
+| `~glyph A 183C66667E666600;show A;` | A full-screen preview of A |
 | `~vga;` | `OK` and a 256 × 256 test chart |
 | `~vga 127 128 255;vga 127 128;` | `OK \| 255` and a white pixel near the center |
 | `~fill 0 0 255 255 3;` | A blue screen |
@@ -39,6 +41,8 @@ Coordinates start at the top left and run from 0 to 255. RGB332 colors include b
 - `fill x0 y0 x1 y1 color` fills a rectangle, including both corners.
 - `dma x y hex` draws an 8 × 8 bitmap. Supply two hex digits per row, starting at the top, with the high bit on the left. `wall hex` scales the same bitmap to fill the screen.
 - `blit sx sy dx dy w h` copies a rectangle from the source to the destination. Both dimensions can be 1 to 16 pixels.
+- `glyph A hex` saves an 8 × 8 bitmap in file `A` using the same 16 hex digits as `dma`. Each glyph uses one of the three writable file slots.
+- `type text` uses matching single-character files in the current directory and falls back to the regular font. Use `show A` to enlarge a glyph or `cat A` to read its hex digits.
 
 ## Development
 

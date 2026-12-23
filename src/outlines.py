@@ -13,6 +13,31 @@ BOLD_SOURCE = SOURCE.with_name("GeistMono-Bold.ttf")
 ADVANCE = 600
 
 
+def bitmap(index: int, value: int) -> Glyph:
+    """One half-row of an 8 × 8 terminal character, high bit on the left."""
+    pen = TTGlyphPen(None)
+    pitch = 70
+    row, half = divmod(index, 2)
+    x = (ADVANCE - 8 * pitch) // 2 + half * 4 * pitch
+    y = (8 - row) * pitch
+    # Merge adjacent pixels into runs to avoid seams within a fragment.
+    i = 0
+    while i < 4:
+        if not value & (8 >> i):
+            i += 1
+            continue
+        left = x + i * pitch
+        while i < 4 and value & (8 >> i):
+            i += 1
+        right = x + i * pitch
+        pen.moveTo((left, y))
+        pen.lineTo((left, y + pitch))
+        pen.lineTo((right, y + pitch))
+        pen.lineTo((right, y))
+        pen.closePath()
+    return pen.glyph()
+
+
 def component_name(char: str, *, bold: bool = False) -> str:
     """Name a glyph containing a single reusable character outline."""
     return f"outline{'_bold' if bold else ''}{ord(char)}"

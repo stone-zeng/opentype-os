@@ -174,12 +174,16 @@ class Assembler:
             self.features[tag].append(idx)
         return idx
 
+    def replay(self, index: int) -> None:
+        """Run a lookup at the current point in rlig with a fresh index."""
+        self.features["rlig"].append(len(self.lookups))
+        self.lookups.append(self.lookups[index])
+
     def repeat(self, start: int, end: int, times: int = 1) -> None:
         """Append copies of the current rlig[start:end] program at this point."""
         entries = self.features["rlig"]
         for index in entries[start:end] * times:
-            entries.append(len(self.lookups))
-            self.lookups.append(self.lookups[index])
+            self.replay(index)
 
     def single(self, mapping: dict[str, str], tag: str | None = None) -> int:
         key = tuple(mapping.items())
@@ -270,7 +274,8 @@ class Assembler:
         """
         uses = defaultdict(list)
         for index, lookup in enumerate(self.lookups):
-            if len(lookup.SubTable) >= 5:
+            # Even a two-rule lookup can occur 1,024 times in the blitter.
+            if len(lookup.SubTable) > 1:
                 uses[id(lookup)].append(index)
         for indices in uses.values():
             if len(indices) < 3:

@@ -58,8 +58,15 @@ def build() -> None:
     metrics: dict[str, tuple[int, int]] = {
         name: (outlines.ADVANCE, getattr(glyph, "xMin", 0)) for name, glyph in components.items()
     }
+    for index, row in enumerate(native.bitmap_parts):
+        for value, name in row.items():
+            glyph = outlines.bitmap(index, value)
+            if value:
+                glyph.recalcBounds(glyphs)
+            glyphs[name] = glyph
+            metrics[name] = (assembler.glyphs[name][1], getattr(glyph, "xMin", 0))
     for name, (text, width, x, y) in assembler.glyphs.items():
-        if name in components:
+        if name in glyphs:
             continue
         if name in video.rects or name in video.layers:
             glyphs[name] = video.outline(name)

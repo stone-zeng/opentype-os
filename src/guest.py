@@ -429,7 +429,7 @@ def graphics(sh: ShellImage) -> None:
     for name in ("fill", "blit", "dma"):
         emit("=" + name[0])
         jump("T", name)
-    jump("J", "math_cmd")
+    jump("J", "type_cmd")
 
     def suffix(text: str) -> None:
         for c in text:
@@ -496,6 +496,87 @@ def graphics(sh: ShellImage) -> None:
     jump("|", "bitmap_digit")
     jump("J", "require_end")
 
+    # Font files are regular files named by a single character. Validate
+    # the entire payload before handing the name and data to write.
+    label("type_cmd")
+    emit("=t")
+    jump("T", "type")
+    emit("=g")
+    jump("|", "math_cmd")
+    suffix("lyph")
+    emit("= ")
+    jump("|", "error")
+    emit("}Y,`")
+    jump("T", "error")
+    for invalid in " /":
+        emit("=" + invalid)
+        jump("T", "error")
+    emit("},= ")
+    jump("|", "error")
+    emit(r"}\H")
+    jump("|", "error")
+    emit('y}_."wW')  # Split the validated name and enter the normal write path.
+    jump("J", "lookup")
+
+    # Each source character stays in RAM until the terminal has taken
+    # its own copy of the bitmap. Unknown characters use ordinary output.
+    label("type")
+    suffix("ype")
+    emit("= ")
+    jump("|", "error")
+    label("type_next")
+    emit("},`")
+    jump("T", "newline")
+    jump("&", "find_glyph")
+    jump("|", "type_plain")
+    emit(r"\T")
+    jump("T", "type_next")
+    emit(",")
+    label("type_plain")
+    emit("E")
+    jump("J", "type_next")
+
+    # 's' was consumed while matching 'sub'. Copy the file into private
+    # RAM, then use the same full-screen DMA operation as wall.
+    label("check_show")
+    emit("=h")
+    jump("|", "error")
+    suffix("ow")
+    emit("= ")
+    jump("|", "error")
+    emit("}Y,`")
+    jump("T", "error")
+    emit("}")
+    jump("&", "require_end")
+    emit("y,")
+    jump("&", "find_glyph")
+    jump("|", "missing")
+    emit(r"\S")
+    jump("|", "error")
+    emit(r"{\W")
+    jump("J", "ok")
+
+    # Compare the input byte in A without splitting the string. Most
+    # misses can leave both A and X alone across all three comparisons.
+    label("find_glyph")
+    emit("[(")
+    label("glyph_next")
+    emit("]")
+    jump("T", "glyph_missing")
+    emit("%")
+    jump("|", "glyph_next")
+    emit(">@`")
+    jump("|", "glyph_retry")
+    emit(")<<<<<<<Q%")
+    jump("|", "glyph_retry")
+    emit(">@`")
+    jump("T", "return")
+    label("glyph_retry")
+    emit("(,")
+    jump("J", "glyph_next")
+    label("glyph_missing")
+    emit("`~")  # A still holds the nonzero input byte. Return F=0.
+
 
 def image(sh: Image | None = None) -> dict[int, str]:
     return {0: "sh".ljust(BASE, "\0") + (sh or assemble()).link()}
@@ -514,7 +595,8 @@ def arithmetic(sh: ShellImage) -> None:
     jump("T", "check_add")
     expect("s")
     emit("},")
-    expect("u")
+    emit("=u")
+    jump("|", "check_show")
     emit("},")
     expect("b")
     jump("J", "operands")

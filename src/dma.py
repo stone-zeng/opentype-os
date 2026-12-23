@@ -1,4 +1,4 @@
-"""GSUB transfers from a process's RAM into an 8 × 8 monochrome bitmap."""
+"""GSUB transfers of 8 × 8 monochrome bitmaps between disk, RAM and display."""
 
 from string import hexdigits
 from types import ModuleType
@@ -7,15 +7,106 @@ from types import ModuleType
 class BitmapDMA:
     def __init__(self, cpu: ModuleType) -> None:
         self.cpu = cpu
+        self.hex = cpu.field("dmaHex", map(ord, hexdigits))
+        self.printed = cpu.field("printBitmap", self.hex)
         self.bits = cpu.field("dmaBit", range(2))
         self.columns = cpu.field("dmaColumn", range(256))
         self.scratch = cpu.g("dmaScratch")
+        self.load, self.print_bitmap = self.file_transfers()
+
+    def valid(self) -> int:
+        """Set F for a complete NUL-terminated hex bitmap in RAM at Y."""
+        c = self.cpu
+        digits = [c.ram[n] for n in self.hex]
+        return c.action(
+            [
+                c.chain(
+                    [c.pc_all, c.vals(c.F), c.Y[y]],
+                    [(1, c.put("f", 1))],
+                    ahead=[c.vals(c.ram)] * y + [digits] * 16 + [c.ram[0]],
+                )
+                for y in range(c.RAM - 16)
+            ]
+            + [c.chain([c.pc_all, c.vals(c.F)], [(1, c.put("f", 0))])],
+            [c.F, c.Y, c.ram],
+        )
+
+    def file_transfers(self) -> tuple[list[int], list[int]]:
+        """Transfer a bitmap from bank B to RAM[0:16] or one terminal cell.
+
+        Only the guest knows the filename and directory. An invalid payload
+        clears F and leaves the cell available for the guest's fallback.
+        """
+        c = self.cpu
+        pc = c.pc_all
+        guard = c.action([c.apply(pc, [c.const(pc, c.overflow)], [c.limit])], [c.blank, c.limit])
+        cells = c.field("typeCell", range(16))
+        expand = c.multi({c.blank: list(cells.values())}, tag=None)
+        # Tag the bytes by position so each output piece can read its own
+        # source directly, without shuttling back and forth across the text.
+        sources = [c.field(f"typeDigit{i}", self.hex) for i in cells]
+        read = []
+        for i, source in enumerate(sources):
+            rules = []
+            for n, digit in source.items():
+                paint = c.const(cells[i], self.printed[n])
+                # The terminal follows bank 1 and precedes the other banks.
+                rules.append(c.a.rule(cells[i], paint, back=[digit]))
+                rules.append(c.a.rule(cells[i], paint, ahead=[digit]))
+            read.append(c.table(rules, c.vis(cells[i], source)))
+
+        select, restore = [], []
+        for bank, slot in c.slots.items():
+            digits = [slot[n] for n in self.hex]
+            mark = c.chain(
+                [pc, c.vals(c.F), c.B[bank]] + [c.vals(slot)] * c.BASE + [digits] * 16,
+                [(1, c.put("f", 1))]
+                + [(3 + c.BASE + i, c.move(slot, src)) for i, src in enumerate(sources)],
+                ahead=[slot[0]],
+            )
+            select.append(c.action([mark], [c.F, c.B, slot]))
+            restore.append(
+                c.chain(
+                    list(map(c.vals, sources)),
+                    [(i, c.move(src, slot)) for i, src in enumerate(sources)],
+                    back=[c.B[bank]],
+                )
+            )
+
+        # A private RAM transfer can finish inside the instruction. Inline
+        # output changes the length of the buffer, so finish that operation
+        # in a forward pass before resuming either CPU context.
+        reserve = c.action([c.chain([pc, c.F[1], c.blank], [(2, expand)])], [c.F, c.blank])
+        paint_cells = c.chain(list(cells.values()), list(enumerate(read)))
+        paint = c.table([paint_cells], c.vals(cells))
+        restore_digits = c.table(restore, c.vis(c.B, *sources))
+        load = c.action(
+            [
+                c.chain(
+                    [pc, c.F[1]] + [c.vals(c.ram)] * 16,
+                    [(2 + i, c.const(c.ram, cell)) for i, cell in cells.items()]
+                    + [(2, paint)]
+                    + [(2 + i, c.move(self.printed, c.ram)) for i in cells],
+                )
+            ],
+            [c.F, c.ram],
+        )
+        finish = c.action([c.chain([pc, c.vals(sources[0])], [(1, restore_digits)])], [sources[0]])
+        self.paint = paint
+        self.restore = restore_digits
+        start = [c.setreg("f", 0), *select]
+        return [*start, load, finish], [guard, *start, reserve]
+
+    def flush(self) -> None:
+        """Finish the selected terminal cell and restore the source file."""
+        self.cpu.a.replay(self.paint)
+        self.cpu.a.replay(self.restore)
 
     def fetch(self) -> int:
         """Decode 16 hex digits at Y into row-major bits, leftmost bit first."""
         c = self.cpu
         pc = c.pc_all
-        source = c.field("dmaHex", map(ord, hexdigits))
+        source = self.hex
         digits = [c.ram[n] for n in source]
         mark = c.move(c.ram, source)
         # Validate the entire span before tagging it. Counting from the active
