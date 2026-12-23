@@ -1,4 +1,4 @@
-"""Check input highlighting after shaping and its monochrome fallback."""
+"""Check input and output highlighting after shaping."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -141,3 +141,74 @@ def test_plain_text_has_no_highlight(text: str, font: TTFont) -> None:
     assert "prompt" not in names
     assert not (set(names) & set(font["COLR"].ColorLayers))
     assert sum(advance for _, advance in glyphs) == 600 * len(text)
+
+
+def output_glyphs(text: str, font: TTFont) -> list[tuple[str, int | None]]:
+    """Return each visible output glyph and its COLR palette index."""
+    infos = shaped(text, font)
+    divider = next(i for i, (name, _) in enumerate(infos) if name == "divider")
+    result: list[tuple[str, int | None]] = []
+    colors = font["COLR"].ColorLayers
+    for name, advance in infos[divider + 1 :]:
+        if not advance:
+            continue
+        if name.startswith("dout"):
+            text = chr(int(name[4:].split(".", 1)[0]))
+            original = f"dout{ord(text)}"
+        elif name.startswith("value"):
+            text = f"{int(name[5:]):02X}"
+            original = name
+        elif name == "separator":
+            text = " | "
+            original = name
+        else:
+            raise AssertionError(f"Unexpected output glyph {name!r}")
+        layers = colors.get(name)
+        role = layers[0].colorID if layers else None
+        assert advance == len(text) * 600
+        assert font["glyf"][name].getCoordinates(font["glyf"]) == font["glyf"][
+            original
+        ].getCoordinates(font["glyf"])
+        result.append((text, role))
+    return result
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("~echo ERR;add 1 x;", [("ERR", None), (" | ", 0), ("ERR", 6)]),
+        ("~echo 5;add 2 3;", [("5", None), (" | ", 0), ("5", 2)]),
+        (
+            "~echo OK;write f OK;cat f;",
+            [("OK", None), (" | ", 0), ("OK", 5), (" | ", 0), ("OK", None)],
+        ),
+        ("~cat missing;", [("NOT FOUND", 6)]),
+        (
+            "~write f a;write g a;write h a;write i a;",
+            [("OK", 5), (" | ", 0), ("OK", 5), (" | ", 0), ("OK", 5), (" | ", 0), ("FULL", 6)],
+        ),
+        ("~run sh;rm sh;", [("BUSY", 6)]),
+        ("~sub 3 8;", [("-5", 2)]),
+        ("~add 2147483647 1;", [("-2147483648", 2)]),
+        (
+            "~echo 00000001;write p +OH;run p;",
+            [("00000001", None), (" | ", 0), ("OK", 5), (" | ", 0), ("00000001", 2)],
+        ),
+        ('~write p "5EH;run p;', [("OK", 5), (" | ", 0), ("5", None)]),
+        ('~write p -E"AEH;run p;', [("OK", 5), (" | ", 0), ("A", None)]),
+        (
+            '~write p -E"AE#H;run p;echo q;',
+            [("OK", 5), (" | ", 0), ("A", None), (" | ", 0), ("q", None)],
+        ),
+        ('~write e [^YG"u$H;run e;mul 13 12;', [("OK", 5), (" | ", 0), ("25", 2)]),
+        ('~write e [^T1"E$H;run e;mkdir d;', [("OK", 5), (" | ", 0), ("OK", 5)]),
+        ('~write e [^T1"H$H;run e;mkdir d;', [("OK", 5)]),
+        ("~add 1 2;echo;", [("3", 2), (" | ", 0)]),
+        ("~echo;", []),
+    ],
+)
+def test_output_colors(text: str, expected: list[tuple[str, int | None]], font: TTFont) -> None:
+    actual = output_glyphs(text, font)
+    expected_chars = [(char, color) for fragment, color in expected for char in fragment]
+    actual_chars = [(char, color) for fragment, color in actual for char in fragment]
+    assert actual_chars == expected_chars

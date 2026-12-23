@@ -1,10 +1,34 @@
 """Assemble the resident shell. All parsing and filesystem work runs on the guest CPU."""
 
+from typing import Literal, NamedTuple
+
 from .isa import BASE, Image
 
+type OutputRole = Literal["success", "error", "number"]
 
-def assemble() -> Image:
-    sh = Image()
+
+class OutputTag(NamedTuple):
+    role: OutputRole
+    characters: str
+
+
+class ShellImage(Image):
+    """Shell bytecode with display metadata indexed by instruction offset."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.output_roles: dict[int, OutputTag] = {}
+
+    def emit_output(self, code: str, role: OutputRole, characters: str) -> None:
+        """Record the final output instruction without changing the bytecode."""
+        if not code.endswith("E"):
+            raise ValueError("An annotated output must end with an E instruction")
+        self.output_roles[len(self.code) + len(code) - 1] = OutputTag(role, characters)
+        self.emit(code)
+
+
+def assemble() -> ShellImage:
+    sh = ShellImage()
     emit, label, jump = sh.emit, sh.mark, sh.branch
 
     # Skip an inline help string. Its first character is at file offset BASE+3.
@@ -319,7 +343,7 @@ def assemble() -> Image:
     ]:
         label(tag)
         for c in text:
-            emit('"' + c + "E")
+            sh.emit_output('"' + c + "E", "success" if tag == "ok" else "error", c)
         if tag != "error":
             jump("J", "newline")
     label("newline")
@@ -333,7 +357,7 @@ def image(sh: Image | None = None) -> dict[int, str]:
     return {0: "sh".ljust(BASE, "\0") + (sh or assemble()).link()}
 
 
-def arithmetic(sh: Image) -> None:
+def arithmetic(sh: ShellImage) -> None:
     """Guest code only. The CPU sees bytes, flags, addresses and two words."""
     emit, label, jump = sh.emit, sh.mark, sh.branch
 
@@ -388,14 +412,15 @@ def arithmetic(sh: Image) -> None:
     label("decimal")
     emit("M")
     jump("|", "digits")
-    emit('NW"-ER')
+    sh.emit_output('NW"-E', "number", "-")
+    emit("R")
     label("digits")
     emit("{")
     label("divide")
     emit("/WCr.}R`")
     jump("|", "divide")
     label("backwards")
-    emit("',E")
+    sh.emit_output("',E", "number", "0123456789")
     jump("|", "backwards")
     jump("J", "newline")
 

@@ -13,7 +13,8 @@ from typing import Any
 from fontTools.ttLib.tables.otBase import BaseTable
 
 from .color import Color
-from .guest import image
+from .guest import OutputRole, image
+from .guest import assemble as shell_image
 from .isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, SIZE
 from .ot import Assembler, GlyphSet
 
@@ -72,7 +73,8 @@ SCREEN = 65
 STEPS = 3072
 QUANTUM = 32
 USER_STEPS = 32
-ROM = image()[0].ljust(SIZE, "\0")
+shell = shell_image()
+ROM = image(shell)[0].ljust(SIZE, "\0")
 PROG = ROM[BASE:] + "\0\0"
 rom_pc = field("pc", range(SIZE - BASE))
 fault = g("fault")
@@ -87,6 +89,14 @@ inp = field("key", BYTES)
 used = field("used", BYTES)
 blank = g("blank")
 shown = field("print", BYTES)
+output_roles = {"success": Color.SUCCESS, "error": Color.ERROR, "number": Color.NUMBER}
+output_characters: dict[OutputRole, set[int]] = defaultdict(set)
+for tag in shell.output_roles.values():
+    output_characters[tag.role].update(map(ord, tag.characters))
+shown_roles = {
+    role: field("print_" + role, sorted(chars)) for role, chars in output_characters.items()
+}
+output_colors: dict[str, Color] = {}
 lf = g("break")
 term = g("term")
 hexout = field("hex", range(256))
@@ -369,13 +379,18 @@ def io_input() -> list[int]:
     return [block, fixed("a", [("a", read)]), halt, zero_high()]
 
 
-def send_byte(k: str, output: GlyphField) -> int:
+def emit_byte(k: str, output: GlyphField, fallback: int | None = None) -> int:
     d = reg[k]
-    emit = table(
-        [chain([v, blank], [(1, const(blank, output.get(i, shown[0])))]) for i, v in d.items()],
-        vis(d, blank),
-    )
-    return fixed([k], [(k, emit)])
+    rules = [chain([v, blank], [(1, const(blank, output[i]))]) for i, v in d.items() if i in output]
+    if fallback is None:
+        rules += [chain([vals(d), blank], [(1, const(blank, shown[0]))])]
+    else:
+        rules += [apply(vals(d), [fallback])]
+    return table(rules, vis(d, blank))
+
+
+def send_byte(k: str, output: GlyphField) -> int:
+    return fixed([k], [(k, emit_byte(k, output))])
 
 
 def newline() -> int:
@@ -554,7 +569,17 @@ def assemble() -> int:
     op("`", flag_if({k: reg[k][0] for k in word}))
     op("I", *io_input())
     screen_guard = action([apply(pc_all, [const(pc_all, overflow)], [limit])], [blank, limit])
-    op("E", screen_guard, send_byte("a", shown))
+    generic_emit = emit_byte("a", shown)
+    tagged_sites: dict[tuple[OutputRole, str], list[str]] = defaultdict(list)
+    for offset, tag in shell.output_roles.items():
+        tagged_sites[tag.role, tag.characters].append(rom_pc[offset])
+    emit_rules = []
+    for (role, characters), sites in tagged_sites.items():
+        output = {ord(c): shown_roles[role][ord(c)] for c in characters}
+        emit = emit_byte("a", output, generic_emit)
+        emit_rules.append(apply(sites, [fixed("a", [("a", emit)])]))
+    emit_rules.append(apply(pc_all, [fixed("a", [("a", generic_emit)])]))
+    op("E", screen_guard, action(emit_rules, [A, blank]))
     op("#", screen_guard, newline())
     op(
         "O",
@@ -988,10 +1013,18 @@ def render() -> None:
 
     # Keep separators between outputs, suppress the final line break.
     a.add(
-        [chain([lf], [], ahead=[vis(shown, lf, hexout)]), apply(lf, [const(lf, term)])],
-        vis(lf, shown, hexout),
+        [
+            chain([lf], [], ahead=[vis(shown, lf, hexout, *shown_roles.values())]),
+            apply(lf, [const(lf, term)]),
+        ],
+        vis(lf, shown, hexout, *shown_roles.values()),
     )
     output = {v: glyph("dout" + str(k), chr(k) if k else "") for k, v in shown.items()}
+    for role, field in shown_roles.items():
+        for k, value in field.items():
+            name = glyph(f"dout{k}.{role}", chr(k))
+            output[value] = name
+            output_colors[name] = output_roles[role]
     output.update({v: glyph("value" + str(k), f"{k:02X}") for k, v in hexout.items()})
     output[overrun] = g("complete")
     output[sleep[3]] = output[sleep[4]] = glyph("waiting", "[IPC WAIT] ")

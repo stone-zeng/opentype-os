@@ -63,10 +63,12 @@ def test_color_glyphs_are_selected_by_shaping(color_font: TTFont) -> None:
     assert "divider" in selected
     assert "separator" in selected
     assert selected.count("value255") == 4
-    assert "dout79" in selected and "dout75" in selected  # Shell OK
+    assert "dout79.success" in selected and "dout75.success" in selected  # Shell OK
     output = selected[selected.index("divider") :]
     assert {name for name in output if name in color_font["COLR"].ColorLayers} == {
         "divider",
         "separator",
         "value255",
+        "dout79.success",
+        "dout75.success",
     }

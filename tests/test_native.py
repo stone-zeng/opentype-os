@@ -38,7 +38,7 @@ def run_machine(text: str, machine_font: tuple[bytes, list[str]]) -> str:
     for info in buffer.glyph_infos:
         name = glyph_order[info.codepoint]
         if name.startswith("dout"):
-            output.append(chr(int(name[4:])))
+            output.append(chr(int(name[4:].split(".", 1)[0])))
         elif name.startswith("value"):
             output.append(f"{int(name[5:]):02X}")
         elif name in markers:

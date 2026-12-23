@@ -72,3 +72,45 @@ def test_shell_image() -> None:
         "newline": 989,
     }
     assert image(shell) == {0: "sh".ljust(BASE, "\0") + code}
+
+
+def test_shell_output_roles() -> None:
+    shell = assemble()
+    code = shell.link()
+    roles = shell.output_roles
+
+    assert len(roles) == 24
+    assert all(code[offset] == "E" for offset in roles)
+    for offset, tag in roles.items():
+        if tag.role in {"success", "error"}:
+            assert len(tag.characters) == 1
+            assert code[offset - 2 : offset] == '"' + tag.characters
+
+    messages = {
+        label: "".join(
+            roles[offset].characters
+            for offset in sorted(roles)
+            if shell.labels[label] <= offset < shell.labels[end]
+        )
+        for label, end in (
+            ("ok", "busy"),
+            ("busy", "full"),
+            ("full", "missing"),
+            ("missing", "error"),
+            ("error", "newline"),
+        )
+    }
+    assert messages == {
+        "ok": "OK",
+        "busy": "BUSY",
+        "full": "FULL",
+        "missing": "NOT FOUND",
+        "error": "ERR",
+    }
+    assert {tag.characters for tag in roles.values() if tag.role == "number"} == {
+        "-",
+        "0123456789",
+    }
+    assert sum(tag.role == "success" for tag in roles.values()) == 2
+    assert sum(tag.role == "error" for tag in roles.values()) == 20
+    assert sum(tag.role == "number" for tag in roles.values()) == 2

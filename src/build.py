@@ -92,7 +92,7 @@ def build() -> None:
     font.save(OUTPUT)
     print(f"Built {OUTPUT}")
     setup_names("OpenType OS Color", "OpenTypeOSColor-Regular")
-    color.install(font, native.input_colors)
+    color.install(font, native.input_colors | native.output_colors)
     font.save(COLOR_OUTPUT)
     print(f"Built {COLOR_OUTPUT}")
 

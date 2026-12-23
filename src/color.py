@@ -36,7 +36,7 @@ PALETTES: list[list[RGBA]] = [
 ]
 
 
-def install(font: FontBuilder, input_colors: Mapping[str, Color]) -> None:
+def install(font: FontBuilder, semantic_colors: Mapping[str, Color]) -> None:
     """Add solid-color layers while retaining the original fallback outlines."""
     roles = {
         **dict.fromkeys(("prompt", "divider", "separator"), Color.SEPARATOR),
@@ -45,7 +45,7 @@ def install(font: FontBuilder, input_colors: Mapping[str, Color]) -> None:
             ("overrun", "waiting", "full", "watchdog", "errorB", "invalid", "more"),
             Color.ERROR,
         ),
-        **input_colors,
+        **semantic_colors,
     }
     layers = {name: [(name, int(role))] for name, role in roles.items()}
     font.setupCPAL(
