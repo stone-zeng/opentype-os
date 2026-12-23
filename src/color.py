@@ -28,11 +28,11 @@ def rgba(hex_color: str) -> RGBA:
     return (rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1.0)
 
 
-# The palettes follow the GitHub Light and Dark VS Code themes. Applications
-# may choose a palette based on the background; uncolored text uses the foreground.
+# The palettes are based on the GitHub Light and Dark VS Code themes.
+# Applications choose the palette, and uncolored text uses the foreground.
 PALETTES: list[list[RGBA]] = [
-    [rgba(c) for c in ("6A737D", "6F42C1", "005CC5", "E36209", "032F62", "22863A", "D73A49")],
-    [rgba(c) for c in ("6A737D", "B392F0", "79B8FF", "FFAB70", "9ECBFF", "85E89D", "F97583")],
+    [rgba(c) for c in ("6E7781", "6F42C1", "005CC5", "E36209", "032F62", "22863A", "D73A49")],
+    [rgba(c) for c in ("8B949E", "B392F0", "79B8FF", "FFAB70", "9ECBFF", "85E89D", "F97583")],
 ]
 
 

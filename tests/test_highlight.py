@@ -125,8 +125,9 @@ def test_input_roles_and_outlines(
         assert advance == 600
         layers = colr.get(name)
         assert (layers[0].colorID if layers else None) == role
-        original = "literal" + str(ord(char) if char != ";" else 0)
-        assert glyf[name].getCoordinates(glyf) == glyf[original].getCoordinates(glyf)
+        if role != 1:
+            original = "literal" + str(ord(char) if char != ";" else 0)
+            assert glyf[name].getCoordinates(glyf) == glyf[original].getCoordinates(glyf)
 
 
 @pytest.mark.parametrize(

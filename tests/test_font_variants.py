@@ -13,6 +13,7 @@ BUILD = Path(__file__).resolve().parent.parent / "build"
 MONO_FONT = BUILD / "opentype-os.ttf"
 COLOR_FONT = BUILD / "opentype-os-colr.ttf"
 SOURCE_FONT = BUILD.parent / "assets" / "GeistMono-Regular.ttf"
+BOLD_FONT = BUILD.parent / "assets" / "GeistMono-Bold.ttf"
 
 
 def outline(font: TTFont, name: str) -> tuple[object, ...]:
@@ -55,6 +56,42 @@ def test_visible_ascii_uses_geist_mono_outlines(fonts: tuple[TTFont, TTFont]) ->
                 for name in names:
                     assert font["hmtx"][name][0] == 600
                     assert outline(font, name) == expected, chr(codepoint)
+
+
+def test_command_glyphs_use_geist_mono_bold(fonts: tuple[TTFont, TTFont]) -> None:
+    mono, color = fonts
+    command_names = [name for name in mono.getGlyphOrder() if name.startswith("command_")]
+    assert command_names
+    with TTFont(BOLD_FONT) as bold, TTFont(SOURCE_FONT) as regular:
+        bold_cmap, regular_cmap = bold.getBestCmap(), regular.getBestCmap()
+        assert bold_cmap is not None and regular_cmap is not None
+        assert bold["head"].unitsPerEm == 1000  # type: ignore
+        for name in command_names:
+            codepoint = int(name.removeprefix("command_"))
+            bold_name = bold_cmap[codepoint]
+            expected = outline(bold, bold_name)
+            assert bold["hmtx"][bold_name][0] == 600
+            assert expected != outline(regular, regular_cmap[codepoint])
+            for font in fonts:
+                assert font["hmtx"][name][0] == 600
+                assert outline(font, name) == expected, chr(codepoint)
+            layers = color["COLR"].ColorLayers[name]
+            assert len(layers) == 1 and layers[0].name == name and layers[0].colorID == 1
+
+
+@pytest.mark.parametrize("prefix", ["text_", "filename_", "write_filename_", "number_"])
+def test_noncommand_glyphs_remain_regular(prefix: str, fonts: tuple[TTFont, TTFont]) -> None:
+    names = [name for name in fonts[0].getGlyphOrder() if name.startswith(prefix)]
+    assert names
+    with TTFont(SOURCE_FONT) as source:
+        cmap = source.getBestCmap()
+        assert cmap is not None
+        for name in names:
+            codepoint = int(name.removeprefix(prefix))
+            expected = outline(source, cmap[codepoint])
+            for font in fonts:
+                assert font["hmtx"][name][0] == 600
+                assert outline(font, name) == expected, chr(codepoint)
 
 
 @pytest.mark.parametrize(

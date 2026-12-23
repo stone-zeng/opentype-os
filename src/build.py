@@ -41,6 +41,12 @@ def build() -> None:
     native.run()
     assembler = native.a
     components = outlines.load()
+    command_chars = "".join(
+        text
+        for name, (text, _, _, _) in assembler.glyphs.items()
+        if native.input_colors.get(name) == color.Color.COMMAND
+    )
+    components.update(outlines.load(outlines.BOLD_SOURCE, bold=True, chars=command_chars))
     for name in components:
         assembler.glyph(name, width=outlines.ADVANCE, internal=False)
     font = FontBuilder(1000, isTTF=True)
@@ -55,7 +61,13 @@ def build() -> None:
             continue
         if x or y:
             raise ValueError(f"Unexpected glyph offset for {name}")
-        glyph = notdef() if name == ".notdef" else outlines.draw(text, components)
+        glyph = (
+            notdef()
+            if name == ".notdef"
+            else outlines.draw(
+                text, components, bold=native.input_colors.get(name) == color.Color.COMMAND
+            )
+        )
         if name == ".notdef" or text.strip():
             glyph.recalcBounds(glyphs)
         glyphs[name] = glyph
