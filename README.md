@@ -1,5 +1,7 @@
 # OpenType OS
 
+[![CI](https://github.com/stone-zeng/opentype-os/actions/workflows/ci.yml/badge.svg)](https://github.com/stone-zeng/opentype-os/actions/workflows/ci.yml)
+
 An OpenType font with an operating system inside.
 
 ## Build

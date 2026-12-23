@@ -48,7 +48,7 @@ def build():
     font.setupNameTable(
         {
             "copyright": "Copyright 2026 Xiangdong Zeng",
-            "licenseDescription": ("Licensed under the SIL Open Font License, Version 1.1."),
+            "licenseDescription": "Licensed under the SIL Open Font License, Version 1.1.",
             "licenseInfoURL": "https://openfontlicense.org",
             "familyName": "OpenType OS",
             "styleName": "Regular",
