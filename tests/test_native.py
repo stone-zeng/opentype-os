@@ -76,7 +76,7 @@ def test_each_shaping_run_starts_from_initial_disk(machine_font: tuple[bytes, li
         "hello",
         'print("hi")',
         "x~echo hi;",
-        " ~echo hi;",
+        "  x~echo hi;",
         "addition",
         "multiply",
         "xadd 3 2",
@@ -151,10 +151,38 @@ def test_program_can_modify_shell_multiplication(machine_font: tuple[bytes, list
     assert run_machine('~write e [^YG"u$H;run e;mul 13 12;', machine_font) == "OK | 25"
 
 
+def test_program_can_access_extended_disk_address(machine_font: tuple[bytes, list[str]]) -> None:
+    assert run_machine('~write p [^eM"Q$@OH;run p;', machine_font) == "OK | 00000051"
+
+
 def test_unterminated_command_waits(machine_font: tuple[bytes, list[str]]) -> None:
     assert run_machine("~echo hello", machine_font) == ""
     assert run_machine("~add 3 2", machine_font) == ""
     assert run_machine("~add 3 2;echo hello", machine_font) == "5"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (" ~echo hello;", "hello"),
+        ("  ~   add 3 2  ;  sub 8 5 ;", "5 | 3"),
+        ("~ pwd  ;", "/"),
+        ("~  ;", ""),
+        ("~ mkdir d  ; cd d  ; pwd ;", "OK | OK | /d"),
+        ("~ mkdir d ; cd d ; cd   ; pwd ;", "OK | OK | OK | /"),
+        ("~ mkdir d ; cd d ; cd /  ; pwd ;", "OK | OK | OK | /"),
+        ("~  add 3 2 ;  mul 7 9 ;", "5 | 63"),
+        ("~ echo  hello  ;", " hello  "),
+        ("~ write f hi  there  ; cat f ;", "OK | hi  there  "),
+        ("~write p IEIEH;exec p; X;", "OK |  X"),
+        ("~write p IEIEH;exec p;  X;", "OK |   "),
+        ("~  add 3 2 ; echo hello", "5"),
+    ],
+)
+def test_spaces_around_command_delimiters(
+    text: str, expected: str, machine_font: tuple[bytes, list[str]]
+) -> None:
+    assert run_machine(text, machine_font) == expected
 
 
 @pytest.mark.parametrize("prefix", ["é", "\t", "🙂"])

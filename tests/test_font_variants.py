@@ -55,6 +55,8 @@ def shape(path: Path, font: TTFont, text: str) -> list[tuple[str, int, int, int,
         "~write f hi;cat f;",
         "~echo hello",
         "~add 3 2;echo hello",
+        "  ~  add 3 2 ;  sub 8 5 ;",
+        "~ write f hi  there  ; cat f ;",
         '~write e [^YG"u$H;run e;mul 13 12;',
     ],
 )

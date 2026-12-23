@@ -10,7 +10,17 @@ from src.isa import BASE, SIZE, Image, addr
 
 @pytest.mark.parametrize(
     ("value", "encoded"),
-    [(0, "00"), (31, "0V"), (32, "10"), (56, "1O"), (1023, "VV"), (1024, "W0"), (1279, "dV")],
+    [
+        (0, "00"),
+        (31, "0V"),
+        (32, "10"),
+        (56, "1O"),
+        (1023, "VV"),
+        (1024, "W0"),
+        (1279, "dV"),
+        (1280, "e0"),
+        (1407, "hV"),
+    ],
 )
 def test_address_encoding(value: int, encoded: str) -> None:
     assert addr(value) == encoded
@@ -58,12 +68,13 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 1222
+    assert len(code) == 1279
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "d1cc87f4b22b7b14a091c5ea0bb05f8c162c43591bd8428904a1b2caa1189ed1"
+        "7d7728bd71e582f1ac52b5d9faeb4353c5e6138fdc9565160dd2a047a7afcd84"
     )
-    assert len(shell.labels) == 109
-    assert len(shell.fixups) == 178
+    assert len(shell.labels) == 117
+    assert len(shell.fixups) == 190
+    assert code[1088] == "*"
     assert {key: shell.labels[key] for key in ("input", "read", "pwd", "error", "newline")} == {
         "input": 56,
         "read": 57,

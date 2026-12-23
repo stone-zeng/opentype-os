@@ -33,8 +33,30 @@ def shaped(text: str, font: TTFont) -> list[tuple[str, int]]:
     [
         ("~add 3 -2;", [("add", 1), (" ", None), ("3", 2), (" ", None), ("-2", 2), (";", 0)]),
         ("~add", [("add", 1)]),
+        ("~  add", [("  ", None), ("add", 1)]),
         ("~addx 3 4;", [("addx 3 4", None), (";", 0)]),
         ("~add 1 x;", [("add", 1), (" ", None), ("1", 2), (" x", None), (";", 0)]),
+        (
+            "  ~  add 3 2 ;  sub 8 5;",
+            [
+                ("  ", None),
+                ("add", 1),
+                (" ", None),
+                ("3", 2),
+                (" ", None),
+                ("2", 2),
+                (" ", None),
+                (";", 0),
+                ("  ", None),
+                ("sub", 1),
+                (" ", None),
+                ("8", 2),
+                (" ", None),
+                ("5", 2),
+                (";", 0),
+            ],
+        ),
+        ("~  echo hi  ;", [("  ", None), ("echo", 1), (" ", None), ("hi  ", 4), (";", 0)]),
         (
             "~echo 12;add 3 4;",
             [
@@ -134,13 +156,19 @@ def test_command_names_are_highlighted(command: str, font: TTFont) -> None:
     assert all(font["COLR"].ColorLayers[name][0].colorID == 1 for name in names[start:end])
 
 
-@pytest.mark.parametrize("text", ["add 3 4;", "x~echo 12;", " ~add 3 4;", "plain;echo hi;"])
+@pytest.mark.parametrize("text", ["add 3 4;", "x~echo 12;", "  x~add 3 4;", "plain;echo hi;"])
 def test_plain_text_has_no_highlight(text: str, font: TTFont) -> None:
     glyphs = shaped(text, font)
     names = [name for name, _ in glyphs]
     assert "prompt" not in names
     assert not (set(names) & set(font["COLR"].ColorLayers))
     assert sum(advance for _, advance in glyphs) == 600 * len(text)
+
+
+def test_leading_spaces_before_prompt_are_preserved(font: TTFont) -> None:
+    glyphs = shaped("  ~ echo hi;", font)
+    visible = [(name, advance) for name, advance in glyphs if advance]
+    assert visible[:3] == [("literal32", 600), ("literal32", 600), ("prompt", 600)]
 
 
 def output_glyphs(text: str, font: TTFont) -> list[tuple[str, int | None]]:

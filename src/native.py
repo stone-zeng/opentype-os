@@ -697,13 +697,14 @@ def assemble() -> int:
 
 
 def boot() -> None:
-    # Only a leading tilde starts the machine; other input remains text.
+    # Permit leading ASCII spaces while keeping other prefixes as plain text.
+    nonspace = [value for key, value in raw.items() if key != 32]
     a.add(
         [
-            chain([raw[126]], [], back=[vis(raw, start, ".notdef")]),
+            chain([raw[126]], [], back=[vis(nonspace, start, ".notdef")]),
             apply(raw[126], [const(raw[126], start)]),
         ],
-        vis(raw, start),
+        vis(nonspace, start),
     )
     a.multi(
         {
@@ -1090,6 +1091,14 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "sub",
         "mul",
     )
+    space = literal(" ")
+    gap = glyph("input_gap", " ")
+    # Propagate across spaces at a command boundary without changing their
+    # appearance or the bytes consumed by the guest.
+    a.add(
+        [a.rule(space, const(space, gap), back=[["prompt", separator, gap]])],
+        visible=[],
+    )
     command = colored("command", "".join(commands), Color.COMMAND)
     replace_command = replacement(command)
     a.add(
@@ -1097,15 +1106,13 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
             chain(
                 [literal(c) for c in word],
                 [(i, replace_command) for i in range(len(word))],
-                back=[["prompt", separator]],
+                back=[["prompt", separator, gap]],
                 ahead=[[literal(" "), separator, "divider"]],
             )
             for word in commands
         ],
         visible=[],
     )
-
-    space = literal(" ")
 
     def after(word: str) -> list[GlyphSet]:
         return [space, *[command[c] for c in reversed(word)]]

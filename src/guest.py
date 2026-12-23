@@ -67,8 +67,9 @@ def assemble() -> ShellImage:
     label("endline")
     emit("}.")
     label("parse")
-    emit("{,`")
-    jump("T", "input")
+    jump("J", "skip_leading")
+    emit("DDD")  # Unreachable padding keeps existing instruction offsets.
+    label("parse_dispatch")
 
     # Shared prefixes cost one comparison each. Every leaf checks its
     # delimiter, so "runaway" cannot accidentally invoke "run".
@@ -86,8 +87,8 @@ def assemble() -> ShellImage:
         if prefix in commands:
             if prefix not in actions:
                 if prefix != "echo":
-                    emit("`")
-                    jump("|", "error")
+                    jump("&", "require_end")
+                    emit("U")
                 jump("J", prefix)
                 return
             if prefix == "cd":
@@ -173,8 +174,8 @@ def assemble() -> ShellImage:
     label("not_mkdir")
     emit("R=d")
     jump("|", "name")
-    emit(",=/")
-    jump("T", "root_end")
+    jump("J", "cd_skip_spaces")
+    emit("DDD")
     label("dots")
     emit(",=.")
     jump("|", "name")
@@ -185,7 +186,7 @@ def assemble() -> ShellImage:
     jump("T", "special")
     emit("= ")
     jump("|", "name")
-    jump("J", "error")
+    jump("&", "require_end")
     label("special")
     emit("R=d")
     jump("T", "root")
@@ -210,8 +211,8 @@ def assemble() -> ShellImage:
     jump("T", "error")
     emit("}R=w")
     jump("T", "check_write")
-    emit(",`")
-    jump("|", "error")
+    jump("&", "require_end")
+    emit("UU")
     jump("J", "lookup")
 
     # Validate before allocating a slot or truncating an existing file.
@@ -350,6 +351,44 @@ def assemble() -> ShellImage:
     emit("#")
     jump("J", "input")
     arithmetic(sh)
+
+    # Keep the resident program's existing addresses by placing whitespace
+    # helpers after the original instructions.
+    label("skip_leading")
+    emit("{")
+    label("skip_leading_next")
+    emit(",= ")
+    jump("|", "skip_leading_done")
+    emit("}")
+    jump("J", "skip_leading_next")
+    label("skip_leading_done")
+    emit("Y`")
+    jump("T", "input")
+    jump("J", "parse_dispatch")
+
+    label("require_end")
+    emit(",= ")
+    jump("|", "require_end_done")
+    emit("}")
+    jump("J", "require_end")
+    label("require_end_done")
+    emit("`")
+    jump("|", "error")
+    emit("~")
+
+    # Empty cd arguments select root. Keep the name cursor on the first
+    # non-space character when a path follows.
+    label("cd_skip_spaces")
+    emit(",= ")
+    jump("|", "cd_skip_done")
+    emit("}")
+    jump("J", "cd_skip_spaces")
+    label("cd_skip_done")
+    emit("Y`")
+    jump("T", "root")
+    emit("=/")
+    jump("T", "root_end")
+    jump("J", "dots")
     return sh
 
 
@@ -393,9 +432,10 @@ def arithmetic(sh: ShellImage) -> None:
     emit("w,")
     expect(" ")
     jump("&", "number")
-    emit("W,`")
-    jump("|", "error")
-    emit("{,=a")
+    emit("W")
+    jump("&", "require_end")
+    emit("UU")
+    emit("y,=a")
     jump("T", "do_add")
     emit("=s")
     jump("T", "do_sub")
