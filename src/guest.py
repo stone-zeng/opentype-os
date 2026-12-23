@@ -105,7 +105,14 @@ def assemble() -> ShellImage:
             jump("T", "prefix_" + prefix + c)
         emit("=" + letters[-1])
         # Preserve the original ROM addresses while extending dispatch.
-        fallback = {"": "video", "m": "check_mul", "w": "check_wall"}.get(prefix, "error")
+        fallback = {
+            "": "video",
+            "m": "check_mul",
+            "w": "check_wall",
+            "r": "check_row",
+            "e": "check_edit",
+            "c": "check_clear",
+        }.get(prefix, "error")
         jump("|", fallback)
         for c in reversed(letters):
             label("prefix_" + prefix + c)
@@ -300,10 +307,9 @@ def assemble() -> ShellImage:
     emit("(_$")
     jump("J", "ok")
     label("replace")
-    emit("K")
-    jump("T", "busy")
+    jump("J", "check_replace")
     label("write")
-    emit(")}")
+    jump("J", "write_file")
     label("copy_data")
     emit(",$`")
     jump("T", "ok")
@@ -431,10 +437,10 @@ def graphics(sh: ShellImage) -> None:
         jump("T", name)
     jump("J", "type_cmd")
 
-    def suffix(text: str) -> None:
-        for c in text:
+    def suffix(text: str, fallback: str = "error") -> None:
+        for i, c in enumerate(text):
             emit("},=" + c)
-            jump("|", "error")
+            jump("|", fallback if i == 0 else "error")
         emit("},")
 
     def coordinates(targets: str) -> None:
@@ -450,7 +456,7 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "number")
 
     label("fill")
-    suffix("ill")
+    suffix("ill", "check_flip")
     coordinates("XABC")
     jump("&", "draw_number")
     emit("W")
@@ -466,7 +472,7 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "ok")
 
     label("dma")
-    suffix("ma")
+    suffix("ma", "check_dump")
     coordinates("XA")
     jump("&", "bitmap")
     emit(r"y\M")
@@ -502,7 +508,7 @@ def graphics(sh: ShellImage) -> None:
     emit("=t")
     jump("T", "type")
     emit("=g")
-    jump("|", "math_cmd")
+    jump("|", "check_new")
     suffix("lyph")
     emit("= ")
     jump("|", "error")
@@ -527,6 +533,8 @@ def graphics(sh: ShellImage) -> None:
     label("type_next")
     emit("},`")
     jump("T", "newline")
+    emit("=\\")
+    jump("T", "type_escape")
     jump("&", "find_glyph")
     jump("|", "type_plain")
     emit(r"\T")
@@ -536,25 +544,208 @@ def graphics(sh: ShellImage) -> None:
     emit("E")
     jump("J", "type_next")
 
-    # 's' was consumed while matching 'sub'. Copy the file into private
-    # RAM, then use the same full-screen DMA operation as wall.
+    label("type_escape")
+    emit("},`")
+    jump("|", "type_plain")
+    emit('"\\E')
+    jump("J", "newline")
+
+    # 's' was consumed while matching 'sub'. Keep the byte that selects
+    # show, edit or dump in R while looking up the named glyph.
     label("check_show")
+    emit("=a")
+    jump("T", "save")
+    emit("=e")
+    jump("T", "set")
     emit("=h")
     jump("|", "error")
-    suffix("ow")
-    emit("= ")
+    suffix("ow", "check_shift")
+    emit('"sW,')
+    jump("J", "view")
+
+    label("check_dump")
+    emit("=u")
     jump("|", "error")
-    emit("}Y,`")
-    jump("T", "error")
-    emit("}")
-    jump("&", "require_end")
-    emit("y,")
+    suffix("mp")
+    emit('"dW,')
+    label("view")
+    emit("`")
+    jump("|", "view_file")
+    emit(r"\p")
+    jump("|", "error")
+    emit(r"\w{}}R=s")
+    jump("T", "preview")
+    label("dump")
+    emit('"0t')
+    label("dump_byte")
+    emit(",E}C+t=@")
+    jump("|", "dump_byte")
+    jump("J", "newline")
+
+    label("check_edit")
+    emit("=d")
+    jump("|", "error")
+    suffix("it")
+    emit('"eW,')
+    label("view_file")
+    jump("&", "one_char")
+    emit("w")
     jump("&", "find_glyph")
     jump("|", "missing")
     emit(r"\S")
     jump("|", "error")
-    emit(r"{\W")
+    emit("{R=d")
+    jump("T", "dump")
+    emit("=e")
+    jump("T", "edit_load")
+    label("preview")
+    emit(r"\W")
     jump("J", "ok")
+    label("edit_load")
+    emit(r"v\e")
+    jump("J", "draft_changed")
+
+    # One writable filename character. Keep its address in S and value in A.
+    label("one_char")
+    emit("= ")
+    jump("|", "error")
+    emit("}Y,`")
+    jump("T", "error")
+    for invalid in " /":
+        emit("=" + invalid)
+        jump("T", "error")
+    label("one_char_end")
+    emit("},= ")
+    jump("T", "one_char_end")
+    emit("`")
+    jump("|", "error")
+    emit("y,~")
+
+    label("check_new")
+    emit("=n")
+    jump("|", "math_cmd")
+    suffix("ew")
+    jump("&", "one_char")
+    emit(r"\n")
+    jump("J", "draft_changed")
+
+    label("save")
+    suffix("ve")
+    emit(r"\p")
+    jump("|", "error")
+    emit(",`")
+    jump("T", "save_current")
+    jump("&", "one_char")
+    jump("J", "save_named")
+    label("save_current")
+    emit(r"\p")
+    label("save_named")
+    # Construct NAME NUL BITMAP NUL and reuse write's normal VFS checks.
+    emit(r"{Y.}_.\w")
+    emit('"wW')
+    jump("J", "lookup")
+
+    label("check_row")
+    emit("=o")
+    jump("|", "error")
+    suffix("w")
+    emit(r"\p")
+    jump("|", "error")
+    emit(",= ")
+    jump("|", "error")
+    emit(r"},r\i")
+    jump("|", "error")
+    emit("t},= ")
+    jump("|", "error")
+    emit(r"}C\o")
+    jump("|", "error")
+    jump("J", "draft_changed")
+
+    label("check_flip")
+    emit("=l")
+    jump("|", "error")
+    suffix("ip")
+    emit(r"\p")
+    jump("|", "error")
+    emit(",")
+    jump("&", "one_char")
+    emit("=x")
+    jump("T", "mirror_x")
+    emit("=y")
+    jump("|", "error")
+    emit(r"\y")
+    jump("J", "draft_changed")
+    label("mirror_x")
+    emit(r"\x")
+    jump("J", "draft_changed")
+
+    # Parse both coordinates before making any changes to the draft.
+    label("check_clear")
+    emit("=l")
+    jump("|", "error")
+    suffix("ear")
+    jump("J", "point")
+    label("set")
+    suffix("t")
+    label("point")
+    emit(r"\p")
+    jump("|", "error")
+    emit(",")
+    for save in ("w,", "W"):
+        jump("&", "draw_number")
+        emit(r"\i")
+        jump("|", "error")
+        emit(save)
+    jump("&", "require_end")
+    emit("vty,=s")
+    jump("T", "point_set")
+    emit(r"R\c")
+    jump("J", "draft_changed")
+    label("point_set")
+    emit(r"R\s")
+    jump("J", "draft_changed")
+
+    label("check_shift")
+    emit("=i")
+    jump("|", "error")
+    suffix("ft")
+    emit(r"\p")
+    jump("|", "error")
+    emit(",")
+    for save in ("w,", "W"):
+        jump("&", "draw_number")
+        emit(r"\j")
+        jump("|", "error")
+        emit(save)
+    jump("&", "require_end")
+    emit("v")
+    for axis, positive, negative, done in (
+        ("x", "r", "l", "shift_y"),
+        ("y", "d", "u", "draft_changed"),
+    ):
+        label("shift_" + axis)
+        if axis == "y":
+            emit("R")
+        emit("`")
+        jump("T", done)
+        emit("M")
+        jump("T", "shift_" + negative)
+        label("shift_" + positive)
+        emit("\\" + positive + "-`")
+        jump("|", "shift_" + positive)
+        jump("J", done)
+        label("shift_" + negative)
+        emit("\\" + negative + "+`")
+        jump("|", "shift_" + negative)
+        jump("J", done)
+
+    # A final edit gets a live preview. Avoid redrawing after every row
+    # when more commands are queued, including save or inline typesetting.
+    label("draft_changed")
+    emit(r"\?")
+    jump("T", "ok")
+    emit(r"\w{}}")
+    jump("J", "preview")
 
     # Compare the input byte in A without splitting the string. Most
     # misses can leave both A and X alone across all three comparisons.
@@ -576,6 +767,16 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "glyph_next")
     label("glyph_missing")
     emit("`~")  # A still holds the nonzero input byte. Return F=0.
+
+    # Preserve the original copy loop's address. A complete hex bitmap
+    # can use one DMA transfer, including its terminating NUL.
+    label("check_replace")
+    emit("K")
+    jump("T", "busy")
+    label("write_file")
+    emit(r")}\v")
+    jump("T", "ok")
+    jump("J", "copy_data")
 
 
 def image(sh: Image | None = None) -> dict[int, str]:

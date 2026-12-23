@@ -12,7 +12,7 @@ class BitmapDMA:
         self.bits = cpu.field("dmaBit", range(2))
         self.columns = cpu.field("dmaColumn", range(256))
         self.scratch = cpu.g("dmaScratch")
-        self.load, self.print_bitmap = self.file_transfers()
+        self.load, self.store, self.print_bitmap = self.file_transfers()
 
     def valid(self) -> int:
         """Set F for a complete NUL-terminated hex bitmap in RAM at Y."""
@@ -31,8 +31,8 @@ class BitmapDMA:
             [c.F, c.Y, c.ram],
         )
 
-    def file_transfers(self) -> tuple[list[int], list[int]]:
-        """Transfer a bitmap from bank B to RAM[0:16] or one terminal cell.
+    def file_transfers(self) -> tuple[list[int], list[int], list[int]]:
+        """Transfer bitmaps between bank B, RAM and the terminal.
 
         Only the guest knows the filename and directory. An invalid payload
         clears F and leaves the cell available for the guest's fallback.
@@ -65,10 +65,11 @@ class BitmapDMA:
                 ahead=[slot[0]],
             )
             select.append(c.action([mark], [c.F, c.B, slot]))
+            untag = c.sub({v: slot[n] for src in sources for n, v in src.items()})
             restore.append(
                 c.chain(
                     list(map(c.vals, sources)),
-                    [(i, c.move(src, slot)) for i, src in enumerate(sources)],
+                    [(i, untag) for i in cells],
                     back=[c.B[bank]],
                 )
             )
@@ -95,7 +96,45 @@ class BitmapDMA:
         self.paint = paint
         self.restore = restore_digits
         start = [c.setreg("f", 0), *select]
-        return [*start, load, finish], [guard, *start, reserve]
+        store = self.upload(cells, sources, paint)
+        return [*start, load, finish], store, [guard, *start, reserve]
+
+    def upload(self, cells, sources, paint) -> list[int]:
+        """Reverse the transfer from RAM at Y to an allocated writable bank."""
+        c = self.cpu
+        digits = [c.ram[n] for n in self.hex]
+        select = c.action(
+            [
+                c.chain(
+                    [c.pc_all, c.vals(c.F), c.vals(c.B)[1:], c.Y[y]]
+                    + [c.vals(c.ram)] * y
+                    + [digits] * 16,
+                    [(1, c.put("f", 1))]
+                    + [(4 + y + i, c.move(c.ram, src)) for i, src in enumerate(sources)],
+                    ahead=[c.ram[0]],
+                )
+                for y in range(c.RAM - 16)
+            ]
+            + [c.chain([c.pc_all, c.vals(c.F)], [(1, c.put("f", 0))])],
+            [c.F, c.B, c.Y, c.ram],
+        )
+        write = []
+        for bank, slot in c.slots.items():
+            data = 3 + c.BASE
+            transfer = c.chain(
+                [c.pc_all, c.F[1], c.B[bank]] + [c.vals(slot)] * (c.BASE + 17),
+                [(data + i, c.const(slot, cell)) for i, cell in cells.items()]
+                + [(data, paint)]
+                + [(data + i, c.move(self.printed, slot)) for i in cells]
+                + [(data + 16, c.setv(slot, 0))],
+            )
+            write.append(c.action([transfer], [c.F, c.B, slot]))
+        untag = c.sub({v: c.ram[n] for src in sources for n, v in src.items()})
+        restore = c.action(
+            [c.chain([c.pc_all, *map(c.vals, sources)], [(1 + i, untag) for i in cells])],
+            sources,
+        )
+        return [select, *write, restore]
 
     def flush(self) -> None:
         """Finish the selected terminal cell and restore the source file."""

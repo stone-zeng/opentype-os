@@ -13,7 +13,7 @@ from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, b
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import newTable
 
-from . import color
+from . import color, editor
 from .blitter import transfers
 from .dma import BitmapDMA
 from .ot import ot, record
@@ -50,6 +50,7 @@ class Framebuffer:
         self.end = cpu.g("vend")
         self.advance = cpu.g("vstep", width=PITCH, internal=False)
         self.dma = BitmapDMA(cpu)
+        self.editor = editor.instructions(cpu)
         self.base = cpu.g("vbase")
         self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
         self.reset = cpu.g("vreset")
@@ -118,7 +119,7 @@ class Framebuffer:
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
-        video_ops = [v for n, v in c.IM.items() if n != ord("T")]
+        video_ops = [v for n, v in c.IM.items() if chr(n) not in "Tne"]
         c.a.add(
             [c.a.rule(self.off, c.const(self.off, self.base), back=[video_ops, c.pc_all, service])],
             c.vis(service, c.pc_all, c.IM, self.off),
@@ -127,8 +128,16 @@ class Framebuffer:
         c.multi(self.groups)
 
     def request(self) -> int:
-        """Set a coordinate, select the initial chart, or suspend at a memory op."""
+        """Dispatch terminal and graphics instructions, suspending for buffer growth."""
         c = self.cpu
+        # Non-consuming poll of the terminal input FIFO.
+        ready = c.action(
+            [
+                c.chain([c.pc_all, c.vals(c.F)], [(1, c.put("f", 1))], ahead=[c.vals(c.inp)]),
+                c.chain([c.pc_all, c.vals(c.F)], [(1, c.put("f", 0))]),
+            ],
+            [c.F, c.inp],
+        )
 
         def coordinate(target: str) -> int:
             upper = c.word[1:]
@@ -150,6 +159,13 @@ class Framebuffer:
                 c.apply(c.pc_all, [coordinate("t")], [c.IM[ord("Y")]]),
                 c.apply(c.pc_all, [self.dma.valid()], [c.IM[ord("H")]]),
                 c.apply(c.pc_all, self.dma.load, [c.IM[ord("S")]]),
+                c.apply(c.pc_all, self.dma.store, [c.IM[ord("v")]]),
+                c.apply(c.pc_all, [ready], [c.IM[ord("?")]]),
+                *[
+                    c.apply(c.pc_all, ops, [c.IM[ord(op)]])
+                    for op, ops in self.editor.items()
+                    if op not in "ne"
+                ],
                 c.apply(c.pc_all, [c.sub(self.wait)]),
             ],
             [c.IM],
@@ -351,6 +367,8 @@ class Framebuffer:
             "G": [redraw],
             "W": [fetch, self.dma.transpose(), wallpaper],
             "T": self.dma.print_bitmap,
+            "n": self.editor["n"],
+            "e": self.editor["e"],
             "F": self.rectangle(begin, stop),
             **blit,
         }

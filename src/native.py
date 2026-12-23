@@ -134,6 +134,8 @@ states = {
     **{key: D for key in ("aux0", "aux1", "aux2", "aux3")},
 }
 reg = {k: field(k, r) for k, r in states.items()}
+draft = {"pen": field("pen", BYTES), **{f"n{i}": field(f"n{i}", range(16)) for i in range(16)}}
+reg.update(draft)
 word = "azjk"
 private = "rhil"
 aux = ("aux0", "aux1", "aux2", "aux3")
@@ -790,6 +792,15 @@ def spawn() -> int:
         ],
         vis(inactive, ram),
     )
+    clear_draft = table(
+        [
+            chain(
+                [inactive, *map(vals, draft.values())],
+                [(1 + i, setv(d, 0)) for i, d in enumerate(draft.values())],
+            )
+        ],
+        vis(inactive, *draft.values(), ram),
+    )
     start_child = table(
         [
             chain(
@@ -797,6 +808,7 @@ def spawn() -> int:
                 [
                     (4, clear),
                     (4, scrub),
+                    (4, clear_draft),
                     (5, setv(parked_code, n)),
                     (4, const(inactive, otherpc[dyn[0] if n else rom_pc[0]])),
                     (2, put("f", 1)),
@@ -1122,8 +1134,8 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "help",
         "exit",
     )
-    numeric = ("add", "sub", "mul", "vga", "fill", "blit", "dma")
-    commands += (*numeric, "wall", "glyph", "type", "show")
+    numeric = ("add", "sub", "mul", "vga", "fill", "blit", "dma", "set", "clear", "shift", "row")
+    commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
     space = literal(" ")
     gap = glyph("input_gap", " ")
     # Propagate across spaces at a command boundary without changing their
@@ -1169,16 +1181,12 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
             [space, vals(number)],
         ],
     )
-    rules += arguments(
-        filename,
-        [
-            *[after(word) for word in ("mkdir", "cat", "cd", "rm", "run", "exec", "show")],
-            [vals(filename)],
-        ],
-    )
+    files = ("mkdir", "cat", "cd", "rm", "run", "exec", "show", "new", "edit", "save", "dump")
+    rules += arguments(filename, [*[after(word) for word in files], [vals(filename)]])
     rules += arguments(write_filename, [after("write"), after("glyph"), [vals(write_filename)]])
     rules += arguments(
-        text, [after("echo"), after("type"), [space, vals(write_filename)], [vals(text)]]
+        text,
+        [after("echo"), after("type"), after("flip"), [space, vals(write_filename)], [vals(text)]],
     )
     a.add(rules, visible=[])
 
@@ -1380,6 +1388,7 @@ def patch_router(standard: int, replace: int) -> list[BaseTable]:
 overlay = install_overlay()
 order = [
     *states,
+    *draft,
     *(k for k in reg if k.startswith(("col", "row", "byte"))),
     *"mnopuvwg",
     "mailbox",
