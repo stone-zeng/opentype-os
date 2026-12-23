@@ -10,11 +10,14 @@ An OpenType font with an operating system inside.
 uv run python -m src.build
 ```
 
-The output is `build/opentype-os.ttf`.
+The outputs are `build/opentype-os.ttf` and `build/opentype-os-colr.ttf`, the
+monochrome and color versions of the font.
 
 Apply the font to a text field and type `~echo hello;` or `~mul 13 12;` to run the Shell. Commands start with `~` and end with `;`; other printable ASCII text is displayed as written. Each edit reshapes the text and replays the input from the initial state.
 
-The font uses COLR and CPAL for terminal colors, with palettes for light and dark backgrounds. Palette selection depends on the application. Applications without color font support display the glyphs in the text foreground color.
+The color font uses COLR and CPAL for terminal colors, with palettes for light and dark backgrounds. Palette selection depends on the application. Applications without color font support display the glyphs in the text foreground color.
+
+Shell input highlights command names, numbers, file names and text as you type, including unfinished commands. Highlighting follows the input syntax and does not indicate whether a command was executed.
 
 ## Examples
 

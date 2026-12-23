@@ -1,5 +1,6 @@
 """Color palettes and COLR layers for the terminal display."""
 
+from collections.abc import Mapping
 from enum import IntEnum
 
 from fontTools.colorLib.builder import ColorPaletteType
@@ -35,7 +36,7 @@ PALETTES: list[list[RGBA]] = [
 ]
 
 
-def install(font: FontBuilder) -> None:
+def install(font: FontBuilder, input_colors: Mapping[str, Color]) -> None:
     """Add solid-color layers while retaining the original fallback outlines."""
     roles = {
         **dict.fromkeys(("prompt", "divider", "separator"), Color.SEPARATOR),
@@ -44,6 +45,7 @@ def install(font: FontBuilder) -> None:
             ("overrun", "waiting", "full", "watchdog", "errorB", "invalid", "more"),
             Color.ERROR,
         ),
+        **input_colors,
     }
     layers = {name: [(name, int(role))] for name, role in roles.items()}
     font.setupCPAL(

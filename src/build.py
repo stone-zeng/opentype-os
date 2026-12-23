@@ -10,6 +10,7 @@ from fontTools.ttLib.tables._g_l_y_f import Glyph
 from . import color, native, pixels
 
 OUTPUT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
+COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")
 # 2026-12-23 20:00 UTC+8 in the OpenType epoch.
 TIMESTAMP = 3_880_872_000
 
@@ -54,19 +55,23 @@ def build() -> None:
     font.setupGlyf(glyphs)
     font.setupHorizontalMetrics(metrics)
     font.setupHorizontalHeader(ascent=800, descent=-200)
-    font.setupNameTable(
-        {
-            "copyright": "Copyright 2026 Xiangdong Zeng",
-            "licenseDescription": "Licensed under the SIL Open Font License, Version 1.1.",
-            "licenseInfoURL": "https://openfontlicense.org",
-            "familyName": "OpenType OS",
-            "styleName": "Regular",
-            "uniqueFontIdentifier": "OpenType OS Regular 0.1.0",
-            "fullName": "OpenType OS Regular",
-            "psName": "OpenTypeOS-Regular",
-            "version": "Version 0.1.0",
-        }
-    )
+
+    def setup_names(family: str, ps_name: str) -> None:
+        font.setupNameTable(
+            {
+                "copyright": "Copyright 2026 Xiangdong Zeng",
+                "licenseDescription": "Licensed under the SIL Open Font License, Version 1.1.",
+                "licenseInfoURL": "https://openfontlicense.org",
+                "familyName": family,
+                "styleName": "Regular",
+                "uniqueFontIdentifier": f"{family} Regular 0.1.0",
+                "fullName": f"{family} Regular",
+                "psName": ps_name,
+                "version": "Version 0.1.0",
+            }
+        )
+
+    setup_names("OpenType OS", "OpenTypeOS-Regular")
     font.setupOS2(
         sTypoAscender=800,
         sTypoDescender=-200,
@@ -77,7 +82,6 @@ def build() -> None:
     font.setupPost(isFixedPitch=1)
     font.setupMaxp()
     assembler.install(font.font)
-    color.install(font)
     if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
         raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
     font.font["head"].fontRevision = 0.1  # type: ignore
@@ -87,6 +91,10 @@ def build() -> None:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     font.save(OUTPUT)
     print(f"Built {OUTPUT}")
+    setup_names("OpenType OS Color", "OpenTypeOSColor-Regular")
+    color.install(font, native.input_colors)
+    font.save(COLOR_OUTPUT)
+    print(f"Built {COLOR_OUTPUT}")
 
 
 if __name__ == "__main__":

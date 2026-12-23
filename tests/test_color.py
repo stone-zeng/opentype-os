@@ -7,7 +7,7 @@ import pytest
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-FONT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
+FONT = Path(__file__).resolve().parent.parent / "build" / "opentype-os-colr.ttf"
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +34,7 @@ def test_color_layers_and_palettes(color_font: TTFont) -> None:
         **{f"value{i}": 2 for i in range(256)},
         **dict.fromkeys(("overrun", "waiting", "full", "watchdog", "errorB", "invalid", "more"), 6),
     }
-    assert set(colr.ColorLayers) == set(expected)
+    assert set(expected) <= set(colr.ColorLayers)
     for name, palette_index in expected.items():
         layers = colr.ColorLayers[name]
         assert len(layers) == 1
@@ -64,8 +64,8 @@ def test_color_glyphs_are_selected_by_shaping(color_font: TTFont) -> None:
     assert "separator" in selected
     assert selected.count("value255") == 4
     assert "dout79" in selected and "dout75" in selected  # Shell OK
-    assert {name for name in selected if name in color_font["COLR"].ColorLayers} == {
-        "prompt",
+    output = selected[selected.index("divider") :]
+    assert {name for name in output if name in color_font["COLR"].ColorLayers} == {
         "divider",
         "separator",
         "value255",

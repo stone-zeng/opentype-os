@@ -12,6 +12,7 @@ from typing import Any
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
+from .color import Color
 from .guest import image
 from .isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, SIZE
 from .ot import Assembler, GlyphSet
@@ -133,6 +134,7 @@ ram = field("ram", BYTES)
 slots = {i: field(f"disk{i}", BYTES) for i in range(1, SLOTS)}
 bus = field("bus", BYTES)
 cmap = {**raw}
+input_colors: dict[str, Color] = {}
 
 
 # The register and memory layout here is also the order used by chain().
@@ -1010,7 +1012,93 @@ def render() -> None:
     )
     for d in (inp, used):
         output.update({v: glyph("literal" + str(k), chr(k or 59)) for k, v in d.items()})
+
+    # Mark delimiters only when a boot marker precedes the input. The mark
+    # filter skips machine state while retaining previously marked delimiters.
+    delimiters = [inp[0], used[0]]
+    separator = glyph("input_separator", ";")
+    input_colors[separator] = Color.SEPARATOR
+    a.add(
+        [a.rule(delimiters, const(delimiters, separator), back=[[lit, separator]])],
+        visible=[lit, *delimiters],
+    )
     sub(output, tag="rlig")
+    highlight_input(glyph, separator)
+
+
+def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
+    """Apply display-only syntax coloring after the CPU has finished."""
+
+    def literal(c: str) -> str:
+        return "literal" + str(ord(c))
+
+    def colored(prefix: str, chars: Iterable[str], role: Color) -> dict[str, str]:
+        forms = {c: glyph(f"{prefix}_{ord(c)}", c) for c in sorted(set(chars))}
+        input_colors.update(dict.fromkeys(forms.values(), role))
+        return forms
+
+    def replacement(forms: dict[str, str]) -> int:
+        return sub({literal(c): name for c, name in forms.items()})
+
+    commands = (
+        "ls",
+        "pwd",
+        "cd",
+        "mkdir",
+        "write",
+        "cat",
+        "rm",
+        "echo",
+        "run",
+        "exec",
+        "help",
+        "exit",
+        "add",
+        "sub",
+        "mul",
+    )
+    command = colored("command", "".join(commands), Color.COMMAND)
+    replace_command = replacement(command)
+    a.add(
+        [
+            chain(
+                [literal(c) for c in word],
+                [(i, replace_command) for i in range(len(word))],
+                back=[["prompt", separator]],
+                ahead=[[literal(" "), separator, "divider"]],
+            )
+            for word in commands
+        ],
+        visible=[],
+    )
+
+    space = literal(" ")
+
+    def after(word: str) -> list[GlyphSet]:
+        return [space, *[command[c] for c in reversed(word)]]
+
+    def arguments(forms: dict[str, str], contexts: Iterable[list[GlyphSet]]) -> list[BaseTable]:
+        action = replacement(forms)
+        subjects = [literal(c) for c in forms]
+        return [a.rule(subjects, action, back=context) for context in contexts]
+
+    printable = [chr(k) for k in range(33, 127) if k != 59]
+    number = colored("number", "0123456789+-", Color.NUMBER)
+    filename = colored("filename", printable, Color.FILENAME)
+    write_filename = colored("write_filename", printable, Color.FILENAME)
+    text = colored("text", [*printable, " "], Color.TEXT)
+
+    rules = arguments(
+        number,
+        [*[after(word) for word in ("add", "sub", "mul")], [vals(number)], [space, vals(number)]],
+    )
+    rules += arguments(
+        filename,
+        [*[after(word) for word in ("mkdir", "cat", "cd", "rm", "run", "exec")], [vals(filename)]],
+    )
+    rules += arguments(write_filename, [after("write"), [vals(write_filename)]])
+    rules += arguments(text, [after("echo"), [space, vals(write_filename)], [vals(text)]])
+    a.add(rules, visible=[])
 
 
 def target_address(target: GlyphField) -> int:
