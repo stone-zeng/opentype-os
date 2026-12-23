@@ -153,9 +153,8 @@ def assemble() -> ShellImage:
     jump("J", "display")
     label("ls")
     emit("[")
+    # Start with the resident shell; g skips holes in the writable directory.
     label("ls_next")
-    emit("(@`")
-    jump("T", "ls_skip")
     emit(")<<<<<<<Q%")
     jump("|", "ls_skip")
     emit("(")
@@ -166,8 +165,8 @@ def assemble() -> ShellImage:
     label("ls_space")
     emit('" E')
     label("ls_skip")
-    emit("]")
-    jump("|", "ls_next")
+    emit("g")
+    jump("T", "ls_next")
     jump("J", "newline")
 
     # R identifies the operation. The saved RAM cursor always points at the
@@ -227,19 +226,29 @@ def assemble() -> ShellImage:
     emit(")")
     label("check_byte")
     emit(",`")
-    jump("T", "lookup")
+    jump("T", "write_length")
     emit("}>")
     jump("|", "check_byte")
     emit(",`")
     jump("|", "error")
+    label("write_length")
+    emit("j")  # Save X - BASE before lookup reuses the disk cursor.
 
-    # Scan each slot once, remembering the first vacant one in temp. Match
-    # the parent and every byte of the filename including its terminator.
+    # Compare the ROM file first. The directory probe f skips to the next
+    # writable name with the same first byte. Verify the suffix and parent.
     label("lookup")
-    emit("_t[")
+    emit("[y,(%")
+    jump("T", "slot")
+    label("next")
+    emit("y,f")
+    jump("|", "absent")
     label("slot")
-    emit("(@`")
-    jump("T", "vacant")
+    emit("(")
+    label("compare")
+    emit(">},%")
+    jump("|", "next")
+    emit("`")
+    jump("|", "compare")
     emit(")<<<<<<<R=d")
     jump("T", "root_parent")
     emit("Q")
@@ -248,31 +257,24 @@ def assemble() -> ShellImage:
     emit("_")
     label("parent")
     emit("%")
-    jump("|", "next")
-    emit("(y")
-    label("compare")
-    emit(",%")
-    jump("|", "next")
-    emit("`")
     jump("T", "found")
-    emit(">}")
-    jump("J", "compare")
-    label("vacant")
-    emit("C`")
-    jump("|", "next")
-    emit("Vt")
-    label("next")
-    emit("]")
-    jump("|", "slot")
+    jump("J", "next")
 
+    label("absent")
     emit("R=m")
     jump("T", "create")
     emit("=w")
     jump("|", "missing")
     label("create")
-    emit("C`")
-    jump("T", "full")
-    emit("B(y")
+    # Find an empty name and reserve the body before publishing a header.
+    emit("[_f")
+    jump("|", "full")
+    emit("R=m")
+    jump("T", "create_name")
+    emit("a")
+    jump("|", "full")
+    label("create_name")
+    emit("(y")
     label("copy_name")
     emit(",$`")
     jump("T", "header")
@@ -289,7 +291,7 @@ def assemble() -> ShellImage:
 
     # Both lookup and allocation leave Y on the name terminator.
     label("found")
-    emit(")<<<<<<@=/")
+    emit(">@=/")
     jump("T", "directory")
     emit("R=a")
     jump("T", "cat")
@@ -304,16 +306,20 @@ def assemble() -> ShellImage:
     emit("K")
     jump("T", "busy")
     label("unlink")
+    emit(")ja")
+    jump("|", "full")
     emit("(_$")
     jump("J", "ok")
+    emit("DD")  # Keep the copy loop, output and arithmetic patch sites stable.
     label("replace")
     jump("J", "check_replace")
     label("write")
     jump("J", "write_file")
+    # EOF is implicit in the allocation, so only write payload bytes.
     label("copy_data")
-    emit(",$`")
+    emit(",`")
     jump("T", "ok")
-    emit(">}")
+    emit("$>}")
     jump("J", "copy_data")
 
     label("directory")
@@ -521,7 +527,7 @@ def graphics(sh: ShellImage) -> None:
     jump("|", "error")
     emit(r"}\H")
     jump("|", "error")
-    emit('y}_."wW')  # Split the validated name and enter the normal write path.
+    emit('y}_."wWk')  # Split the validated name and request a 16-byte body.
     jump("J", "lookup")
 
     # Each source character stays in RAM until the terminal has taken
@@ -642,7 +648,7 @@ def graphics(sh: ShellImage) -> None:
     label("save_named")
     # Construct NAME NUL BITMAP NUL and reuse write's normal VFS checks.
     emit(r"{Y.}_.\w")
-    emit('"wW')
+    emit('"wWk')
     jump("J", "lookup")
 
     label("check_row")
@@ -747,32 +753,30 @@ def graphics(sh: ShellImage) -> None:
     emit(r"\w{}}")
     jump("J", "preview")
 
-    # Compare the input byte in A without splitting the string. Most
-    # misses can leave both A and X alone across all three comparisons.
+    # Probe by first byte without splitting the string. Only single-byte
+    # filenames in this directory can replace an ordinary terminal glyph.
     label("find_glyph")
-    emit("[(")
+    emit("[")
     label("glyph_next")
-    emit("]")
-    jump("T", "glyph_missing")
-    emit("%")
-    jump("|", "glyph_next")
-    emit(">@`")
+    emit("f")
+    jump("|", "return")
+    emit("(>@`")
     jump("|", "glyph_retry")
     emit(")<<<<<<<Q%")
     jump("|", "glyph_retry")
     emit(">@`")
     jump("T", "return")
     label("glyph_retry")
-    emit("(,")
+    emit(",")
     jump("J", "glyph_next")
-    label("glyph_missing")
-    emit("`~")  # A still holds the nonzero input byte. Return F=0.
 
     # Preserve the original copy loop's address. A complete hex bitmap
-    # can use one DMA transfer, including its terminating NUL.
+    # can use one DMA transfer.
     label("check_replace")
     emit("K")
     jump("T", "busy")
+    emit("a")
+    jump("|", "full")
     label("write_file")
     emit(r")}\v")
     jump("T", "ok")

@@ -155,6 +155,17 @@ def test_program_can_access_extended_disk_address(machine_font: tuple[bytes, lis
     assert run_machine('~write p [^eM"Q$@OH;run p;', machine_font) == "OK | 00000051"
 
 
+def test_last_rom_byte(machine_font: tuple[bytes, list[str]]) -> None:
+    assert run_machine('~write p [^"V"X$@EH;run p;', machine_font) == "OK | X"
+
+
+def test_extended_user_budget(machine_font: tuple[bytes, list[str]]) -> None:
+    # Load 12 and count down in a three-instruction loop. This takes 40
+    # instructions total, more than the old 32-instruction watchdog.
+    program = '~write loop "<r-`|03OH;run loop;echo finished;'
+    assert run_machine(program, machine_font) == "OK | 00000000 | finished"
+
+
 def test_unterminated_command_waits(machine_font: tuple[bytes, list[str]]) -> None:
     assert run_machine("~echo hello", machine_font) == ""
     assert run_machine("~add 3 2", machine_font) == ""

@@ -226,24 +226,48 @@ class Assembler:
     def compact(self) -> None:
         """Share disjoint nested single substitutions to fit 16-bit offsets.
 
-        A one-key action is called on exactly its key. Grouping different
-        keys therefore leaves the replacement at every call site unchanged.
-        Feature-level lookups and multi-key mappings retain their own scope.
+        A nested action can share other keys only when every caller
+        supplies one of its own keys. A previous write to the subject,
+        a non-single action, or a partial mapping invalidates that proof.
         """
-        direct = {k for ls in self.features.values() for k in ls}
+        direct = {id(self.lookups[k]) for ls in self.features.values() for k in ls}
+        eligible = {
+            k: lookup.SubTable[0].ExtSubTable.mapping
+            for k, lookup in enumerate(self.lookups)
+            if id(lookup) not in direct
+            and not lookup.LookupFlag
+            and len(lookup.SubTable) == 1
+            and isinstance(lookup.SubTable[0].ExtSubTable, ot.SingleSubst)
+        }
+        for lookup in self.lookups:
+            for st in lookup.SubTable:
+                rule = st.ExtSubTable
+                touched = set()
+                uncertain = False
+                for action in getattr(rule, "SubstLookupRecord", []):
+                    pos, k = action.SequenceIndex, action.LookupListIndex
+                    if k in eligible and (
+                        uncertain
+                        or pos in touched
+                        or not all(g in eligible[k] for g in rule.InputCoverage[pos].glyphs)
+                    ):
+                        del eligible[k]
+                    touched.add(pos)
+                    if not isinstance(self.lookups[k].SubTable[0].ExtSubTable, ot.SingleSubst):
+                        uncertain = True
+
         positions, groups, retained, index = {}, [], [], {}
         for old, lookup in enumerate(self.lookups):
-            table = lookup.SubTable[0].ExtSubTable
-            mapping = cast(dict[str, str], getattr(table, "mapping", None))
-            if (
-                old not in direct
-                and isinstance(table, ot.SingleSubst)
-                and len(lookup.SubTable) == 1
-                and len(mapping) == 1
-            ):
-                key = next(iter(mapping))
-                rank = positions.get(key, 0)
-                positions[key] = rank + 1
+            if old in eligible:
+                mapping = eligible[old]
+                rank = max(positions.get(key, 0) for key in mapping)
+                # A Format 2 mapping and explicit coverage take 10 + 4n bytes.
+                while rank < len(groups) and (
+                    len(retained[groups[rank]].SubTable[0].ExtSubTable.mapping) + len(mapping)
+                    > 16380
+                ):
+                    rank += 1
+                positions.update(dict.fromkeys(mapping, rank + 1))
                 if rank == len(groups):
                     groups.append(len(retained))
                     retained.append(lookup)
@@ -283,7 +307,8 @@ class Assembler:
             lookup = self.lookups[indices[0]]
             rules = [st.ExtSubTable for st in lookup.SubTable]
             if not all(
-                isinstance(r, ot.ChainContextSubst) and len(r.InputCoverage) == 1 for r in rules
+                isinstance(r, ot.ChainContextSubst) and r.Format == 3 and len(r.InputCoverage) == 1
+                for r in rules
             ):
                 continue
             subjects = dict.fromkeys(g for r in rules for g in r.InputCoverage[0].glyphs)
@@ -302,20 +327,28 @@ class Assembler:
 
         The framebuffer needs more rules than two 16-bit offset windows can
         address separately. Preserve rule order within each leading class.
-        Overlapping predicates still use independent Format 3 coverages.
+        Split runs at overlap boundaries so a trailing catch-all doesn't
+        force the entire lookup back to individual Format 3 subtables.
         """
         seen = set()
         for lookup in self.lookups:
-            if id(lookup) in seen or len(lookup.SubTable) < 16:
+            if id(lookup) in seen or len(lookup.SubTable) < 4:
                 continue
             seen.add(id(lookup))
             rules = [st.ExtSubTable for st in lookup.SubTable]
             if not all(isinstance(r, ot.ChainContextSubst) and r.Format == 3 for r in rules):
                 continue
-            packed = self._classes(rules)
-            if packed:
-                lookup.SubTable[0].ExtSubTable = packed
-                del lookup.SubTable[1:]
+            lookup.SubTable = self._pack_runs(lookup.SubTable)
+
+    def _pack_runs(self, subtables):
+        if len(subtables) < 4:
+            return subtables
+        packed = self._classes([st.ExtSubTable for st in subtables])
+        if packed:
+            subtables[0].ExtSubTable = packed
+            return subtables[:1]
+        mid = len(subtables) // 2
+        return self._pack_runs(subtables[:mid]) + self._pack_runs(subtables[mid:])
 
     def _classes(self, rules):
         defs, codes = {}, {}
@@ -328,7 +361,7 @@ class Assembler:
                     glyphs = coverage.glyphs
                     if (
                         not glyphs
-                        or len(glyphs) + len(members) > 5000
+                        or len(glyphs) + len(members) > 6000
                         or any(g in members for g in glyphs)
                     ):
                         return None

@@ -26,6 +26,8 @@ from src.isa import BASE, SIZE, Image, addr
         (1919, "xV"),
         (1920, "y0"),
         (2431, "?V"),
+        (2432, "@0"),
+        (2943, '"V'),
     ],
 )
 def test_address_encoding(value: int, encoded: str) -> None:
@@ -74,12 +76,12 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2409
+    assert len(code) == 2408
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "96e7c5bc5abd7835478bb1cfce4d0d7aeacc5f5d7ebf5b6b9a277ea95ff6f77f"
+        "820ea8d0e8c30b17989ee64f4ff4a107ae1327df67c6a6cf2226b8b1be0624c7"
     )
-    assert len(shell.labels) == 169
-    assert len(shell.fixups) == 381
+    assert len(shell.labels) == 170
+    assert len(shell.fixups) == 382
     assert code[1088] == "*"
     assert {key: shell.labels[key] for key in ("input", "read", "pwd", "error", "newline")} == {
         "input": 56,

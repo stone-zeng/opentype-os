@@ -232,8 +232,8 @@ def output_glyphs(text: str, font: TTFont) -> list[tuple[str, int | None]]:
         ),
         ("~cat missing;", [("NOT FOUND", 6)]),
         (
-            "~write f a;write g a;write h a;write i a;",
-            [("OK", 5), (" | ", 0), ("OK", 5), (" | ", 0), ("OK", 5), (" | ", 0), ("FULL", 6)],
+            "~" + "".join(f"glyph {name} 183C66667E666600;" for name in "ABCDEFGHIJKLMNOPQ"),
+            [("OK", 5), (" | ", 0)] * 16 + [("FULL", 6)],
         ),
         ("~run sh;rm sh;", [("BUSY", 6)]),
         ("~sub 3 8;", [("-5", 2)]),

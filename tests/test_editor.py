@@ -38,10 +38,11 @@ def test_save_copy_preserves_original(machine):
     assert terminal(machine, program) == f"OK | OK | OK | OK | {A} | 183C66667E666601"
 
 
-def test_save_to_each_bank(machine):
+def test_save_multiple_copies(machine):
     program = "~new A;set 1 1;save;save B;save C;type ABC;"
     assert terminal(machine, program) == "OK | " * 5 + "[8000000000000000]" * 3
-    assert terminal(machine, "~new A;save;save B;save C;save D;") == "OK | " * 4 + "FULL"
+    program = "~new A;save;save B;save C;save D;type ABCD;"
+    assert terminal(machine, program) == "OK | " * 5 + "[0000000000000000]" * 4
 
 
 def test_child_has_its_own_draft(machine):

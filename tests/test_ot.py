@@ -62,3 +62,31 @@ def test_context_and_mark_filter():
     rule = assembler.chain([["A"]], [(0, action)], ahead=[["B"]])
     assembler.add([rule], visible={"A", "B", "Z"})
     assert shape(assembler, "ACB ADB") == ["Z", "C", "B", "space", "A", "D", "B"]
+
+
+def test_compact_keeps_partial_mappings_local():
+    assembler = Assembler()
+    first = assembler.single({"A": "B", "C": "D"})
+    second = assembler.single({"B": "Z", "D": "Z"})
+    assembler.add([assembler.rule(["A", "B", "C"], first), assembler.rule("D", second)])
+    assert shape(assembler, "ABCD") == ["B", "B", "D", "Z"]
+
+
+def test_compact_preserves_replayed_action_scope():
+    assembler = Assembler()
+    assembler.replay(assembler.single({"A": "B"}))
+    conditional = assembler.single({"D": "Z"})
+    assembler.add([assembler.rule("D", conditional, ahead=["B"])])
+    assert shape(assembler, "ADD BDB") == ["B", "D", "D", "space", "B", "Z", "B"]
+
+
+def test_class_packing_preserves_fallback_order():
+    assembler = Assembler()
+    first = assembler.single(dict.fromkeys("ABCD", "Z"))
+    fallback = assembler.single(dict.fromkeys("ABCD", "A"))
+    rules = [assembler.rule(c, first, ahead=["Z"]) for c in "ABCD"]
+    rules.append(assembler.rule(list("ABCD"), fallback))
+    rules.extend(assembler.rule(c, first) for c in "ABC")
+    assembler.add(rules)
+    assert shape(assembler, "AZ B") == ["Z", "Z", "space", "A"]
+    assert [st.ExtSubTable.Format for st in assembler.lookups[-1].SubTable] == [2, 3, 3, 3, 3]

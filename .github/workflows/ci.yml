@@ -23,7 +23,7 @@ jobs:
           mkdir -p assets
           curl --fail --location --retry 3 --output assets/GeistMono-Regular.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Regular.ttf
           curl --fail --location --retry 3 --output assets/GeistMono-Bold.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Bold.ttf
-      - name: Build font
+      - name: Build
         run: uv run python -m src.build
-      - name: Test OpenType rules
+      - name: Test
         run: uv run python -m pytest

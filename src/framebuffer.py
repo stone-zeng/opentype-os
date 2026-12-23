@@ -158,6 +158,7 @@ class Framebuffer:
                 c.apply(c.pc_all, [coordinate("x")], [c.IM[ord("X")]]),
                 c.apply(c.pc_all, [coordinate("t")], [c.IM[ord("Y")]]),
                 c.apply(c.pc_all, [self.dma.valid()], [c.IM[ord("H")]]),
+                c.apply(c.pc_all, self.dma.print_bitmap, [c.IM[ord("T")]]),
                 c.apply(c.pc_all, self.dma.load, [c.IM[ord("S")]]),
                 c.apply(c.pc_all, self.dma.store, [c.IM[ord("v")]]),
                 c.apply(c.pc_all, [ready], [c.IM[ord("?")]]),
@@ -204,7 +205,6 @@ class Framebuffer:
         start = len(c.a.features["rlig"])
         self.allocate(service)
         c.a.add([c.chain([c.pc_all], [(0, dispatch)], back=[service])], c.vis(service, c.pc_all))
-        self.dma.flush()
         blit_flush()
         self.flush()
         end = len(c.a.features["rlig"])
@@ -366,7 +366,6 @@ class Framebuffer:
             "R": [check(read)],
             "G": [redraw],
             "W": [fetch, self.dma.transpose(), wallpaper],
-            "T": self.dma.print_bitmap,
             "n": self.editor["n"],
             "e": self.editor["e"],
             "F": self.rectangle(begin, stop),

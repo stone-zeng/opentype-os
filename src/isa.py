@@ -1,10 +1,12 @@
 """Shared physical geometry and a tiny, build-time two-pass assembler."""
 
 BASE = 16
-BANKS = 4
+BANKS = 32
+POOL = 256
 ABC = "0123456789ABCDEFGHIJKLMNOPQRSTUV"
 # Extend the high digit while keeping the original base-32 addresses.
 HIABC = ABC + "WXYZabcdefghijklmnopqrstuvwxyz!#$%()*+,-./:?"
+HIABC += "@_[]{}<>|~'&^`=\""
 SIZE = 32 * len(HIABC)
 BYTES = (0, *range(32, 127))
 BRANCH = "JT|&"

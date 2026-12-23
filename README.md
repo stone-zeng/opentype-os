@@ -39,18 +39,68 @@ Apply either font to a text field. Start the line with `~` and end each command 
 | `~wall 3C42A581A599423C;` | A full-screen smiley |
 | `~dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` | Two small hearts |
 
-Coordinates start at the top left and run from 0 to 255. RGB332 colors include black (0), red (224), green (28), blue (3) and white (255).
+## System resources
 
-- `vga x y color` draws a pixel. Omit the color to read it.
-- `fill x0 y0 x1 y1 color` fills a rectangle, including both corners.
-- `dma x y hex` draws an 8 × 8 bitmap. Supply two hex digits per row, starting at the top, with the high bit on the left. `wall hex` scales the same bitmap to fill the screen.
-- `blit sx sy dx dy w h` copies a rectangle from the source to the destination. Both dimensions can be 1 to 16 pixels.
-- `glyph A hex` saves an 8 × 8 bitmap in file `A` using the same 16 hex digits as `dma`. Each glyph uses one of the three writable file slots.
-- `type text` mixes saved glyphs in the current directory with Geist Mono. Use `\A` to force the original A.
-- `new A` starts a blank draft. `edit A` opens a saved glyph. The last edit on a line previews the draft automatically.
-- `row 3 .##..##.` replaces a row. `set x y` and `clear x y` edit one pixel. Rows and columns run from 1 to 8, starting at the top left.
-- `flip x` mirrors left to right and `flip y` mirrors top to bottom. `shift 1 -1` moves right one pixel and up one, clipping at the edges. Each offset ranges from −7 to 7.
-- `show` enlarges the draft and `dump` prints its hex digits. Add a name to inspect a saved glyph. `save` writes the draft back and `save B` saves a copy.
+| Resource | Capacity |
+|---|---|
+| CPU | 32-bit integer arithmetic with wraparound. Up to 13,824 scheduled steps per line and 64 instructions per user program. |
+| Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
+| IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
+| Shell | Bank 0 holds the 2,408-byte `sh` program and a 16-byte header in a 2,944-byte address space. |
+| Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
+| Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. A saved glyph uses 16, so the pool holds up to 16 glyphs. |
+| Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
+| Terminal | Up to 39 printable ASCII characters per command, including spaces. The final `;` is separate. Output has 192 cells, including one separator per result. |
+| Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
+
+For example, 8 files of 31 bytes each leave 8 bytes for other files. A shorter rewrite or `rm` frees space immediately. If a write returns `FULL`, the previous file stays intact. Long command sequences can also reach the shaping engine’s processing limit before the disk is full.
+
+## Built-in commands
+
+Brackets mark optional arguments. Names are case-sensitive and cannot contain spaces or `/`.
+
+| Shell and files | Action |
+|---|---|
+| `help` | List the basic shell and arithmetic commands. |
+| `echo [text]` | Print text. |
+| `ls` | List the current directory. A trailing `/` marks a directory. |
+| `pwd` | Print the current path. |
+| `mkdir name` | Create a directory in the root. |
+| `cd [name]` | Enter a directory. Use `cd`, `cd /` or `cd ..` to return to the root. |
+| `write name [text]` | Create or replace a file. Omit the text to empty it. |
+| `cat name` | Print a file. |
+| `rm name` | Delete a file. |
+| `run name` | Start a bytecode file in the second process. |
+| `exec name` | Replace the current process with a bytecode file. |
+| `exit` | Stop the current shell. |
+| `add a b`, `sub a b`, `mul a b` | Add, subtract or multiply signed decimal integers. |
+
+Display coordinates run from 0 to 255 from the top left. Colors include black (0), red (224), green (28), blue (3) and white (255). Each `hex` bitmap has 16 hex digits, two per row from top to bottom, with the high bit on the left.
+
+| Graphics | Action |
+|---|---|
+| `vga` | Show the test chart. |
+| `vga x y [color]` | Write one pixel or omit the color to read it. |
+| `fill x0 y0 x1 y1 color` | Fill a rectangle, including both corners. |
+| `dma x y hex` | Draw an 8 × 8 bitmap. |
+| `wall hex` | Scale an 8 × 8 bitmap to fill the screen. |
+| `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
+
+A glyph name is one character. Draft coordinates run from 1 to 8 from the top left. Ending a line with an edit previews the draft automatically.
+
+| Glyphs and typesetting | Action |
+|---|---|
+| `glyph A hex` | Save a bitmap directly to file `A`. |
+| `type text` | Mix saved glyphs in the current directory with Geist Mono. Use `\A` to force the original A. |
+| `new A` | Start a blank draft named A. |
+| `edit A` | Load a saved glyph into the draft. |
+| `row n pattern` | Replace one row, for example `row 3 .##..##.`. |
+| `set x y`, `clear x y` | Turn a draft pixel on or off. |
+| `flip x`, `flip y` | Mirror left to right or top to bottom. |
+| `shift dx dy` | Move by −7 to 7 pixels on each axis, clipping at the edges. Positive values move right or down. |
+| `show [A]` | Enlarge the draft or a saved glyph. |
+| `dump [A]` | Print the hex digits of the draft or a saved glyph. |
+| `save [B]` | Write the draft back to its file or save a copy under another name. |
 
 ## Development
 

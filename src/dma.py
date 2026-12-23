@@ -39,7 +39,7 @@ class BitmapDMA:
         """
         c = self.cpu
         pc = c.pc_all
-        guard = c.action([c.apply(pc, [c.const(pc, c.overflow)], [c.limit])], [c.blank, c.limit])
+        guard = c.output_guard()
         cells = c.field("typeCell", range(16))
         expand = c.multi({c.blank: list(cells.values())}, tag=None)
         # Tag the bytes by position so each output piece can read its own
@@ -50,21 +50,23 @@ class BitmapDMA:
             rules = []
             for n, digit in source.items():
                 paint = c.const(cells[i], self.printed[n])
-                # The terminal follows bank 1 and precedes the other banks.
+                # A transfer may read RAM before or after the pool.
                 rules.append(c.a.rule(cells[i], paint, back=[digit]))
                 rules.append(c.a.rule(cells[i], paint, ahead=[digit]))
             read.append(c.table(rules, c.vis(cells[i], source)))
 
         select, restore = [], []
+        tags = [
+            c.sub({slot[n]: src[n] for slot in c.slots.values() for n in src}) for src in sources
+        ]
         for bank, slot in c.slots.items():
             digits = [slot[n] for n in self.hex]
             mark = c.chain(
                 [pc, c.vals(c.F), c.B[bank]] + [c.vals(slot)] * c.BASE + [digits] * 16,
-                [(1, c.put("f", 1))]
-                + [(3 + c.BASE + i, c.move(slot, src)) for i, src in enumerate(sources)],
-                ahead=[slot[0]],
+                [(1, c.put("f", 1))] + [(3 + c.BASE + i, tag) for i, tag in enumerate(tags)],
+                ahead=[c.disk_end],
             )
-            select.append(c.action([mark], [c.F, c.B, slot]))
+            select.append(c.action([mark], [c.F, c.B, slot, c.disk_end]))
             untag = c.sub({v: slot[n] for src in sources for n, v in src.items()})
             restore.append(
                 c.chain(
@@ -74,9 +76,8 @@ class BitmapDMA:
                 )
             )
 
-        # A private RAM transfer can finish inside the instruction. Inline
-        # output changes the length of the buffer, so finish that operation
-        # in a forward pass before resuming either CPU context.
+        # The terminal follows both register banks. Growing one output
+        # cell here leaves the scheduler's register positions unchanged.
         reserve = c.action([c.chain([pc, c.F[1], c.blank], [(2, expand)])], [c.F, c.blank])
         paint_cells = c.chain(list(cells.values()), list(enumerate(read)))
         paint = c.table([paint_cells], c.vals(cells))
@@ -93,11 +94,10 @@ class BitmapDMA:
             [c.F, c.ram],
         )
         finish = c.action([c.chain([pc, c.vals(sources[0])], [(1, restore_digits)])], [sources[0]])
-        self.paint = paint
-        self.restore = restore_digits
+        inline = c.action([c.chain([pc, cells[0]], [(1, paint)])], [cells[0]])
         start = [c.setreg("f", 0), *select]
         store = self.upload(cells, sources, paint)
-        return [*start, load, finish], store, [guard, *start, reserve]
+        return [*start, load, finish], store, [guard, *start, reserve, inline, finish]
 
     def upload(self, cells, sources, paint) -> list[int]:
         """Reverse the transfer from RAM at Y to an allocated writable bank."""
@@ -119,27 +119,28 @@ class BitmapDMA:
             [c.F, c.B, c.Y, c.ram],
         )
         write = []
+        mark = [c.const(c.vis(*c.slots.values()), cell) for cell in cells.values()]
         for bank, slot in c.slots.items():
             data = 3 + c.BASE
             transfer = c.chain(
-                [c.pc_all, c.F[1], c.B[bank]] + [c.vals(slot)] * (c.BASE + 17),
-                [(data + i, c.const(slot, cell)) for i, cell in cells.items()]
+                [c.pc_all, c.F[1], c.B[bank]] + [c.vals(slot)] * (c.BASE + 16),
+                [(data + i, k) for i, k in enumerate(mark)]
                 + [(data, paint)]
-                + [(data + i, c.move(self.printed, slot)) for i in cells]
-                + [(data + 16, c.setv(slot, 0))],
+                + [(data + i, c.move(self.printed, slot)) for i in cells],
             )
-            write.append(c.action([transfer], [c.F, c.B, slot]))
+            write.append(c.action([transfer], [c.F, c.B, slot, c.disk_end]))
         untag = c.sub({v: c.ram[n] for src in sources for n, v in src.items()})
         restore = c.action(
             [c.chain([c.pc_all, *map(c.vals, sources)], [(1 + i, untag) for i in cells])],
             sources,
         )
-        return [select, *write, restore]
-
-    def flush(self) -> None:
-        """Finish the selected terminal cell and restore the source file."""
-        self.cpu.a.replay(self.paint)
-        self.cpu.a.replay(self.restore)
+        # A direct DMA store from a user process can also target an
+        # unnamed bank. The resident shell has already reserved its body.
+        reserve = c.action(
+            [c.apply(c.vals(c.dyn), [c.setreg("length", 16), *c.allocate()], [c.F[1]])],
+            [c.F],
+        )
+        return [select, reserve, *write, restore]
 
     def fetch(self) -> int:
         """Decode 16 hex digits at Y into row-major bits, leftmost bit first."""
