@@ -14,6 +14,8 @@ The output is `build/opentype-os.ttf`.
 
 Apply the font to a text field and type `~echo hello;` or `~mul 13 12;` to run the Shell. Commands start with `~` and end with `;`; other printable ASCII text is displayed as written. Each edit reshapes the text and replays the input from the initial state.
 
+The font uses COLR and CPAL for terminal colors, with palettes for light and dark backgrounds. Palette selection depends on the application. Applications without color font support display the glyphs in the text foreground color.
+
 ## Examples
 
 | Input | Output |

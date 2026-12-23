@@ -7,7 +7,7 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-from . import native, pixels
+from . import color, native, pixels
 
 OUTPUT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
 # 2026-12-23 20:00 UTC+8 in the OpenType epoch.
@@ -77,6 +77,7 @@ def build() -> None:
     font.setupPost(isFixedPitch=1)
     font.setupMaxp()
     assembler.install(font.font)
+    color.install(font)
     if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
         raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
     font.font["head"].fontRevision = 0.1  # type: ignore
