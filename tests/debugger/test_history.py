@@ -58,6 +58,7 @@ def test_shutdown_cannot_be_rewound(machine, view):
         ("plain $echo hi;bye;", 0, "plain $echo hi;bye;"),
         ("  $echo hi;", 0, "  $"),
         ("$echo $~;echo more;", 1, "$echo $~;"),
+        ("$qr Hi;cls;", 1, "$qr Hi;"),
         ("$write p ,+.;bf p A;echo more;", 2, "$write p ,+.;bf p A;"),
         ("$echo one;echo two;", 1.49, "$echo one;"),
         ("$echo one;echo two;", 1.5, "$echo one;echo two;"),

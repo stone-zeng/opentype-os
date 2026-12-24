@@ -18,6 +18,7 @@ from ..font.ot import ot, record
 from . import editor
 from .blitter import transfers
 from .dma import BitmapDMA
+from .qr import QRDisplay
 from .terminal import Terminal
 
 SIDE = 256
@@ -53,6 +54,7 @@ class Framebuffer:
         self.end = cpu.g("vend")
         self.advance = cpu.g("vstep", width=PITCH, internal=False)
         self.dma = BitmapDMA(cpu)
+        self.qr = QRDisplay(cpu)
         self.editor = editor.instructions(cpu)
         self.base = cpu.g("vbase")
         self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
@@ -122,10 +124,16 @@ class Framebuffer:
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
-        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTne"]
+        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQ"]
+        # A pixel command starts fresh when replacing a QR image. Leave
+        # RESET after the new screen to discard the old payload at flush.
+        inactive = [self.off, self.qr.start]
+        power_on = c.multi(
+            {self.off: [self.base], self.qr.start: [self.base, self.reset]}, tag=None
+        )
         c.a.add(
-            [c.a.rule(self.off, c.const(self.off, self.base), back=[video_ops, c.pc_all, service])],
-            c.vis(service, c.pc_all, c.IM, self.off),
+            [c.a.rule(inactive, power_on, back=[video_ops, c.pc_all, service])],
+            c.vis(service, c.pc_all, c.IM, inactive),
         )
         c.multi(self.screens)
         c.multi(self.groups)
@@ -208,6 +216,7 @@ class Framebuffer:
         start = len(c.a.features["rlig"])
         self.allocate(service)
         c.a.add([c.chain([c.pc_all], [(0, dispatch)], back=[service])], c.vis(service, c.pc_all))
+        self.qr.flush(c)
         blit_flush()
         self.flush()
         end = len(c.a.features["rlig"])
@@ -364,7 +373,7 @@ class Framebuffer:
         )
         # Erase both output devices at the same service boundary. A later
         # VRAM access will power up a fresh, zero-filled framebuffer.
-        screen = [self.off, self.margin]
+        screen = [self.off, self.margin, self.qr.start]
         erase = c.action(
             [
                 chain(
@@ -381,6 +390,7 @@ class Framebuffer:
             "R": [check(read)],
             "G": [redraw],
             "J": [erase],
+            "Q": self.qr.capture(self),
             "W": [fetch, self.dma.transpose(), wallpaper],
             "n": self.editor["n"],
             "e": self.editor["e"],
@@ -629,6 +639,8 @@ class Framebuffer:
     def storage(self) -> list[str]:
         """All VRAM glyphs, from unopened groups down to individual pixels."""
         return self.cpu.vis(
+            self.qr.start,
+            self.qr.payload,
             self.group,
             self.groups.keys(),
             self.column,
@@ -665,7 +677,9 @@ class Framebuffer:
         )
         drop = c.multi({g: [] for g in old}, tag=None)
         c.a.add([c.a.rule(old, drop, back=[reset])], c.vis(old, reset))
-        c.multi({self.reset: [], c.display: c.fresh_terminal(), **self.screens})
+        c.multi(
+            {self.reset: [], c.display: c.fresh_terminal(), **self.screens, **self.qr.publish()}
+        )
         columns = c.vals(self.dma.columns)
         first = {k: [self.dma.scratch, self.margin, *v] for k, v in self.wall.items()}
         c.a.add(
@@ -680,6 +694,7 @@ class Framebuffer:
 
     def scanout(self) -> None:
         """Give every column one pitch of advance, including untouched columns."""
+        self.qr.scanout(self)
         space = self.cpu.g("videoMargin", width=1200, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
 

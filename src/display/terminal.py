@@ -184,17 +184,29 @@ class Terminal:
             tag="calt",
         )
 
-        # The shell rejects commands longer than 39 bytes. Clip oversized
-        # raw input so that an invalid command cannot overwrite its answer.
+        # A streamed QR argument can extend onto a second input row.
+        # Use the highlighted command letters to distinguish it from text
+        # in a normal, RAM-buffered command.
+        self.continued = c.field("tty.continued", [0, *self.inputs])
+        q, r = (self.inks[f"command_{ord(ch)}"] for ch in "qr")
+        a.add(
+            [
+                a.rule(wrap, c.const(wrap, self.continued[k]), back=[r, q, header])
+                for k, header in {0: self.live, **self.inputs}.items()
+            ],
+            c.vis(headers, q, r),
+            tag="calt",
+        )
+        # Clip any further input so it cannot overwrite its answer.
         a.add(
             [
                 a.rule(
                     wrap,
                     c.const(wrap, self.clipped),
-                    back=[c.vis(self.inputs, self.live, self.clipped)],
+                    back=[c.vis(self.inputs, self.live, self.continued, self.clipped)],
                 )
             ],
-            c.vis(headers, self.clipped),
+            c.vis(headers, self.continued, self.clipped),
             tag="calt",
         )
         # A single program can itself print more than a screen of lines.
@@ -226,11 +238,22 @@ class Terminal:
             for n in range(ROWS + 1)
         ]
         answer = c.multi({v: [skip, line, greater] for v in self.outputs.values()}, tag=None)
+        long_answer = c.multi(
+            {v: [skip, skip, line, greater] for v in self.outputs.values()}, tag=None
+        )
+        second_row = c.multi({v: [line, skip] for v in self.continued.values()}, tag=None)
         continuation = c.const(wrap, line)
         for k in reversed(self.inputs):
             command, reply = self.inputs[k], self.outputs[k]
             a.add(
                 [
+                    # A completed QR command has a single OK or ERR reply.
+                    c.chain(
+                        [command, self.continued[k], reply],
+                        [(2, long_answer), (1, second_row), (0, question[0])],
+                    ),
+                ]
+                + [
                     c.chain(
                         [command, reply] + [wrap] * n,
                         [(i + 2, continuation) for i in range(n)]
@@ -239,11 +262,22 @@ class Terminal:
                     for n in reversed(range(ROWS))
                 ]
                 + [a.rule(command, question[0])],
-                c.vis(command, self.outputs, wrap),
+                c.vis(command, self.continued[k], self.outputs, wrap),
                 tag="calt",
             )
         self.diagnostics(line, greater, col[2])
-        c.multi({self.live: [line, dollar], empty: [skip]}, tag="calt")
+        a.add(
+            [
+                a.rule(
+                    self.width,
+                    c.multi({self.width: [skip, self.width]}, tag=None),
+                    back=[self.divider, self.continued[0]],
+                )
+            ],
+            c.vis(self.divider, self.continued[0]),
+            tag="calt",
+        )
+        c.multi({self.live: [line, dollar], self.continued[0]: [line], empty: [skip]}, tag="calt")
         self.place_rows(col, line)
 
     def diagnostics(self, line: str, greater: str, column: str) -> None:

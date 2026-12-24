@@ -47,6 +47,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$write f hello;cls;cat f;` | `hello` |
 | `$echo hello;bye;echo ignored;` | Only the typed input remains |
 | `$vga;` | `OK` and a 256 × 256 test chart |
+| `$qr https://github.com/stone-zeng/opentype-os;` | A scannable QR code for the project URL |
 | `$vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
 | `$fill 0 0 255 255 3;` | A blue screen |
 | `$wall 3C42A581A599423C;` | A full-screen smiley |
@@ -83,11 +84,11 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 instructions per writable bytecode program. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` (2,515 bytes) and `bf` (302 bytes) share a 2,944-byte address space. |
+| ROM | `sh` (2,565 bytes) and `bf` (302 bytes) share a 2,944-byte address space. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. A saved glyph uses 16, so the pool holds up to 16 glyphs. |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
-| Terminal | Up to 39 printable ASCII characters per command, including spaces. The final `;` is separate. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
+| Terminal | Up to 39 printable ASCII characters per command (81 for `qr`), including spaces and excluding the final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
 | Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
 
 For example, 8 files of 31 bytes each leave 8 bytes for other files. A shorter rewrite or `rm` frees space immediately. If a write returns `FULL`, the previous file stays intact. Long sessions or loops may hit the shaping engine’s processing limit.
@@ -125,6 +126,7 @@ Display coordinates run from 0 to 255 from the top left. Colors include black (0
 | `dma x y hex` | Draw an 8 × 8 bitmap. |
 | `wall hex` | Scale an 8 × 8 bitmap to fill the screen. |
 | `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
+| `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
 
 A glyph name is one character. Draft coordinates run from 1 to 8 from the top left. Ending a line with an edit previews the draft automatically.
 

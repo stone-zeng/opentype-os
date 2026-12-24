@@ -1571,6 +1571,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "run",
         "exec",
         "bf",
+        "qr",
         "help",
         "exit",
         "bye",
@@ -1630,7 +1631,14 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
     )
     rules += arguments(
         text,
-        [after("echo"), after("type"), after("flip"), [space, vals(write_filename)], [vals(text)]],
+        [
+            after("qr"),
+            after("echo"),
+            after("type"),
+            after("flip"),
+            [space, vals(write_filename)],
+            [vals(text)],
+        ],
     )
     a.add(rules, visible=[])
 
