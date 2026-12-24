@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "An OpenType font with an operating system inside"
 requires-python = ">=3.14"
 dependencies = [
+    "brotli>=1.2.1",
     "fonttools>=4.69.1",
 ]
 

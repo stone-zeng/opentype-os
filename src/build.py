@@ -1,6 +1,7 @@
 """Build the OpenType OS font and its native GSUB machine."""
 
 from importlib import reload
+from pathlib import Path
 from shutil import copyfile
 
 from fontTools.fontBuilder import FontBuilder
@@ -150,12 +151,17 @@ def build() -> None:
     font.font.recalcTimestamp = False
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     copyfile(OUTPUT.parent.parent / "OFL.txt", OUTPUT.parent / "OFL.txt")
-    font.save(OUTPUT)
-    print(f"Built {OUTPUT}")
+
+    def save(path: Path) -> None:
+        for flavor, output in ((None, path), ("woff2", path.with_suffix(".woff2"))):
+            font.font.flavor = flavor
+            font.save(output)
+            print(f"Built {output}")
+
+    save(OUTPUT)
     setup_names("OpenType OS Color", "OpenTypeOSColor-Regular")
     video.install_color(font)
-    font.save(COLOR_OUTPUT)
-    print(f"Built {COLOR_OUTPUT}")
+    save(COLOR_OUTPUT)
 
 
 if __name__ == "__main__":

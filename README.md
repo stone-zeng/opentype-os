@@ -19,7 +19,7 @@ curl --fail --location --output assets/GeistMono-Bold.ttf https://github.com/ver
 uv run python -m src.build
 ```
 
-The build produces `build/opentype-os.ttf` (monochrome) and `build/opentype-os-colr.ttf` (color).
+The build produces monochrome `build/opentype-os.ttf` and color `build/opentype-os-colr.ttf`. Their WOFF2 equivalents, `build/opentype-os.woff2` and `build/opentype-os-colr.woff2`, are intended for web use.
 
 ## Try it
 

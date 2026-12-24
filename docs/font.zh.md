@@ -2,7 +2,7 @@
 
 [`src/build.py`](../src/build.py) 使用 FontTools 构建两份输出字体。输入包含 `assets/` 下的 Geist Mono 常规体与粗体：常规体轮廓用于终端文本，粗体轮廓用于标识命令文本。构建要求源字体为每 em 1,000 单位，每个导入字符的步进宽（advance）为 600 单位。构建器将源轮廓拆解为可复用组件，并为文本片段创建复合字符形（composite glyph）。生成的 `.notdef` 轮廓为可见方框；另设一个独立的非零字符形 ID 复用该轮廓以显示缺失字符，避免触发字体回退（font fallback）。
 
-构建流程先构造帧缓冲（framebuffer），再调用 `native.run()` 生成虚拟机及其渲染查找表（lookup），随后汇总所有已注册的字符形、轮廓和度量信息，设置 Unicode 字符映射并写入排版表。流程先输出 `build/opentype-os.ttf`，随后添加彩色表并输出 `build/opentype-os-colr.ttf`。两份字体内含相同的虚拟机，区别在于字体名称及彩色版在回退轮廓之外附加的 COLR/CPAL 图层。构建器还会固定字体时间戳，并将字体许可证复制到输出目录。若在同一 Python 进程中重复调用，重建前会先重载带状态的原生生成器。
+构建流程先构造帧缓冲（framebuffer），再调用 `native.run()` 生成虚拟机及其渲染查找表（lookup），随后汇总所有已注册的字符形、轮廓和度量信息，设置 Unicode 字符映射并写入排版表。流程先输出 `build/opentype-os.ttf`，随后添加彩色表并输出 `build/opentype-os-colr.ttf`；两个变体还分别保存为 WOFF2 文件 `build/opentype-os.woff2` 和 `build/opentype-os-colr.woff2`。两个变体内含相同的虚拟机，区别在于字体名称及彩色版在回退轮廓之外附加的 COLR/CPAL 图层。构建器还会固定字体时间戳，并将字体许可证复制到输出目录。若在同一 Python 进程中重复调用，重建前会先重载带状态的原生生成器。
 
 ## GSUB 汇编器
 
@@ -29,7 +29,7 @@
 
 ## 验证
 
-测试套件从 `build/` 加载两份字体，修改生成器后、运行测试前须重新构建。在 `assets/` 已就绪的前提下执行：
+测试套件从 `build/` 加载生成的字体，修改生成器后、运行测试前须重新构建。在 `assets/` 已就绪的前提下执行：
 
 ```sh
 uv run ruff format --check .

@@ -19,7 +19,7 @@ curl --fail --location --output assets/GeistMono-Bold.ttf https://github.com/ver
 uv run python -m src.build
 ```
 
-构建生成 `build/opentype-os.ttf`（单色版）和 `build/opentype-os-colr.ttf`（彩色版）。
+构建生成 `build/opentype-os.ttf`（单色版）和 `build/opentype-os-colr.ttf`（彩色版），以及用于网页的对应 WOFF2 文件 `build/opentype-os.woff2` 和 `build/opentype-os-colr.woff2`。
 
 ## 快速体验
 

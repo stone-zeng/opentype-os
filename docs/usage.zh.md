@@ -1,6 +1,6 @@
 # 使用指南
 
-构建步骤见 [README](../README.zh.md#构建)。使用操作系统的字体安装工具安装任一输出字体，随后在支持 OpenType shaping 的应用中选用。彩色输出另需应用支持字体的 COLR/CPAL 表。
+构建步骤见 [README](../README.zh.md#构建)。使用操作系统的字体安装工具安装任一 TTF 变体，随后在支持 OpenType shaping 的应用中选用。网页使用对应的 WOFF2 文件。彩色输出另需应用支持字体的 COLR/CPAL 表。
 
 ## 开始会话
 

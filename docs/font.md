@@ -2,7 +2,7 @@
 
 [`src/build.py`](../src/build.py) builds both output fonts with FontTools. Its inputs include the regular and bold Geist Mono fonts under `assets/`; the regular outlines supply terminal text and the bold outlines identify command text. The build requires 1,000 units per em and a 600-unit advance for each imported character. It decomposes source outlines into reusable components and creates composite glyphs for text runs. The generated `.notdef` outline is a visible box; a separate nonzero glyph ID reuses it for missing characters without triggering font fallback.
 
-The build constructs a framebuffer and calls `native.run()` to generate the machine and its rendering lookups. It then gathers all registered glyphs, outlines and metrics, sets the Unicode character map, and installs the layout tables. It writes `build/opentype-os.ttf` first, then adds color tables and writes `build/opentype-os-colr.ttf`. Both fonts contain the same machine. Font names differ, and the color font has COLR/CPAL layers in addition to fallback outlines. The builder fixes the font timestamps and copies the font license alongside the outputs. When invoked more than once in one Python process, it reloads the stateful native generator before rebuilding.
+The build constructs a framebuffer and calls `native.run()` to generate the machine and its rendering lookups. It then gathers all registered glyphs, outlines and metrics, sets the Unicode character map, and installs the layout tables. It writes `build/opentype-os.ttf` first, then adds color tables and writes `build/opentype-os-colr.ttf`. Both variants are also saved in WOFF2 format as `build/opentype-os.woff2` and `build/opentype-os-colr.woff2`. Both variants contain the same machine. Font names differ, and the color font has COLR/CPAL layers in addition to fallback outlines. The builder fixes the font timestamps and copies the font license alongside the outputs. When invoked more than once in one Python process, it reloads the stateful native generator before rebuilding.
 
 ## GSUB assembler
 
@@ -29,7 +29,7 @@ The build also rejects a font with 16,384 or more GSUB subtables across the look
 
 ## Verification
 
-The tests load the two fonts from `build/`, so rebuild them after changing the generator and before running the suite. With the source fonts in `assets/`, run:
+The tests load generated fonts from `build/`, so rebuild them after changing the generator and before running the suite. With the source fonts in `assets/`, run:
 
 ```sh
 uv run ruff format --check .

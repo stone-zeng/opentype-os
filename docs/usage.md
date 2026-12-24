@@ -1,6 +1,6 @@
 # Usage guide
 
-For build instructions, see the [README](../README.md#build). Install either output font using your operating system's font installer, then select it in an application that supports OpenType shaping. Color output also requires support for the font's COLR/CPAL tables.
+For build instructions, see the [README](../README.md#build). Install either TTF variant using your operating system's font installer, then select it in an application that supports OpenType shaping. Use the corresponding WOFF2 file for web use. Color output also requires support for the font's COLR/CPAL tables.
 
 ## Start a session
 
