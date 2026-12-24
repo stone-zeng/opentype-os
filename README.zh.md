@@ -1,0 +1,55 @@
+# OpenType OS
+
+[![CI](https://github.com/stone-zeng/opentype-os/actions/workflows/ci.yml/badge.svg)](https://github.com/stone-zeng/opentype-os/actions/workflows/ci.yml)
+
+[English](README.md) | 中文
+
+一个内置操作系统的 OpenType 字体。
+
+受 [Slop Sans](https://github.com/context-dot-dev/slopsans) 与 [Geist Mono Highlight](https://geist-mono-highlight.vercel.app) 启发，使用 GPT-6.3 Astra 实现。
+
+## 构建
+
+安装 [uv](https://docs.astral.sh/uv) 和 Python 3.14 及以上版本，下载 Geist Mono 源字体并执行构建：
+
+```sh
+mkdir -p assets
+curl --fail --location --output assets/GeistMono-Regular.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Regular.ttf
+curl --fail --location --output assets/GeistMono-Bold.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Bold.ttf
+uv run python -m src.build
+```
+
+构建生成 `build/opentype-os.ttf`（单色版）和 `build/opentype-os-colr.ttf`（彩色版）。
+
+## 快速体验
+
+在禁用自动换行的文本区域中应用任一字体。输入 `$` 启动，每条命令以 `;` 结尾，整段输入保持在同一行：
+
+```text
+$write greeting hello;cat greeting;
+```
+
+该命令创建名为 `greeting` 的文件，并输出其内容 `hello`。
+
+可在单独的行中尝试以下示例：
+
+- `$glyph A 183C66667E666600;type A\A;show A;`——创建像素 `A`，将其与原始字符形（glyph）并排显示，并展示放大预览。反斜杠用于选取原始字符形。
+- `$write p ++++++++[>++++++++<-]>+.;bf p;`——写入并运行输出 `A` 的 Brainfuck 程序。
+- `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;`——绘制爱心并将其复制到屏幕另一位置。
+- `$qr https://github.com/stone-zeng/opentype-os;`——显示本仓库的二维码。
+
+每次编辑均从初始状态重放整行输入；光标和复制所得文本仍对应原始输入。显示区域需预留 16 行（每行 1.3 em）的高度和 28.8 em 的宽度，包含图形区域时需 42.8 em 宽度。关闭 `calt` 字体特性可切换为紧凑单行视图。
+
+## 文档
+
+- [使用指南](docs/usage.zh.md)：命令、示例、容量限制与调试视图。
+- [工作原理](docs/principles.zh.md)：shaping、执行与显示的基本原理。
+- [虚拟机](docs/machine.zh.md)：执行机制、指令分派、进程与存储。
+- [字体](docs/font.zh.md)：生成的 OpenType 表、轮廓与颜色。
+- [显示](docs/display.zh.md)：终端、图形、字符形编辑与二维码。
+- [调试器](docs/debugger.zh.md)：重放控制与诊断视图。
+- [参考资料与相关项目](docs/references.zh.md)：OpenType 规范与同类字体实验。
+
+## 许可证
+
+本字体使用 [Geist Mono](https://github.com/vercel/geist-font) 的轮廓，遵循 [SIL Open Font License 1.1](OFL.txt) 许可。其余代码遵循 [MIT License](LICENSE) 许可。
