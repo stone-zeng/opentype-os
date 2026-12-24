@@ -21,7 +21,7 @@ def shaped(text: str, font: TTFont) -> list[tuple[str, int]]:
     buffer = hb.Buffer()  # type: ignore
     buffer.add_str(text)
     buffer.guess_segment_properties()
-    hb.shape(hb_font, buffer)  # type: ignore
+    hb.shape(hb_font, buffer, {"calt": False})  # type: ignore
     return [
         (font.getGlyphName(info.codepoint), position.x_advance)
         for info, position in zip(buffer.glyph_infos, buffer.glyph_positions, strict=True)

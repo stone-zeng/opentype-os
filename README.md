@@ -19,20 +19,34 @@ The build produces `build/opentype-os.ttf` (monochrome) and `build/opentype-os-c
 
 ## Examples
 
-Apply either font to a text field. Start the line with `~` and end each command with `;`. Each edit replays the whole line from the initial state.
+Apply either font to a text area with wrapping off. Type `~` to start and `;` to run each command. Keep the input on one line. The font draws `$` for input and `>` for output. The caret and copied text still follow the original line. Each edit replays it from the initial state.
+
+For example, type `~mkdir d;cd d;pwd;` to see
+
+```sh
+$ mkdir d
+> OK
+$ cd d
+> OK
+$ pwd
+> /d
+$
+```
+
+Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or 42.8 em with graphics. Disable `calt` for the compact single-line view. The table below shows just the results.
 
 | Input | Output |
 |---|---|
 | `~echo hello;` | `hello` |
 | `~add 3 2;` | `5` |
-| `~add 12 34;sub 3 8;mul 7 9;` | `46 \| -5 \| 63` |
-| `~write f hi;cat f;` | `OK \| hi` |
-| `~mkdir d;cd d;pwd;` | `OK \| OK \| /d` |
-| `~write p -OH;run p;` | `OK \| FFFFFFFF` |
+| `~add 12 34;sub 3 8;mul 7 9;` | `46`<br>`-5`<br>`63` |
+| `~write f hi;cat f;` | `OK`<br>`hi` |
+| `~mkdir d;cd d;pwd;` | `OK`<br>`OK`<br>`/d` |
+| `~write p -OH;run p;` | `OK`<br>`FFFFFFFF` |
 | `~write f hello;cls;cat f;` | `hello` |
 | `~echo hello;bye;echo ignored;` | Only the typed input remains |
 | `~vga;` | `OK` and a 256 × 256 test chart |
-| `~vga 127 128 255;vga 127 128;` | `OK \| 255` and a white pixel near the center |
+| `~vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
 | `~fill 0 0 255 255 3;` | A blue screen |
 | `~wall 3C42A581A599423C;` | A full-screen smiley |
 | `~dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` | Two small hearts |
@@ -52,7 +66,7 @@ Apply either font to a text field. Start the line with `~` and end each command 
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. A saved glyph uses 16, so the pool holds up to 16 glyphs. |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
-| Terminal | Up to 39 printable ASCII characters per command, including spaces. The final `;` is separate. Output has 192 cells, including one separator per result. |
+| Terminal | Up to 39 printable ASCII characters per command, including spaces. The final `;` is separate. The output buffer has 192 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
 | Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
 
 For example, 8 files of 31 bytes each leave 8 bytes for other files. A shorter rewrite or `rm` frees space immediately. If a write returns `FULL`, the previous file stays intact. Long command sequences can also reach the shaping engine’s processing limit before the disk is full.

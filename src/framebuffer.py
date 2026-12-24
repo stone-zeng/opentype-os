@@ -17,6 +17,7 @@ from . import color, editor
 from .blitter import transfers
 from .dma import BitmapDMA
 from .ot import ot, record
+from .terminal import Terminal
 
 SIDE = 256
 TILE = 16
@@ -43,6 +44,7 @@ def foreground(index: int) -> bool:
 class Framebuffer:
     def __init__(self, cpu: ModuleType) -> None:
         self.cpu = cpu
+        self.terminal = Terminal(cpu)
         self.mem = cpu.field("pixel", range(COLORS))
         self.block = cpu.field("scan", range(SIDE // TILE))
         self.group = cpu.g("vgroup")
@@ -653,7 +655,12 @@ class Framebuffer:
         # may occupy 16 physical cells but only one logical character.
         reset = c.vis(self.reset, self.test, self.clear, self.off, c.display)
         old = c.vis(
-            self.storage(), c.terminal_output(self.dma.printed), c.blank, c.more_output, c.limit
+            self.storage(),
+            c.terminal_output(self.dma.printed),
+            c.record_start,
+            c.blank,
+            c.more_output,
+            c.limit,
         )
         drop = c.multi({g: [] for g in old}, tag=None)
         c.a.add([c.a.rule(old, drop, back=[reset])], c.vis(old, reset))
@@ -692,9 +699,17 @@ class Framebuffer:
         return pen.glyph()
 
     def install_color(self, builder: FontBuilder) -> None:
+        semantic = self.cpu.input_colors | self.cpu.output_colors
+        semantic.update(
+            {
+                ink: semantic[source]
+                for source, ink in self.terminal.inks.items()
+                if source in semantic
+            }
+        )
         color.install(
             builder,
-            self.cpu.input_colors | self.cpu.output_colors,
+            semantic,
             extra_colors=[rgb(i) for i in self.mem],
             extra_layers=self.layers,
         )
@@ -746,8 +761,19 @@ class Framebuffer:
             PosClassSet=[None, *rules],
         )
         lookup.insert(0, buildLookup([context], table="GPOS"))
+        # Align every pixel, bar and unopened column with the first prompt.
+        # Keep the original centered scanout when calt is switched off.
+        shift = record(
+            ot.SinglePos,
+            Format=1,
+            Coverage=record(ot.Coverage, glyphs=list(self.layers)),
+            ValueFormat=2,
+            Value=buildValue({"YPlacement": 650 - self.top(0)}),
+        )
+        lookup.append(buildLookup([shift], table="GPOS"))
+        lookup.append(self.terminal.position(font))
         gpos: Any = newTable("GPOS")
-        lang = record(ot.LangSys, LookupOrder=None, ReqFeatureIndex=65535, FeatureIndex=[0])
+        lang = record(ot.LangSys, LookupOrder=None, ReqFeatureIndex=65535, FeatureIndex=[0, 1])
         script = record(ot.Script, DefaultLangSys=lang, LangSysRecord=[])
         gpos.table = record(
             ot.GPOS,
@@ -763,8 +789,12 @@ class Framebuffer:
                 FeatureRecord=[
                     record(
                         ot.FeatureRecord,
-                        FeatureTag="mark",
-                        Feature=record(ot.Feature, FeatureParams=None, LookupListIndex=[0, 1]),
+                        FeatureTag=tag,
+                        Feature=record(ot.Feature, FeatureParams=None, LookupListIndex=indices),
+                    )
+                    for tag, indices in (
+                        ("calt", [len(lookup) - 2]),
+                        ("mark", [0, 1, len(lookup) - 1]),
                     )
                 ],
             ),

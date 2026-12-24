@@ -65,8 +65,10 @@ def build() -> None:
                 glyph.recalcBounds(glyphs)
             glyphs[name] = glyph
             metrics[name] = (assembler.glyphs[name][1], getattr(glyph, "xMin", 0))
+    inks = video.terminal.inks
+    ink_names = set(inks.values())
     for name, (text, width, x, y) in assembler.glyphs.items():
-        if name in glyphs:
+        if name in glyphs or name in ink_names:
             continue
         if name in video.rects or name in video.layers:
             glyphs[name] = video.outline(name)
@@ -85,6 +87,10 @@ def build() -> None:
             glyph.recalcBounds(glyphs)
         glyphs[name] = glyph
         metrics[name] = (width, getattr(glyph, "xMin", 0))
+    for source, name in inks.items():
+        # Share outlines with the one-line display but never advance the pen.
+        glyphs[name] = glyphs[source]
+        metrics[name] = (0, metrics[source][1])
     font.setupGlyf(glyphs)
     font.setupHorizontalMetrics(metrics)
     font.setupHorizontalHeader(ascent=1005, descent=-295)

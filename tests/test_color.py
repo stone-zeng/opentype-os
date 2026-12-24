@@ -57,7 +57,7 @@ def test_color_glyphs_are_selected_by_shaping(color_font: TTFont) -> None:
     buffer = hb.Buffer()  # type: ignore
     buffer.add_str("~write p -OH;run p;")
     buffer.guess_segment_properties()
-    hb.shape(font, buffer)  # type: ignore
+    hb.shape(font, buffer, {"calt": False})  # type: ignore
     selected = [color_font.getGlyphName(info.codepoint) for info in buffer.glyph_infos]
     assert "prompt" in selected
     assert "divider" in selected

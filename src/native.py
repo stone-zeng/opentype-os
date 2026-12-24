@@ -92,6 +92,7 @@ raw = field("raw", range(32, 127))
 inp = field("key", BYTES)
 used = field("used", BYTES)
 blank = g("blank")
+record_start = g("recordStart")
 shown = field("print", BYTES)
 bitmap_parts = [
     {n: g(f"bitmap{i}_{n}", width=600 if i == 15 else 0, internal=False) for n in range(16)}
@@ -378,9 +379,20 @@ def read_byte(src: GlyphField, k: str = "a") -> int:
 
 
 def io_input() -> list[int]:
+    # A consumed command terminator starts an output record, even for a
+    # silent program. Keep the marker outside the guest's cell budget.
+    free = [blank, more_output, limit]
+    begin = multi({v: [record_start, v] for v in free}, tag=None)
+    record = table([chain([vals(A), free], [(1, begin)])], vis(A, free))
     # Stop the PC if the input FIFO is empty.
     read = table(
-        [chain([vals(A), v], [(0, put("a", n)), (1, move(inp, used))]) for n, v in inp.items()]
+        [
+            chain(
+                [vals(A), v],
+                [(0, put("a", n)), (1, move(inp, used))] + ([(0, record)] if n == 0 else []),
+            )
+            for n, v in inp.items()
+        ]
         + [apply(vals(A), [const(A, g("noInput"))])],
         vis(A, inp),
     )
@@ -765,11 +777,26 @@ def assemble(video: Framebuffer) -> int:
     emit_rules.append(apply(pc_all, [fixed("a", [("a", generic_emit)])]))
     op("E", screen_guard, action(emit_rules, [A, blank]))
     op("#", screen_guard, newline())
+    # Write the four bytes and the newline in one terminal transaction.
+    # At a page boundary the last few cells still need individual guards.
+    lanes = [
+        table(
+            [a.rule(blank, const(blank, hexout[n]), back=[v]) for n, v in reg[k].items()],
+            vis(blank, reg[k]),
+        )
+        for k in reversed(word)
+    ]
+    writes = [*lanes, const(blank, lf)]
+    checked = [step for k in reversed(word) for step in (screen_guard, send_byte(k, hexout))]
     op(
         "O",
-        *[step for k in reversed(word) for step in (screen_guard, send_byte(k, hexout))],
-        screen_guard,
-        newline(),
+        action(
+            [
+                chain([pc_all] + [blank] * len(writes), enumerate(writes, 1)),
+                apply(pc_all, [*checked, screen_guard, newline()]),
+            ],
+            [blank],
+        ),
     )
     op("[", setreg("b", 0))
     op("]", advance(B, 1, 0))
@@ -930,7 +957,7 @@ def boot(video: Framebuffer) -> None:
                 *[reg[k][0] for k in states],
                 g("allocRAM"),
                 inactive,
-                *[parked[k][0] for k in states],
+                g("allocChild"),
                 *overlay,
                 lit,
             ]
@@ -944,8 +971,9 @@ def boot(video: Framebuffer) -> None:
     rhs.extend([*[reg[k][0] for k in "mnopuvwg"], reg["mailbox"][0], g("allocB")])
     rhs.extend([video.dma.scratch, video.off])
     input_end = g("inputEnd")
-    last = a.multi({v: [v, input_end] for v in raw.values()}, tag=None)
-    a.add([chain([vals(raw)], [], ahead=[vals(raw)]), apply(vals(raw), [last])], vals(raw))
+    keys = vis(lit, raw)
+    last = a.multi({v: [v, input_end] for v in keys}, tag=None)
+    a.add([chain([keys], [], ahead=[vals(raw)]), apply(keys, [last])], keys)
     init_devices = a.multi({input_end: rhs}, tag=None)
     a.add([chain([input_end], [(0, init_devices)], back=[overrun])], vis(overrun, input_end))
 
@@ -992,6 +1020,11 @@ def exec_bank() -> int:
 def spawn() -> int:
     # The other context is dormant while its PC is 'done'. Its registers
     # have different glyph names, so that it cannot shadow the active set.
+    # Delay the second register bank until the first spawn. Otherwise every
+    # shell I/O and directory probe has to skip it, even on a single task.
+    alloc = g("allocChild")
+    expand = multi({alloc: [d[0] for d in parked.values()]}, tag=None)
+    reserve = action([chain([pc_all, alloc], [(1, expand)])], [alloc])
     parked_code = parked["code"]
     regs = [d for k, d in parked.items() if k != "code"]
     clear = table(
@@ -1039,7 +1072,7 @@ def spawn() -> int:
         ],
         vis(pc_all, sleep, F, B, inactive, parked_code),
     )
-    return action([apply(pc_all, [setreg("f", 0), start_child])], [])
+    return action([apply(pc_all, [setreg("f", 0), reserve, start_child])], [])
 
 
 def schedule(cycle: int, video: Framebuffer) -> None:
@@ -1302,9 +1335,10 @@ def render(video: Framebuffer) -> None:
     # prompt and input glyphs intact. Each deletion exposes the next cell.
     printed = video.dma.printed
     visible = terminal_output(printed)
-    clear = vis(outmark, visible, video.margin, video.storage())
+    clear = vis(outmark, visible, record_start, video.margin, video.storage())
     drop = multi({v: [] for v in clear}, tag=None)
     a.add([a.rule(clear, drop, back=[powered_off])], vis(powered_off, clear))
+    video.terminal.index_records()
 
     # Keep separators between outputs, suppress the final line break.
     a.add(
@@ -1360,6 +1394,7 @@ def render(video: Framebuffer) -> None:
         vals(printed),
     )
     highlight_input(glyph, separator)
+    video.terminal.layout(output, separator)
 
 
 def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:

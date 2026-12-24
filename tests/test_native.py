@@ -23,7 +23,7 @@ def run_machine(text: str, machine_font: tuple[bytes, list[str]]) -> str:
     buffer = hb.Buffer()  # type: ignore
     buffer.add_str(text)
     buffer.guess_segment_properties()
-    hb.shape(font, buffer)  # type: ignore
+    hb.shape(font, buffer, {"calt": False})  # type: ignore
     output = []
     markers = {
         "separator": " | ",
