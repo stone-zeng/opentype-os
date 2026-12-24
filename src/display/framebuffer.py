@@ -21,6 +21,7 @@ from .blitter import transfers
 from .dma import BitmapDMA
 from .paint import ColorGlyphs
 from .qr import QRDisplay
+from .radar import Radar
 from .terminal import Terminal
 
 SIDE = 256
@@ -58,11 +59,13 @@ class Framebuffer:
         self.axis = Axis(cpu)
         self.dma = BitmapDMA(cpu, self.axis.level)
         self.qr = QRDisplay(cpu)
+        self.radar = Radar(cpu)
         self.outlines = {}
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
         self.editor = editor.instructions(cpu) | self.axis.instructions()
         self.base = cpu.g("vbase")
         self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
+        self.screen = [self.off, self.margin, self.qr.start, self.glyphs.start, self.radar.start]
         self.reset = cpu.g("vreset")
         self.test = cpu.g("vtest")
         self.clear = cpu.field("vclear", range(COLORS))
@@ -129,10 +132,10 @@ class Framebuffer:
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
-        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQ"]
-        # Replace a QR image or color preview with a blank screen on
+        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQb"]
+        # Replace a QR image, color preview or game with a blank screen on
         # first pixel access. RESET discards the old payload at flush.
-        inactive = [self.off, self.qr.start, self.glyphs.start]
+        inactive = [v for v in self.screen if v != self.margin]
         power_on = c.multi(
             {self.off: [self.base], **{v: [self.base, self.reset] for v in inactive[1:]}}, tag=None
         )
@@ -374,7 +377,7 @@ class Framebuffer:
         )
         # Erase both output devices at the same service boundary. A later
         # VRAM access will power up a fresh, zero-filled framebuffer.
-        screen = [self.off, self.margin, self.qr.start, self.glyphs.start]
+        screen = self.screen
         erase = c.action(
             [
                 chain(
@@ -386,12 +389,15 @@ class Framebuffer:
         )
         fetch = self.dma.fetch()
         blit, flush = transfers(self, select_column, insert, fetch)
+        game_screen = c.multi({v: [self.radar.start, self.reset] for v in screen}, tag=None)
+        start_game = c.action([chain([pc, screen], [(1, game_screen)])], [screen])
         instructions = {
             "P": [check(write)],
             "R": [check(read)],
             "G": [redraw],
             "J": [erase],
             "Q": self.qr.capture(self),
+            "b": [start_game],
             "W": [self.glyphs.capture(self, [fetch, self.dma.transpose(), wallpaper])],
             "n": self.editor["n"],
             "e": self.editor["e"],
@@ -655,6 +661,7 @@ class Framebuffer:
         """All VRAM glyphs, from unopened groups down to individual pixels."""
         return self.cpu.vis(
             self.qr.start,
+            self.radar.start,
             self.qr.payload,
             self.glyphs.preview,
             self.group,
@@ -717,6 +724,7 @@ class Framebuffer:
     def scanout(self) -> None:
         """Give every column one pitch of advance, including untouched columns."""
         self.qr.scanout(self)
+        self.radar.scanout(self)
         space = self.cpu.g("videoMargin", width=1200, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
 
@@ -848,3 +856,4 @@ class Framebuffer:
             LookupList=record(ot.LookupList, Lookup=lookup),
         )
         font["GPOS"] = gpos
+        self.radar.install_position(font)

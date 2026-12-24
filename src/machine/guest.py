@@ -767,14 +767,22 @@ def graphics(sh: ShellImage) -> None:
     jump("|", "bitmap_digit")
     jump("J", "require_end")
 
-    # Font files are regular files named by a single character. Validate
-    # the entire payload before handing the name and data to write.
+    # Game and glyph commands share the initial 'g'.
     label("type_cmd")
     emit("=t")
     jump("T", "type")
     emit("=g")
     jump("|", "check_new")
-    suffix("lyph")
+    suffix("ame", "check_glyph")
+    jump("&", "require_end")
+    emit(r"\b")
+    jump("J", "ok")
+    label("check_glyph")
+    # Font files are regular files named by a single character. Validate
+    # the entire payload before handing the name and data to write.
+    emit("=l")
+    jump("|", "error")
+    suffix("yph")
     emit("= ")
     jump("|", "error")
     emit("}Y,`")

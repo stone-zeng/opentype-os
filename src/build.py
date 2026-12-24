@@ -10,6 +10,7 @@ from fontTools.ttLib.tables._g_l_y_f import Glyph
 from . import ROOT
 from .debugger import history
 from .display.framebuffer import Framebuffer
+from .display.radar import setup_variations
 from .font import color, outlines
 from .machine import native
 
@@ -127,6 +128,7 @@ def build() -> None:
             }
         )
         history.setup_axes(font, native.USER_STEPS)
+        setup_variations(font)
 
     setup_names("OpenType OS", "OpenTypeOS-Regular")
     font.setupOS2(

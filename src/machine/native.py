@@ -1720,6 +1720,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "exec",
         "bf",
         "qr",
+        "game",
         "help",
         "exit",
         "bye",

@@ -28,6 +28,10 @@ The on-disk monochrome form is 16 hexadecimal characters. `paint_codec.py` encod
 
 The single guest-defined axis is session state maintained by `axis.py`, separate from the font's `HIST` and `STEP` debugging axes. For two-master glyphs, `paint.py` decodes the planes and uses the selected interpolation level to choose pixel outlines. Partial pixels can grow from a shared neighboring edge; isolated changing pixels grow from their centers. The chosen level is captured with output, so changing the session axis does not alter earlier output. The same data can be drawn inline or as a large preview.
 
+## Treasure radar
+
+[`src/display/radar.py`](../src/display/radar.py) draws the radar as glyph outlines. The `CURX` and `CURY` font axes move the cursor through `gvar`. GPOS FeatureVariations select a signal position from nested rectangular bands around the fixed target. The current axis values determine the signal, so moving away releases the lock.
+
 ## QR codes
 
 `src/display/qr/` implements a fixed version 4-L, mask 0 QR symbol. The shell streams 1–78 printable ASCII characters directly from the input FIFO. Length is checked before the display is replaced, and the terminating delimiter remains available to the shell.

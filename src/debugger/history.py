@@ -11,11 +11,14 @@ ALL = 33
 
 
 def setup_axes(font: FontBuilder, user_steps: int) -> None:
-    axes = [("HIST", ALL, "History"), ("STEP", user_steps + 1, "User steps")]
-    font.setupFvar([(tag, 0, limit, limit, name) for tag, limit, name in axes], [])
-    font.setupStat([{"tag": tag, "name": name} for tag, _, name in axes])
-    # Only GSUB varies. Keep the TrueType outlines constant.
-    font.setupGvar({})
+    axes = [
+        ("HIST", ALL, ALL, "History"),
+        ("STEP", user_steps + 1, user_steps + 1, "User steps"),
+        ("CURX", 255, 128, "Cursor X"),
+        ("CURY", 255, 128, "Cursor Y"),
+    ]
+    font.setupFvar([(tag, 0, default, limit, name) for tag, limit, default, name in axes], [])
+    font.setupStat([{"tag": tag, "name": name} for tag, _, _, name in axes])
 
 
 def install(font: TTFont) -> None:

@@ -31,7 +31,7 @@ class QRDisplay:
             + [c.chain([pc, c.vals(c.F)], [(1, c.put("f", 0))])],
             [c.F, c.inp],
         )
-        screen = [video.off, video.margin, self.start, video.glyphs.start]
+        screen = video.screen
         begin = c.multi({v: [self.pending, self.cursor] for v in screen}, tag=None)
         open_stream = c.action([c.chain([pc, screen], [(1, begin)])], [screen])
         byte = c.field("qr.transfer", self.fresh)

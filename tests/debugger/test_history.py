@@ -15,15 +15,14 @@ def replay(machine, text, position, features=None, step=65):
     return shape((tt, tt_color, *fonts), text, features)
 
 
-def test_replay_axes(fonts):
+def test_variation_axes(fonts):
+    expected = [("HIST", 33, 33), ("STEP", 65, 65), ("CURX", 128, 255), ("CURY", 128, 255)]
     for font in fonts:
         axes = font["fvar"].axes
         records = font["STAT"].table.DesignAxisRecord.Axis
-        for axis, record, (tag, limit) in zip(
-            axes, records, [("HIST", 33), ("STEP", 65)], strict=True
-        ):
+        for axis, record, (tag, default, limit) in zip(axes, records, expected, strict=True):
             assert axis.axisTag == record.AxisTag == tag
-            assert (axis.minValue, axis.defaultValue, axis.maxValue) == (0, limit, limit)
+            assert (axis.minValue, axis.defaultValue, axis.maxValue) == (0, default, limit)
             assert font["name"].getDebugName(axis.axisNameID)
             assert font["name"].getDebugName(record.AxisNameID)
 
