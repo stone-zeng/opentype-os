@@ -6,24 +6,26 @@ import uharfbuzz as hb
 from tests.support.terminal import shape
 
 
-def replay(machine, text, position, features=None):
+def replay(machine, text, position, features=None, step=65):
     # Share the immutable faces without changing the session's default fonts.
     tt, tt_color, mono, color = machine
     fonts = hb.Font(mono.face), hb.Font(color.face)
     for font in fonts:
-        font.set_variations({"HIST": position})
+        font.set_variations({"HIST": position, "STEP": step})
     return shape((tt, tt_color, *fonts), text, features)
 
 
-def test_history_axis(fonts):
+def test_replay_axes(fonts):
     for font in fonts:
-        (axis,) = font["fvar"].axes
-        assert axis.axisTag == "HIST"
-        assert (axis.minValue, axis.defaultValue, axis.maxValue) == (0, 33, 33)
-        assert font["name"].getDebugName(axis.axisNameID)
-        (record,) = font["STAT"].table.DesignAxisRecord.Axis
-        assert record.AxisTag == "HIST"
-        assert font["name"].getDebugName(record.AxisNameID)
+        axes = font["fvar"].axes
+        records = font["STAT"].table.DesignAxisRecord.Axis
+        for axis, record, (tag, limit) in zip(
+            axes, records, [("HIST", 33), ("STEP", 65)], strict=True
+        ):
+            assert axis.axisTag == record.AxisTag == tag
+            assert (axis.minValue, axis.defaultValue, axis.maxValue) == (0, limit, limit)
+            assert font["name"].getDebugName(axis.axisNameID)
+            assert font["name"].getDebugName(record.AxisNameID)
 
 
 def test_history_restores_draft_previews(machine):
@@ -35,10 +37,19 @@ def test_history_restores_draft_previews(machine):
 
 
 @pytest.mark.parametrize("view", ["ss01", "ss02", "ss03", "ss04", "ss05"])
-def test_history_restores_debugger_before_shutdown(machine, view):
+def test_history_restores_debugger_before_next_command(machine, view):
     prefix = "~write p ++?H;run p;"
     features = {view: True}
-    assert replay(machine, prefix + "bye;", 2, features) == shape(machine, prefix, features)
+    assert replay(machine, prefix + "ls;", 2, features) == shape(machine, prefix, features)
+
+
+@pytest.mark.parametrize("view", [None, "ss01", "ss02", "ss03", "ss04", "ss05"])
+def test_shutdown_cannot_be_rewound(machine, view):
+    text = "~write p ++?H;run p;  bye  ;echo ignored;"
+    expected = shape(machine, text)
+    assert any(name == "powerOff" for name, *_ in expected)
+    for hist, step in [(0, 0), (1, 65), (2, 1), (33, 0), (33, 65)]:
+        assert replay(machine, text, hist, {view: True} if view else None, step) == expected
 
 
 @pytest.mark.parametrize(
@@ -52,7 +63,10 @@ def test_history_restores_debugger_before_shutdown(machine, view):
         ("~;bad;echo more;", 2, "~;bad;"),
         ("~echo hi;incomplete", 1, "~echo hi;"),
         ("~echo hi;incomplete", 2, "~echo hi;incomplete"),
-        ("~echo hi;bye;ls;", 2, "~echo hi;bye;"),
+        ("~echo hi;bye;ls;", 1, "~echo hi;bye;ls;"),
+        ("~bye;ls;", 0, "~bye;ls;"),
+        ("~echo hi;echo bye;byes;bye now;b y e;bye", 1, "~echo hi;"),
+        ("~echo before;exit;bye;", 0, "~echo before;exit;bye;"),
         ("~" + ";" * 32 + "ls;", 32, "~" + ";" * 32),
         ("~" + ";" * 32 + "ls;", 32.5, "~" + ";" * 32 + "ls;"),
         ("~" + ";" * 33 + "ls;", 33, "~" + ";" * 33 + "ls;"),

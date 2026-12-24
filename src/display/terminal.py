@@ -249,18 +249,19 @@ class Terminal:
     def diagnostics(self, line: str, greater: str, column: str) -> None:
         """Display the CPU status just before the live prompt or end of input."""
         c = self.cpu
-        errors = ["waiting", "full", "watchdog", "errorB", "invalid", "more"]
-        c.output_colors.update(dict.fromkeys(errors, Color.ERROR))
+        statuses = ["waiting", "full", "watchdog", "errorB", "invalid", "more", "paused"]
+        c.output_colors.update(dict.fromkeys(statuses, Color.ERROR))
+        c.output_colors["paused"] = Color.SEPARATOR
         targets = [self.live, self.divider]
         c.a.add(
             [
                 c.a.rule(
                     self.width,
                     c.multi({self.width: [self.skip, self.width]}, tag=None),
-                    back=[errors],
+                    back=[statuses],
                 )
             ],
-            errors,
+            statuses,
             tag="calt",
         )
         c.a.add(
@@ -272,12 +273,12 @@ class Terminal:
                     ),
                     back=[error],
                 )
-                for error in errors
+                for error in statuses
             ],
-            c.vis(errors, targets),
+            c.vis(statuses, targets),
             tag="calt",
         )
-        c.sub(dict.fromkeys(errors, c.g("tty.status")), tag="calt")
+        c.sub(dict.fromkeys(statuses, c.g("tty.status")), tag="calt")
 
     def place_rows(self, col: dict[int, str], line: str) -> None:
         """Number the two streams independently, keeping the last screenful."""

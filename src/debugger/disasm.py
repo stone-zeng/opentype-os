@@ -194,6 +194,8 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
         pending = c.pendingB if process else c.pendingPC
         yield c.otherpc[p] if process else p
         yield pending[p]
+        if p in video.wait:
+            yield video.park[video.wait[p]] if process else video.wait[p]
 
     for process, bank in enumerate((c.reg, c.parked)):
         row = 1 + process * 6
@@ -203,7 +205,7 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
         field({v: n for n, v in bank["code"].items()}, row + 1, f"bank{process}", 2)
         # The shell normally dispatches its ROM directly, without fetching IR.
         # Only code in writable banks has a reliable last fetched byte.
-        code_back = [list(bank["code"].values())[1:], mode]
+        code_back = [c.vals(bank["fuel"])[1:], c.vals(bank["code"])[1:], mode]
         last = c.field(f"debug.disasm.last{process}", c.IR)
         a.add(
             [a.rule(bank["ir"].values(), c.move(bank["ir"], last), back=code_back)],
@@ -344,7 +346,15 @@ def render(video: Framebuffer, state, text, statuses):
         values[tag] = text(row, 12, label, color)
         if label != "NOT CREATED":
             values[tag] += text(row + 1, 0, "BANK")
-            if label in ("WAIT INPUT", "WAIT RECV", "WAIT SEND", "RUNNING", "HALT"):
+            if label in (
+                "WAIT INPUT",
+                "WAIT RECV",
+                "WAIT SEND",
+                "WAIT VIDEO",
+                "RUNNING",
+                "PAUSED",
+                "HALT",
+            ):
                 values[tag] += text(row + 2, 0, "PC")
     for process in range(2):
         labels += text(1 + process * 6, 0, f"PROCESS {'AB'[process]}", Color.COMMAND)

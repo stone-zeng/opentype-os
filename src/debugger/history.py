@@ -1,4 +1,4 @@
-"""Select a prefix of the input before the machine sees any keystrokes."""
+"""Replay an input prefix and pause after a number of user bytecode fetches."""
 
 from types import ModuleType
 
@@ -6,34 +6,51 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.ttLib import TTFont
 from fontTools.varLib import featureVars
 
-# Positions 0..32 select the boot prompt or a semicolon. The default leaves
-# the entire input alone, including unfinished commands and longer sessions.
+# Each axis reserves its maximum for unrestricted execution.
 ALL = 33
 
 
-def setup_axis(font: FontBuilder) -> None:
-    font.setupFvar([("HIST", 0, ALL, ALL, "History")], [])
-    font.setupStat([{"tag": "HIST", "name": "History"}])
+def setup_axes(font: FontBuilder, user_steps: int) -> None:
+    axes = [("HIST", ALL, "History"), ("STEP", user_steps + 1, "User steps")]
+    font.setupFvar([(tag, 0, limit, limit, name) for tag, limit, name in axes], [])
+    font.setupStat([{"tag": tag, "name": name} for tag, _, name in axes])
     # Only GSUB varies. Keep the TrueType outlines constant.
     font.setupGvar({})
 
 
 def install(font: TTFont) -> None:
-    """Turn the compacted rvrn lookups into alternatives to an empty default."""
+    """Select one or both rvrn lookups, sharing the entire machine across axes."""
     gsub = font["GSUB"].table
     features = gsub.FeatureList.FeatureRecord
     index = next(i for i, record in enumerate(features) if record.FeatureTag == "rvrn")
     feature = features[index].Feature
     selections = []
-    # The default is the maximum, so the axis normalizes to [-1, 0].
-    # Both ends are inclusive. Stop one F2DOT14 unit below the next
-    # half-step so ties round up, including 32.5 returning to full input.
-    for n, lookup in enumerate(feature.LookupListIndex):
-        low = max(-1, (n - 0.5) / ALL - 1)
-        high = (n + 0.5) / ALL - 1 - 1 / 16384
-        condition = featureVars.buildConditionTable(0, low, high)
-        substitute = featureVars.buildFeatureTableSubstitutionRecord(index, [lookup])
-        selections.append(featureVars.buildFeatureVariationRecord([condition], [substitute]))
+
+    def axis(number, indices):
+        # The default is the maximum, so the axis normalizes to [-1, 0].
+        # Both ends are inclusive. Stop one F2DOT14 unit below the next
+        # half-step so ties round up, including the unrestricted position.
+        limit = len(indices)
+        for n, lookup in enumerate(indices):
+            low = max(-1, (n - 0.5) / limit - 1)
+            high = (n + 0.5) / limit - 1 - 1 / 16384
+            yield featureVars.buildConditionTable(number, low, high), lookup
+
+    def select(conditions, lookups):
+        substitute = featureVars.buildFeatureTableSubstitutionRecord(index, lookups)
+        selections.append(featureVars.buildFeatureVariationRecord(conditions, [substitute]))
+
+    # FeatureVariations uses the first match. Test pairs before falling back
+    # to a single axis, then leave the default feature empty for normal runs.
+    indices = feature.LookupListIndex
+    histories = list(axis(0, indices[:ALL]))
+    steps = list(axis(1, indices[ALL:]))
+    for h, prefix in histories:
+        for s, budget in steps:
+            select([h, s], [prefix, budget])
+        select([h], [prefix])
+    for s, budget in steps:
+        select([s], [budget])
     feature.LookupListIndex = []
     gsub.Version = 0x00010001
     gsub.FeatureVariations = featureVars.buildFeatureVariations(selections)
@@ -45,13 +62,18 @@ def select_input(c: ModuleType) -> None:
     tilde, separator = raw[ord("~")], raw[ord(";")]
     remaining = c.field("history", range(ALL))
     counts = c.vals(remaining)
+    choices = c.field("stepChoice", c.budget)
     for count in counts:
         a.single({tilde: count}, tag="rvrn")
+    # Independent single substitutions let the two selections coexist.
+    # No user program can start without at least one command terminator.
+    for choice in choices.values():
+        a.single({separator: choice}, tag="rvrn")
 
     # Only the first non-space character can boot. Undo rvrn on literal tildes.
     nonspace = [v for k, v in raw.items() if k != 32]
     triggers = [tilde, *counts]
-    visible = c.vis(nonspace, counts, c.start)
+    visible = c.vis(nonspace, counts, c.start, choices)
     a.add(
         [
             a.rule(triggers, c.const(triggers, tilde), back=[[*visible, ".notdef"]]),
@@ -59,6 +81,19 @@ def select_input(c: ModuleType) -> None:
         ],
         visible,
     )
+
+    # Latch the selection once, then restore every separator before HIST
+    # counts them. The budget follows the boot marker, outside either process.
+    a.multi({v: [v, c.unlimited] for v in (c.start, *counts)})
+    a.add(
+        [
+            a.rule(c.unlimited, c.const(c.unlimited, c.budget[n]), ahead=[choice])
+            for n, choice in choices.items()
+        ],
+        c.vis(c.unlimited, choices),
+    )
+    a.single(dict.fromkeys(choices.values(), separator), tag="rlig")
+    lock_shutdown(c, counts)
 
     # With other keys filtered out, each separator sees the previous count.
     # At zero, discard the suffix before boot allocates the input FIFO.
@@ -80,3 +115,27 @@ def select_input(c: ModuleType) -> None:
         ],
         c.vis(counts, c.start, separator),
     )
+
+
+def lock_shutdown(c: ModuleType, counts: tuple[str, ...]) -> None:
+    """Run a line containing a complete bye command with both axes disabled.
+
+    The guest still has to reach and execute the command to power off. Only
+    replay is disabled here, so an earlier exit still preserves its output.
+    """
+    a, raw = c.a, c.raw
+    b, y, e, end = (raw[ord(ch)] for ch in "bye;")
+    candidate, shutdown = c.g("byeCandidate"), c.g("byeCommand")
+    # The letters must be adjacent. Ignore spaces only at the two ends.
+    a.add([a.rule(b, c.const(b, candidate), ahead=[y, e])], c.vals(raw))
+    boundaries = [c.start, *counts, end]
+    a.add(
+        [a.rule(candidate, c.const(candidate, shutdown), back=[boundaries], ahead=[y, e, end])],
+        c.vis(boundaries, candidate, shutdown, [v for k, v in raw.items() if k != 32]),
+    )
+    a.add([a.rule(counts, c.const(counts, c.start), ahead=[shutdown])], c.vis(counts, shutdown))
+    a.add(
+        [a.rule(c.vals(c.budget), c.const(c.budget, c.unlimited), ahead=[shutdown])],
+        c.vis(c.budget, shutdown),
+    )
+    a.single({candidate: b, shutdown: b}, tag="rlig")

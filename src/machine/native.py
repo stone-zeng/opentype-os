@@ -87,6 +87,10 @@ done = g("halt")
 powered_off = g("powerOff")
 overflow = g("overflow")
 timeout = g("timeout")
+budget = field("step", range(USER_STEPS + 1))
+unlimited = g("unlimited")
+paused = g("stepPaused")
+step_state = vis(unlimited, budget, paused)
 start = g("boot")
 lit = g("bar")
 raw = field("raw", range(32, 127))
@@ -911,23 +915,33 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     standard = action(rules, [F])
     overrides = patch_router(standard, dynamic(handlers, True))
     timer = reg["fuel"]
+    # A shared countdown follows the register banks. Count the same fetch
+    # attempts as fuel, including blocked I/O, but never charge ROM execution.
+    tick = sub({v: budget[n - 1] if n > 1 else paused for n, v in budget.items()})
+    execute = [
+        (1, move(timer, timer, lambda n: min(n + 1, USER_STEPS))),
+        at(fetch()),
+        at(dynamic(handlers)),
+    ]
     ram_cycle = action(
         [
+            chain([vals(dyn), vals(timer), budget[0]], [(2, tick)]),
             apply(vals(dyn), [const(dyn, timeout)], [timer[USER_STEPS]]),
-            apply(
-                vals(dyn),
-                [
-                    mutate("fuel", lambda n: min(n + 1, USER_STEPS)),
-                    fetch(),
-                    dynamic(handlers),
-                ],
-            ),
+            # Avoid moving the shaping cursor past both register banks on
+            # every instruction during unrestricted execution.
+            chain([vals(dyn), vals(timer)], execute, ahead=[unlimited]),
+            chain([vals(dyn), vals(timer), vals(budget)], [(2, tick), *execute]),
         ],
-        [timer],
+        [timer, step_state],
     )
     return table(
-        [apply(vals(dyn), [ram_cycle]), *overrides, apply(vals(rom_pc), [standard])],
-        vis(pc_all, reg["col0"], reg["col1"]),
+        [
+            chain([pc_all], [], ahead=[paused]),
+            apply(vals(dyn), [ram_cycle]),
+            *overrides,
+            apply(vals(rom_pc), [standard]),
+        ],
+        vis(pc_all, paused, reg["col0"], reg["col1"]),
     )
 
 
@@ -951,11 +965,10 @@ def boot(video: Framebuffer) -> None:
                 g("allocRAM"),
                 inactive,
                 g("allocChild"),
-                *overlay,
-                lit,
             ]
         }
     )
+    a.multi({state: [state, *overlay, lit] for state in vis(budget, unlimited)})
     a.multi({g("allocRAM"): [ram[0]] * RAM})
     # Allocate storage only after boot, keeping ordinary text unchanged.
     rhs = [display, *[slot[0] for slot in slots.values()]]
@@ -980,6 +993,7 @@ def run(video: Framebuffer) -> None:
     stops = debugger.StopAddresses(video.cpu)
     cycle = assemble(video, stops)
     schedule(cycle, video)
+    a.multi({v: [] for v in vis(budget, unlimited)})
     debugger.install(video, stops)
     render(video)
     video.scanout()
@@ -1146,20 +1160,26 @@ def schedule(cycle: int, video: Framebuffer) -> None:
     )
     bstep = table(
         [
+            chain([anchor], [], ahead=[vals(sleep)[1:], paused]),
             apply(pc_all, [dispatch, cleanup], [sleep[1]]),
             apply([done, end, fault, timeout, overflow], [release], [sleep[2]]),
             apply(anchor, [unblock], [[sleep[3], sleep[4]]]),
         ],
-        vis(anchor, sleep),
+        vis(anchor, sleep, step_state),
     )
     block = table([chain([anchor], [(0, cycle), (0, bstep)] * QUANTUM)], anchor)
+    # A paused machine has no scheduler anchor. Borrow the input wait PCs
+    # between dispatches (B is already parked) and restore them for inspection.
+    frozen = pendingPC | {p: g("stepHold." + p) for p in anchor if p not in pendingPC}
+    suspend = sub(frozen)
     wakeable = table(
         [
+            chain([anchor], [at(suspend)], ahead=[vals(sleep), paused]),
             apply(pc_all, [block]),
             apply(anchor, [solo, cleanup], [sleep[1]]),
             apply(anchor, [release], [sleep[2]]),
         ],
-        vis(anchor, sleep),
+        vis(anchor, sleep, step_state),
     )
     # Keep the original interrupt cadence for short programs. Longer
     # sessions spend more cycles on file operations between video passes.
@@ -1167,6 +1187,11 @@ def schedule(cycle: int, video: Framebuffer) -> None:
     interval = 3
     start_index = len(a.features["rlig"])
     a.add([apply(anchor, [wakeable] * interval)])
+    # Do not retire a queued DMA request after the selected CPU instruction.
+    for pending in (video.wait, video.park):
+        hold = {p: g("stepHold." + p) for p in pending.values()}
+        frozen.update(hold)
+        a.add([a.rule(vals(pending), sub(hold), ahead=[paused])], vis(pending, step_state))
     video.service()
     end_index = len(a.features["rlig"])
     a.repeat(start_index, end_index, rounds - 1)
@@ -1177,6 +1202,7 @@ def schedule(cycle: int, video: Framebuffer) -> None:
     a.add([apply(anchor, [wakeable] * tail)])
     a.repeat(start_index + 1, end_index)
     a.repeat(next_index, len(a.features["rlig"]), remaining - 1)
+    sub({v: k for k, v in frozen.items()}, tag="rlig")
 
 
 def fetch() -> int:
@@ -1352,6 +1378,11 @@ def render(video: Framebuffer) -> None:
             output_colors[name] = output_roles[role]
     output.update({v: glyph("value" + str(k), f"{k:02X}") for k, v in hexout.items()})
     output[overrun] = g("complete")
+    # Live PCs normally indicate that the line exhausted its shaping budget.
+    # An intentional stop instead produces one shared terminal diagnostic.
+    for live in (pc_all, [otherpc[p] for p in pc_all]):
+        a.add([a.rule(live, const(live, g("complete")), ahead=[paused])], vis(live, paused))
+    output[paused] = glyph("paused", "[PAUSED] ")
     output[sleep[3]] = output[sleep[4]] = glyph("waiting", "[IPC WAIT] ")
     a.add(
         [chain([vals(sleep)[3:], vals(otherpc)], [(1, const(otherpc, inactive))])],

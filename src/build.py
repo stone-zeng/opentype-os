@@ -115,7 +115,7 @@ def build() -> None:
                 "version": "Version 0.1.0",
             }
         )
-        history.setup_axis(font)
+        history.setup_axes(font, native.USER_STEPS)
 
     setup_names("OpenType OS", "OpenTypeOS-Regular")
     font.setupOS2(

@@ -59,11 +59,11 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 
 Use the `HIST` variation axis to replay the same line without editing it. Set it to `0` to boot, `1`–`32` to run through the corresponding semicolon, or `33` (default) to run the full input. If the selected semicolon is missing, the full input runs.
 
-Try `~new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;`. Move `HIST` from `1` to `5` to watch the draft change. Step `6` saves it to disk and step `7` displays the saved glyph.
+Try `~new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;`. Move `HIST` from `1` to `5` to watch the draft change. Position `6` saves it to disk and `7` displays the saved glyph.
 
-Enable one stylistic set to inspect the machine at the selected history position. Turn it off to return to the terminal.
+Within that input, `STEP` pauses both processes before the first user bytecode fetch (`0`) or after `1`–`64` fetches. It counts across both processes, including retries on blocked instructions. Shell instructions do not count. Set `STEP` to `65` (default) to run normally. If the requested step is never reached, the machine shows its final state.
 
-Try `~write p "A.S+!H;run p;` and switch between the five views.
+Try `~write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see the shell before launch, then `2` and move `STEP` from `0` to `6` to follow process B. Set `STEP` to `65` and `HIST` to `3` to finish the line. The views below describe the completed program.
 
 | Feature | View | What to look for |
 |---|---|---|
@@ -110,7 +110,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | `exec name` | Replace the current process with a bytecode file. |
 | `exit` | Stop the current shell. |
 | `cls` | Clear the terminal and display, then continue in the same directory with files, drafts and processes intact. |
-| `bye` | Shut down both processes, clear the terminal and display, and ignore later commands. The typed input stays visible. |
+| `bye` | Shut down both processes, clear the screen and ignore later commands. A complete `bye;` command anywhere in the input disables both replay axes for that line. The original text stays visible. |
 | `add a b`, `sub a b`, `mul a b` | Add, subtract or multiply signed decimal integers. |
 
 Display coordinates run from 0 to 255 from the top left. Colors include black (0), red (224), green (28), blue (3) and white (255). Each `hex` bitmap has 16 hex digits, two per row from top to bottom, with the high bit on the left.

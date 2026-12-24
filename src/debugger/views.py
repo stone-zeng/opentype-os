@@ -303,6 +303,14 @@ def capture_status(video: Framebuffer, mode: str, tag: str) -> dict[tuple[int, s
         for values, label in bstates
     ]
     a.add(brules, c.vis(bpcs, mode, alloc, c.sleep), tag=tag)
+    # HALT and wait reasons still take precedence over a debugger pause.
+    for process in range(2):
+        live = status_tag(process, "RUNNING")
+        a.add(
+            [a.rule(live, c.const(live, status_tag(process, "PAUSED")), ahead=[c.paused])],
+            [live, c.paused],
+            tag=tag,
+        )
     return status_tags
 
 
@@ -322,6 +330,7 @@ def hide_display(video: Framebuffer, modes: dict[str, str]) -> None:
         c.anchor,
         c.otherpc,
         c.sleep,
+        c.paused,
         video.margin,
         video.storage(),
         c.limit,
