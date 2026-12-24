@@ -1,6 +1,6 @@
 """Helpers for decoding and checking the framebuffer."""
 
-import uharfbuzz as hb
+from tests.support.fonts import glyph_run
 
 WIDTH = HEIGHT = 256
 PITCH = 50
@@ -11,14 +11,7 @@ BITMAP = bytes.fromhex("81c02418a5064f01")
 
 
 def shape(font, program):
-    b = hb.Buffer()
-    b.add_str(program)
-    b.guess_segment_properties()
-    hb.shape(font, b, {"calt": False})
-    return [
-        (i.codepoint, i.cluster, p.x_advance, p.y_advance, p.x_offset, p.y_offset)
-        for i, p in zip(b.glyph_infos, b.glyph_positions, strict=True)
-    ]
+    return glyph_run(font, program, {"calt": False})
 
 
 def run(machine, program, *, expected_frame=None):

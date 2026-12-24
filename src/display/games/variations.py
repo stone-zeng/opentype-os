@@ -1,39 +1,16 @@
-"""Radar rings and fireworks, switched by the cursor's variation axes."""
+"""Shared game contours and two-axis hit variations."""
 
 from itertools import product
-from math import ceil, cos, floor, pi, sin
+from math import ceil, floor
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 
-def rings():
-    """Return the radar's grid and dashed rings in screen coordinates."""
-    contours = []
-    for x in range(2000, 11001, 1500):
-        for y in range(2000, 10001, 1600):
-            contours.append(
-                ((x - 65, y - 65), (x + 65, y - 65), (x + 65, y + 65), (x - 65, y + 65))
-            )
-    for radius in (1900, 3200, 4500):
-        for n in range(24):
-            angle = n * pi / 12
-            x, y = 6400 + radius * cos(angle), 5900 - radius * sin(angle)
-            dx, dy = -sin(angle), -cos(angle)
-            nx, ny = cos(angle), -sin(angle)
-            contours.append(
-                tuple(
-                    (round(x + along * dx + across * nx), round(y + along * dy + across * ny))
-                    for along, across in ((-150, -50), (150, -50), (150, 50), (-150, 50))
-                )
-            )
-    return contours
-
-
-def ink_glyph(ring_contours, burst_contours, top):
+def ink_glyph(normal_contours, hit_contours, top):
     """Make a default outline and record point deltas to its winning outline."""
     pen = TTGlyphPen(None)
-    for contour in (*ring_contours, *burst_contours):
+    for contour in (*normal_contours, *hit_contours):
         pen.moveTo((contour[0][0], top - contour[0][1]))
         for x, y in contour[1:]:
             pen.lineTo((x, top - y))
@@ -44,7 +21,7 @@ def ink_glyph(ring_contours, burst_contours, top):
     for i, end in enumerate(glyph.endPtsOfContours):
         coords = glyph.coordinates[start : end + 1]
         anchor = coords[0]
-        if i < len(ring_contours):
+        if i < len(normal_contours):
             deltas.extend((anchor[0] - x, anchor[1] - y) for x, y in coords)
         else:
             deltas.extend((x - anchor[0], y - anchor[1]) for x, y in coords)

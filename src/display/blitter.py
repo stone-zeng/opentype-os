@@ -202,7 +202,7 @@ def _copy(video, source, target, pending, used):
     c = video.cpu
     vals, vis, chain = c.vals, c.vis, c.chain
     mem = video.mem
-    src = [c.field(f"transfer{i}", mem) for i in range(16)]
+    src = video.transfer
     # Copy markers are consumed before framebuffer painting reuses these cells.
     byte, top = video.scratch
     dest, first = c.g("blitTarget"), c.g("blitFirst")

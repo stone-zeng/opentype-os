@@ -1,14 +1,10 @@
 """Draw, persist, and render the two masters of a variable bitmap."""
 
 import pytest
+from fontTools.misc.roundTools import otRound
 
-from tests.display.test_paint import encoded, rows
+from tests.support.bitmap import encoded, first_row, pixel_ids, rows, variable
 from tests.support.terminal import shape, terminal
-
-
-def variable(*pattern):
-    grid = [*pattern, *(["........"] * (8 - len(pattern)))]
-    return "!V00000" + encoded((0, 0, 0), grid)[7:]
 
 
 def test_first_selection_clones_the_existing_bitmap(machine):
@@ -74,18 +70,6 @@ def test_preview_master_pixel_identities(machine, view):
         (f"paint.tile{color}", 30000 + 1600 * (i % 8), -950 - 1600 * (i // 8), 0, 0)
         for i, color in enumerate(pixels)
     ]
-
-
-def pixel_ids(machine, program, prefix="tty.ink.paint.dot"):
-    return [
-        int(name.removeprefix(prefix))
-        for name, *_ in shape(machine, program)
-        if name.startswith(prefix)
-    ]
-
-
-def first_row(first, second):
-    return [first, 272, second] + [256] * 61
 
 
 def test_axis_configuration_value_and_reset_snapshot_inline_output(machine):
@@ -257,3 +241,57 @@ def test_anchored_pixels_keep_exact_master_endpoints(machine, changing):
     program = f"$write A {payload};axis wght 0 16 0;cls;type A;axis wght 16;type A;"
     before, after = (272, 256) if changing == "1" else (256, 272)
     assert pixel_ids(machine, program) == ([272, before] + [256] * 62 + [272, after] + [256] * 62)
+
+
+def test_master_pixel_outlines(fonts):
+    for font in fonts:
+        for prefix, size in (("paint.dot", 70), ("paint.tile", 1600), ("tty.ink.paint.dot", 70)):
+            for level in range(1, 17):
+                name = f"{prefix}{256 + level}"
+                assert not font["gvar"].variations.get(name)
+                glyph = font["glyf"][name]
+                inset = size * (16 - level) / 32
+                near, far = otRound(inset), otRound(size - inset)
+                assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == (near, near, far, far)
+                assert font["hmtx"][name][0] == 0
+                if "COLR" in font:
+                    assert name not in font["COLR"].ColorLayers
+
+
+def test_edge_pixels_touch_one_full_side_at_every_thickness(fonts):
+    for font in fonts:
+        for prefix, size in (("paint.dot", 70), ("paint.tile", 1600), ("tty.ink.paint.dot", 70)):
+            for level in range(1, 16):
+                width = otRound(size * level / 16)
+                bounds = [
+                    (0, 0, width, size),
+                    (size - width, 0, size, size),
+                    (0, size - width, size, size),
+                    (0, 0, size, width),
+                ]
+                for direction, expected in enumerate(bounds):
+                    name = f"{prefix}{272 + 15 * direction + level}"
+                    glyph = font["glyf"][name]
+                    assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == expected
+                    assert font["hmtx"][name][0] == 0
+                    if "COLR" in font:
+                        assert name not in font["COLR"].ColorLayers
+
+
+def test_weight_preview_grows_into_the_counter(machine):
+    # The two shoulders touch the top as well as the sides. All ten new
+    # pixels should extend the side strokes horizontally at half weight.
+    program = (
+        "$axis wght 100 900 500;glyph A 182442427E424200;edit A;master 2;"
+        "row 2 ..####..;row 3 .##..##.;row 4 .##..##.;row 6 .##..##.;row 7 .##..##.;"
+        "save;cls;type A;show A;"
+    )
+    result = shape(machine, program)
+    for prefix, size in (("tty.ink.paint.dot", 70), ("paint.tile", 1600)):
+        pixels = [machine[0]["glyf"][g] for g, *_ in result if g.startswith(prefix)]
+        assert len(pixels) == 64
+        for row, left in ((1, 3), (2, 2), (3, 2), (5, 2), (6, 2)):
+            for col, start in ((left, 0), (7 - left, size // 2)):
+                cell = pixels[8 * row + col]
+                assert (cell.xMin, cell.xMax) == (start, start + size // 2)
+                assert (cell.yMin, cell.yMax) == (0, size)

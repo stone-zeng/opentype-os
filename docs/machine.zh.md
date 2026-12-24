@@ -12,9 +12,7 @@ OpenType OS 运行在文本 shaper 内部。Python 代码仅用于生成字体�
 
 ## 程序与指令分派
 
-Shell 与 Brainfuck 解释器均为常驻字节码程序，分别由 [`guest.py`](../src/machine/guest.py) 和 [`brainfuck.py`](../src/machine/brainfuck.py) 构建。Shell 始于 ROM 偏移 0，Brainfuck 镜像链接于其后。每个常驻文件在代码前均带 16 字节逻辑文件头。ROM 中还包含内联字符串以及供 shell 分派使用的跳转表。
-
-[`isa.py`](../src/machine/isa.py) 中的镜像构建器通常将分支指令编码为操作码与双字节绝对地址。Shell 的紧凑编码区内，常用分支指令仅占 1 字节，其余分支指令的操作码与索引各占 1 字节，索引用于查找该操作码对应的跳转目标表。此前的代码段保留原有布局，程序仍可在原地址改写指令。
+[Shell](../src/machine/shell/) 与 [Brainfuck 解释器](../src/machine/brainfuck.py) 共享 ROM，各有 16 字节的文件头。Shell 的常用分支用单字节向量编码，其余分支用双字节索引编码。解释器使用[绝对地址](../src/machine/isa.py)。
 
 对于常驻代码，生成器按操作码与已知立即数对程序计数器分组，分派时可直接依据 PC 选择处理逻辑，无需在运行时读取指令字节。该优化仅针对固定 ROM：比较、跳转、文件操作等客户程序逻辑仍在 shaping 期间实际执行。
 
@@ -40,7 +38,7 @@ Shell 命令 `$write p -OH;run p;` 将三个 ASCII 指令字节写入文件 `p`�
 
 ## 修改位置
 
-- 新增或修改 shell 行为请修改 `guest.py`；仅在客户字节码无法表达时，才在 `native.py` 中新增原生指令行为。
+- Shell 命令在 `src/machine/shell/` 中实现，原生指令在 `native.py` 中实现。
 - 调整指令格式时，请同步更新 `isa.py` 中的地址编码、重定位与 ROM 容量检查。
 - 磁盘访问与空间分配位于 `native.py` 的 `access_disk()` 与 `allocate()`；`tests/machine/test_vfs.py` 覆盖文件系统行为。
 - `tests/machine/test_isa.py` 检查链接结果与常驻镜像，其余机器测试在 shaper 中直接验证指令执行、进程调度与 Brainfuck 解释器。

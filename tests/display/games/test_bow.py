@@ -19,26 +19,29 @@ def test_bow_commands_and_screen_lifetime(machine):
         ("bow.offset210", 30000, 0, 6500, 0),
         ("bow.board210_190", 36500, -6100, 6300, 0),
     ]
-    assert boards(machine, "$bow;") == boards(machine, "$bow 0;")
-    assert boards(machine, "$bow 42;") == boards(machine, "$  bow  0042  ;") == expected
-    assert boards(machine, "$bow 4294967338;") == expected
-    assert boards(machine, "$bow 65578;") == expected
-    assert sum(p[3] for p in boards(machine, "$bow 42;", {"calt": False})) == 12800
-    for prefix in ("game 42;", "bow;", "vga;", "qr Hi;"):
-        assert boards(machine, f"${prefix}bow 42;echo hi;") == expected
-    for suffix in ("cls;", "bye;", "game;", "vga;", "qr Hi;"):
-        assert not boards(machine, f"$bow 42;{suffix}")
-    assert boards(at(machine, 128, 128, HIST=1, STEP=0), "$bow 42;game;") == expected
-    assert not boards(machine, "$bow 42;", {"ss03": True})
-    assert not boards(machine, "$bow 42")
-    assert screen(machine, "$mkdir d;cd d;bow 42;game;pwd;")[0][-2] == "> /d"
+    assert boards(machine, "$game bow;") == boards(machine, "$game bow 0;")
+    assert boards(machine, "$game bow 42;") == boards(machine, "$  game  bow  0042  ;") == expected
+    assert boards(machine, "$game bow 4294967338;") == expected
+    assert boards(machine, "$game bow 65578;") == expected
+    assert sum(p[3] for p in boards(machine, "$game bow 42;", {"calt": False})) == 12800
+    for prefix in ("game radar 42;", "game bow;", "vga;", "qr Hi;"):
+        assert boards(machine, f"${prefix}game bow 42;echo hi;") == expected
+    for suffix in ("cls;", "bye;", "game radar;", "vga;", "qr Hi;"):
+        assert not boards(machine, f"$game bow 42;{suffix}")
+    assert boards(at(machine, 128, 128, HIST=1, STEP=0), "$game bow 42;game radar;") == expected
+    assert not boards(machine, "$game bow 42;", {"ss03": True})
+    assert not boards(machine, "$game bow 42")
+    assert screen(machine, "$mkdir d;cd d;game bow 42;game radar;pwd;")[0][-2] == "> /d"
 
 
-@pytest.mark.parametrize("command", ["bowling", "bow -1", "bow +1", "bow 2 3", "bow 42a"])
+@pytest.mark.parametrize(
+    "command",
+    ["game bow -1", "game bow +1", "game bow 2 3", "game bow 42a", "game bow radar"],
+)
 def test_invalid_bow_preserves_game(machine, command):
-    text = f"$bow;{command};"
+    text = f"$game bow;{command};"
     assert screen(machine, text)[0][-2] == "> ERR"
-    assert boards(machine, text) == boards(machine, "$bow;")
+    assert boards(machine, text) == boards(machine, "$game bow;")
 
 
 def target(seed):
@@ -54,9 +57,9 @@ def test_seeded_double_hits(machine):
     assert len(seeds) == 256
     assert target(42) == (210, 190)
     assert target(53279) == (210, 160)
-    assert boards(machine, "$bow 53279;")[-1][0] == "bow.board210_160"
+    assert boards(machine, "$game bow 53279;")[-1][0] == "bow.board210_160"
     for (x, y), seed in seeds.items():
-        program = f"$bow {seed};"
+        program = f"$game bow {seed};"
         origin = 4400 + 10 * x
         board = f"bow.board{x}_{y}"
         assert boards(machine, program) == [

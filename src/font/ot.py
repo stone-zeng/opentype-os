@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from struct import pack, pack_into
 from typing import Any, cast
 
 from fontTools.otlLib.builder import (
@@ -13,115 +12,25 @@ from fontTools.otlLib.builder import (
 )
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables import otTables as _ot
-from fontTools.ttLib.tables.otBase import BaseTable, CountReference, OTTableWriter
+from fontTools.ttLib.tables.otBase import BaseTable
+
+from .packing import PackedLookupList, SharedCoverage
 
 # fontTools creates most otTables classes dynamically.
 ot = cast(Any, _ot)
 GlyphSet = str | Iterable[str]
 FeatureTags = str | tuple[str, ...] | None
 
+# A format 2 SingleSubst or MultipleSubst needs at most 10 fixed bytes
+# beyond the per-glyph costs below (including a format 1 coverage). All
+# internal offsets must fit in an unsigned 16-bit integer.
+_SUBTABLE_PAYLOAD_LIMIT = (1 << 16) - 1 - 10
+
 
 def record[T](cls: type[T], **fields: object) -> T:
     instance = cls()
     vars(instance).update(fields)
     return instance
-
-
-class SharedCoverage(ot.Coverage):
-    """Encode a reusable glyph set once, even in long chains of wildcards."""
-
-    encoded: bytes | None
-
-    def compile(self, writer: OTTableWriter, font: TTFont) -> None:
-        if self.encoded is None:
-            data = OTTableWriter(tableTag="GSUB")
-            super().compile(data, font)
-            self.encoded = data.getAllData()
-        writer.writeData(self.encoded)
-
-
-class PackedLookupList(ot.LookupList):
-    """Keep both sets of 16-bit offsets in reach in a large GSUB.
-
-    Replaying a program needs new lookup indices, not copies of its bytecode.
-    Share identical lookup records, then place as many 8-byte extension
-    headers as possible between them. Only the extension body is addressed
-    by a 32-bit offset. Substitution order is always the original index order.
-    """
-
-    def compile(self, writer: OTTableWriter, font: TTFont) -> None:
-        def encode(st: Any) -> tuple[int, bytes]:
-            # Give each subtable its own local 16-bit offset space. FontTools
-            # still chooses the coverage, mapping and sequence encodings.
-            w = OTTableWriter(tableTag="GSUB")
-            w["LookupType"] = CountReference({"type": None}, "type")
-            st.ExtSubTable.compile(w, font)
-            return st.ExtensionLookupType, w.getAllData()
-
-        keys = {}
-        entries = []
-        for lookup in self.Lookup:
-            assert lookup.LookupType == 7
-            if id(lookup) not in keys:
-                keys[id(lookup)] = (
-                    lookup.LookupFlag,
-                    getattr(lookup, "MarkFilteringSet", None),
-                    tuple(map(encode, lookup.SubTable)),
-                )
-            entries.append(keys[id(lookup)])
-
-        # Place large records first so that the last lookup is cheap to
-        # address, even when the remaining headers fill the second 64 KiB.
-        unique = sorted(dict.fromkeys(entries), key=lambda k: -len(k[2]))
-        head = bytearray(2 + 2 * len(entries))
-        room = (
-            65534
-            - len(head)
-            - sum(
-                6 + 2 * len(subtables) + 2 * (filt is not None)
-                for _, filt, subtables in unique[:-1]
-            )
-        )
-        if room < 0:
-            raise ValueError("Too many GSUB lookup records for Offset16")
-        positions = {}
-        headers = []
-        pending = []
-        for key in unique:
-            flags, filt, subtables = key
-            pos = positions[key] = len(head)
-            head.extend(pack(">HHH", 7, flags, len(subtables)))
-            head.extend(bytes(2 * len(subtables)))
-            if filt is not None:
-                head.extend(pack(">H", filt))
-            for i, sub in enumerate(subtables):
-                if room >= 8:
-                    headers.append((pos, i, sub, len(head)))
-                    head.extend(bytes(8))
-                    room -= 8
-                else:
-                    pending.append((pos, i, sub))
-        for pos, i, sub in pending:
-            headers.append((pos, i, sub, len(head)))
-            head.extend(bytes(8))
-
-        pack_into(
-            f">{1 + len(entries)}H",
-            head,
-            0,
-            len(entries),
-            *(positions[k] for k in entries),
-        )
-        bodies = {}
-        for pos, i, sub, offset in headers:
-            if offset - pos > 65535:
-                raise ValueError(f"GSUB extension offset {offset - pos} exceeds Offset16")
-            if sub not in bodies:
-                bodies[sub] = len(head)
-                head.extend(sub[1])
-            pack_into(">H", head, pos + 6 + i * 2, offset - pos)
-            pack_into(">HHI", head, offset, 1, sub[0], bodies[sub] - offset)
-        writer.writeData(bytes(head))
 
 
 class Assembler:
@@ -226,11 +135,11 @@ class Assembler:
         return self.chain([subject], [(0, lookup)], back, ahead)
 
     def compact(self) -> None:
-        """Share disjoint nested single substitutions to fit 16-bit offsets.
+        """Share scoped nested substitutions to fit 16-bit offsets.
 
         A nested action can share other keys only when every caller
         supplies one of its own keys. A previous write to the subject,
-        a non-single action, or a partial mapping invalidates that proof.
+        an earlier non-single action, or a partial mapping invalidates that proof.
         """
         direct = {id(self.lookups[k]) for ls in self.features.values() for k in ls}
         eligible = {
@@ -239,7 +148,7 @@ class Assembler:
             if id(lookup) not in direct
             and not lookup.LookupFlag
             and len(lookup.SubTable) == 1
-            and isinstance(lookup.SubTable[0].ExtSubTable, ot.SingleSubst)
+            and isinstance(lookup.SubTable[0].ExtSubTable, (ot.SingleSubst, ot.MultipleSubst))
         }
         for lookup in self.lookups:
             for st in lookup.SubTable:
@@ -258,27 +167,82 @@ class Assembler:
                     if not isinstance(self.lookups[k].SubTable[0].ExtSubTable, ot.SingleSubst):
                         uncertain = True
 
-        positions, groups, retained, index = {}, [], [], {}
+        def size(kind, mapping):
+            # Bound coverage and sequence offsets as well as mapping data.
+            if kind is ot.SingleSubst:
+                return 4 * len(mapping)
+            return sum(6 + 2 * len(seq) for seq in mapping.values())
+
+        positions, groups, sizes = defaultdict(dict), defaultdict(list), defaultdict(list)
+        retained, index = [], {}
         for old, lookup in enumerate(self.lookups):
             if old in eligible:
                 mapping = eligible[old]
-                rank = max(positions.get(key, 0) for key in mapping)
-                # A Format 2 mapping and explicit coverage take 10 + 4n bytes.
-                while rank < len(groups) and (
-                    len(retained[groups[rank]].SubTable[0].ExtSubTable.mapping) + len(mapping)
-                    > 16380
+                kind = type(lookup.SubTable[0].ExtSubTable)
+                ranks, kind_groups = positions[kind], groups[kind]
+                rank = max(ranks.get(key, 0) for key in mapping)
+                mapping_size = size(kind, mapping)
+                while rank < len(kind_groups) and (
+                    sizes[kind][rank] + mapping_size > _SUBTABLE_PAYLOAD_LIMIT
                 ):
                     rank += 1
-                positions.update(dict.fromkeys(mapping, rank + 1))
-                if rank == len(groups):
-                    groups.append(len(retained))
+                ranks.update(dict.fromkeys(mapping, rank + 1))
+                if rank == len(kind_groups):
+                    kind_groups.append(len(retained))
+                    sizes[kind].append(0)
                     retained.append(lookup)
-                index[old] = groups[rank]
+                sizes[kind][rank] += mapping_size
+                index[old] = kind_groups[rank]
                 shared = retained[index[old]].SubTable[0].ExtSubTable.mapping
                 shared.update(mapping)
             else:
                 index[old] = len(retained)
                 retained.append(lookup)
+        self._remap_lookups(retained, index)
+
+    def prune_lookups(self) -> None:
+        """Drop unreachable lookups and share identical nested multiple actions.
+
+        Feature entries retain their distinct indices and execution order. Only
+        lookups reached through contextual actions can be canonicalized.
+        """
+        roots = {i for entries in self.features.values() for i in entries}
+        direct = {id(self.lookups[i]) for i in roots}
+        reachable = set(roots)
+        pending = list(roots)
+        while pending:
+            lookup = self.lookups[pending.pop()]
+            for st in lookup.SubTable:
+                for action in getattr(st.ExtSubTable, "SubstLookupRecord", []):
+                    if action.LookupListIndex not in reachable:
+                        reachable.add(action.LookupListIndex)
+                        pending.append(action.LookupListIndex)
+
+        retained, index, multiples = [], {}, {}
+        for old, lookup in enumerate(self.lookups):
+            if old not in reachable:
+                continue
+            key = None
+            if id(lookup) not in direct and len(lookup.SubTable) == 1:
+                sub = lookup.SubTable[0].ExtSubTable
+                if isinstance(sub, ot.MultipleSubst):
+                    key = (
+                        lookup.LookupFlag,
+                        getattr(lookup, "MarkFilteringSet", None),
+                        tuple(sorted((g, tuple(seq)) for g, seq in sub.mapping.items())),
+                    )
+            if key is not None and key in multiples:
+                index[old] = multiples[key]
+            else:
+                index[old] = len(retained)
+                retained.append(lookup)
+                if key is not None:
+                    multiples[key] = index[old]
+
+        self._remap_lookups(retained, index)
+
+    def _remap_lookups(self, retained: list[Any], index: dict[int, int]) -> None:
+        """Update feature and nested references once, including shared replays."""
         seen = set()
         for lookup in retained:
             for st in lookup.SubTable:
@@ -393,7 +357,9 @@ class Assembler:
         )
 
     def install(self, font: TTFont) -> None:
+        self.prune_lookups()
         self.compact()
+        self.prune_lookups()
         self.pack_classes()
         # A class-packed lookup already has a single subtable. Wrapping it
         # in a replay dispatcher would cost an extra call per painted pixel.

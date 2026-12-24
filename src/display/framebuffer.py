@@ -6,23 +6,17 @@ indices, address decoding and positioning. Only the color tables differ.
 
 from collections.abc import Callable
 from types import ModuleType
-from typing import Any
 
 from fontTools.fontBuilder import FontBuilder
-from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, buildValue
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib import newTable
 
 from ..font import color
-from ..font.ot import ot, record
-from . import codepoints, editor
-from .archery import Archery
-from .axis import Axis
+from .bitmap import ColorGlyphs, codepoints, editor
+from .bitmap.axis import Axis
+from .bitmap.dma import BitmapDMA
 from .blitter import transfers
-from .dma import BitmapDMA
-from .paint import ColorGlyphs
+from .games import Games
 from .qr import QRDisplay
-from .radar import Radar
 from .terminal import Terminal
 from .video import Player
 
@@ -61,13 +55,15 @@ class Framebuffer:
         self.axis = Axis(cpu)
         self.dma = BitmapDMA(cpu, self.axis.level)
         self.qr = QRDisplay(cpu)
-        self.radar = Radar(cpu)
-        self.archery = Archery(cpu)
+        self.games = Games(cpu)
         self.player = Player(cpu)
         # Blitting finishes before the fill pass. Neither operation keeps
         # temporary bytes across service boundaries.
         self.scratch = (cpu.field("vskip", self.mem), cpu.field("vbound", range(SIDE)))
-        self.colors = [rgb(i) for i in self.mem] + self.radar.meter_colors
+        # Blit snapshots are consumed during service, before QR scanout.
+        # The first two lanes can then hold QR data and parity work bytes.
+        self.transfer = cpu.shared_scratch_lanes()
+        self.colors = [rgb(i) for i in self.mem] + self.games.colors
         self.outlines = {}
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
         self.editor = editor.instructions(cpu) | self.axis.instructions()
@@ -78,8 +74,7 @@ class Framebuffer:
             self.margin,
             self.qr.start,
             self.glyphs.start,
-            *self.radar.starts,
-            *self.archery.starts,
+            *self.games.starts,
             *self.player.starts.values(),
         ]
         self.reset = cpu.g("vreset")
@@ -406,27 +401,6 @@ class Framebuffer:
         fetch = self.dma.fetch()
         blit, flush = transfers(self, select_column, insert, fetch)
 
-        def game_instructions(*coordinates) -> list[int]:
-            # Stage all coordinates ahead of RESET so replacing a previous
-            # game removes its entire payload, including the old ring.
-            pending = [c.g(f"game.pending{i}") for i in range(len(coordinates))]
-            game_screen = c.multi({v: [*pending, self.reset] for v in screen}, tag=None)
-            steps = [c.action([chain([pc, screen], [(1, game_screen)])], [screen])]
-            for marker, (source, choices, select) in zip(pending, coordinates, strict=True):
-                steps.append(
-                    c.action(
-                        [
-                            chain(
-                                [pc, [v for n, v in source.items() if select(n) == i], marker],
-                                [(2, c.const(marker, choice))],
-                            )
-                            for i, choice in enumerate(choices)
-                        ],
-                        [source, marker],
-                    )
-                )
-            return steps
-
         instructions = {
             "P": [check(write)],
             "R": [check(read)],
@@ -434,11 +408,7 @@ class Framebuffer:
             "J": [erase],
             "Q": self.qr.capture(self),
             "h": self.player.instructions(self),
-            "b": game_instructions((c.A, self.radar.starts, lambda n: n % len(self.radar.starts))),
-            "q": game_instructions(
-                (c.A, self.archery.starts, self.archery.fold),
-                (c.reg["z"], self.archery.heights, self.archery.fold),
-            ),
+            **self.games.instructions(self),
             "W": [self.glyphs.capture(self, [fetch, self.dma.transpose(), wallpaper])],
             "n": self.editor["n"],
             "e": self.editor["e"],
@@ -705,9 +675,7 @@ class Framebuffer:
         """All VRAM glyphs, from unopened groups down to individual pixels."""
         return self.cpu.vis(
             self.qr.start,
-            self.radar.starts,
-            self.archery.starts,
-            self.archery.heights,
+            self.games.storage,
             self.player.starts,
             self.qr.payload,
             self.glyphs.preview,
@@ -771,8 +739,7 @@ class Framebuffer:
     def scanout(self) -> None:
         """Give every column one pitch of advance, including untouched columns."""
         self.qr.scanout(self)
-        self.radar.scanout(self)
-        self.archery.scanout(self)
+        self.games.scanout(self)
         self.player.scanout(self)
         space = self.cpu.g("videoMargin", width=1200, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
@@ -808,103 +775,3 @@ class Framebuffer:
             extra_colors=self.colors,
             extra_layers=self.layers | self.glyphs.layers,
         )
-
-    def position(self, font) -> None:
-        # A solid bar needs only one pair adjustment. For unpacked pages,
-        # use a single placement per pixel, with one common coverage for
-        # the entire RGB332 palette.
-        spans = tuple(self.span.values())
-        bars = buildPairPosClassesSubtable(
-            {
-                ((marker,), spans): (None, buildValue({"YPlacement": self.top((j + 1) * TILE)}))
-                for j, marker in self.block.items()
-            },
-            font.getReverseGlyphMap(),
-        )
-        lookup = [buildLookup([bars], table="GPOS")]
-        pixel = record(ot.Coverage, glyphs=list(self.mem.values()))
-        rules = []
-        pixel_class = len(self.block) + 1
-        for j in self.block:
-            records = []
-            for i in range(TILE):
-                placement = self.top(j * TILE + i + 1)
-                if not placement:
-                    continue
-                sub = record(
-                    ot.SinglePos,
-                    Format=1,
-                    Coverage=pixel,
-                    ValueFormat=2,
-                    Value=buildValue({"YPlacement": placement}),
-                )
-                lookup.append(buildLookup([sub], table="GPOS"))
-                records.append(
-                    record(ot.PosLookupRecord, SequenceIndex=i + 1, LookupListIndex=len(lookup))
-                )
-            rule = record(ot.PosClassRule, Class=[pixel_class] * TILE, PosLookupRecord=records)
-            rules.append(record(ot.PosClassSet, PosClassRule=[rule]))
-        context = record(
-            ot.ContextPos,
-            Format=2,
-            Coverage=record(ot.Coverage, glyphs=list(self.block.values())),
-            ClassDef=record(
-                ot.ClassDef,
-                classDefs={k: i + 1 for i, k in self.block.items()}
-                | dict.fromkeys(self.mem.values(), pixel_class),
-            ),
-            PosClassSet=[None, *rules],
-        )
-        lookup.insert(0, buildLookup([context], table="GPOS"))
-        # Align every pixel, bar and unopened column with the first prompt.
-        # Keep the original centered scanout when calt is switched off.
-        # Place the QR marks before shifting all display ink together.
-        qr_position = len(lookup)
-        lookup.append(self.qr.position(font))
-        shift = record(
-            ot.SinglePos,
-            Format=1,
-            Coverage=record(
-                ot.Coverage,
-                glyphs=sorted(
-                    self.layers.keys() | set(self.glyphs.tiles.values()), key=font.getGlyphID
-                ),
-            ),
-            ValueFormat=2,
-            Value=buildValue({"YPlacement": 650 - self.top(0)}),
-        )
-        lookup.append(buildLookup([shift], table="GPOS"))
-        lookup.append(self.terminal.position(font))
-        lookup.append(self.glyphs.position(font, self))
-        gpos: Any = newTable("GPOS")
-        lang = record(ot.LangSys, LookupOrder=None, ReqFeatureIndex=65535, FeatureIndex=[0, 1])
-        script = record(ot.Script, DefaultLangSys=lang, LangSysRecord=[])
-        gpos.table = record(
-            ot.GPOS,
-            Version=0x10000,
-            ScriptList=record(
-                ot.ScriptList,
-                ScriptRecord=[
-                    record(ot.ScriptRecord, ScriptTag=s, Script=script) for s in ("DFLT", "latn")
-                ],
-            ),
-            FeatureList=record(
-                ot.FeatureList,
-                FeatureRecord=[
-                    record(
-                        ot.FeatureRecord,
-                        FeatureTag=tag,
-                        Feature=record(ot.Feature, FeatureParams=None, LookupListIndex=indices),
-                    )
-                    for tag, indices in (
-                        ("calt", [len(lookup) - 3]),
-                        (
-                            "mark",
-                            [0, 1, qr_position, len(lookup) - 2, len(lookup) - 1],
-                        ),
-                    )
-                ],
-            ),
-            LookupList=record(ot.LookupList, Lookup=lookup),
-        )
-        font["GPOS"] = gpos

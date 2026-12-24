@@ -1,19 +1,15 @@
 """Replay user bytecode in the two compiled fonts."""
 
 import pytest
-import uharfbuzz as hb
 
+from tests.support.fonts import instance
 from tests.support.terminal import debug_rows, shape
 
 PROGRAM = '$write p "A.S+!H;'
 
 
 def stepped(machine, step, hist=33):
-    tt, tt_color, mono, color = machine
-    fonts = hb.Font(mono.face), hb.Font(color.face)
-    for font in fonts:
-        font.set_variations({"HIST": hist, "STEP": step})
-    return tt, tt_color, *fonts
+    return instance(machine, HIST=hist, STEP=step)
 
 
 @pytest.mark.parametrize(("command", "process", "row"), [("exec", "A", 1), ("run", "B", 7)])

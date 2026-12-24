@@ -1,16 +1,18 @@
-"""Run Native programs through HarfBuzz and inspect the rendered glyphs."""
+"""Run native programs through HarfBuzz and inspect the rendered glyphs."""
 
 import pytest
-import uharfbuzz as hb
+
+from src.machine.isa import BASE, addr
+from src.machine.shell import assemble
+from tests.support.fonts import shape_buffer
+from tests.support.framebuffer import run as run_framebuffer
+from tests.support.terminal import shape
 
 
-def run_machine(text: str, machine_font: tuple[bytes, list[str]]) -> str:
-    data, glyph_order = machine_font
-    font = hb.Font(hb.Face(data))  # type: ignore
-    buffer = hb.Buffer()  # type: ignore
-    buffer.add_str(text)
-    buffer.guess_segment_properties()
-    hb.shape(font, buffer, {"calt": False})  # type: ignore
+def run_machine(text: str, machine) -> str:
+    mono, _, font, _ = machine
+    glyph_order = mono.getGlyphOrder()
+    buffer = shape_buffer(font, text, {"calt": False})
     output = []
     markers = {
         "separator": " | ",
@@ -46,16 +48,15 @@ def run_machine(text: str, machine_font: tuple[bytes, list[str]]) -> str:
         ("$write p +DDDDDDDDOH;run p;", "OK | 00000100"),
         ("$run sh;ls;exit;echo hi;", "sh bf  | hi"),
         ("$write p ?OH;run p;write q -!H;exec q;", "OK | OK | FFFFFFFF"),
-        ('$write e [^9A"l$H;run e;ls;ll;', "OK | ERR | sh bf e "),
     ],
 )
-def test_native_execution(text: str, expected: str, machine_font: tuple[bytes, list[str]]) -> None:
-    assert run_machine(text, machine_font) == expected
+def test_native_execution(text: str, expected: str, machine) -> None:
+    assert run_machine(text, machine) == expected
 
 
-def test_each_shaping_run_starts_from_initial_disk(machine_font: tuple[bytes, list[str]]) -> None:
-    assert run_machine("$write f hi;cat f;", machine_font) == "OK | hi"
-    assert run_machine("$cat f;", machine_font) == "NOT FOUND"
+def test_each_shaping_run_starts_from_initial_disk(machine) -> None:
+    assert run_machine("$write f hi;cat f;", machine) == "OK | hi"
+    assert run_machine("$cat f;", machine) == "NOT FOUND"
 
 
 @pytest.mark.parametrize(
@@ -77,15 +78,10 @@ def test_each_shaping_run_starts_from_initial_disk(machine_font: tuple[bytes, li
         "pwd",
     ],
 )
-def test_plain_text_does_not_start_machine(
-    text: str, machine_font: tuple[bytes, list[str]]
-) -> None:
-    data, glyph_order = machine_font
-    font = hb.Font(hb.Face(data))  # type: ignore
-    buffer = hb.Buffer()  # type: ignore
-    buffer.add_str(text)
-    buffer.guess_segment_properties()
-    hb.shape(font, buffer)  # type: ignore
+def test_plain_text_does_not_start_machine(text: str, machine) -> None:
+    mono, _, font, _ = machine
+    glyph_order = mono.getGlyphOrder()
+    buffer = shape_buffer(font, text)
     names = [glyph_order[info.codepoint] for info in buffer.glyph_infos]
     assert "divider" not in names
     rendered = "".join(chr(int(name[7:]) or 59) for name in names if name.startswith("literal"))
@@ -115,11 +111,11 @@ def test_plain_text_does_not_start_machine(
         ("$write p ++W_+++*OH;run p;", "OK | 00000006"),
     ],
 )
-def test_arithmetic(text: str, expected: str, machine_font: tuple[bytes, list[str]]) -> None:
-    assert run_machine(text, machine_font) == expected
+def test_arithmetic(text: str, expected: str, machine) -> None:
+    assert run_machine(text, machine) == expected
 
 
-def test_arithmetic_against_integer_reference(machine_font: tuple[bytes, list[str]]) -> None:
+def test_arithmetic_against_integer_reference(machine) -> None:
     import random
 
     random_source = random.Random(42)
@@ -134,32 +130,41 @@ def test_arithmetic_against_integer_reference(machine_font: tuple[bytes, list[st
             b = random_source.randint(-(1 << 31), (1 << 31) - 1)
             result = operation(a, b) & 0xFFFFFFFF
             signed = result if result < (1 << 31) else result - (1 << 32)
-            assert run_machine(f"${name} {a} {b};", machine_font) == str(signed)
+            assert run_machine(f"${name} {a} {b};", machine) == str(signed)
 
 
-def test_program_can_modify_shell_multiplication(machine_font: tuple[bytes, list[str]]) -> None:
-    assert run_machine('$write e [^YG"u$H;run e;mul 13 12;', machine_font) == "OK | 25"
+def test_program_can_modify_shell_dispatch(machine) -> None:
+    shell = assemble()
+    operand = shell.code.index("=s", shell.labels["prefix_l"]) + 1
+    text = f'$write e [^{addr(BASE + operand)}"l$H;run e;ls;ll;'
+    assert run_machine(text, machine) == "OK | ERR | sh bf e "
 
 
-def test_program_can_access_extended_disk_address(machine_font: tuple[bytes, list[str]]) -> None:
-    assert run_machine('$write p [^eM"Q$@OH;run p;', machine_font) == "OK | 00000051"
+def test_program_can_modify_shell_multiplication(machine) -> None:
+    offset = assemble().labels["multiply"]
+    text = f'$write e [^{addr(BASE + offset)}"u$H;run e;mul 13 12;'
+    assert run_machine(text, machine) == "OK | 25"
 
 
-def test_last_rom_byte(machine_font: tuple[bytes, list[str]]) -> None:
-    assert run_machine('$write p [^"V"X$@EH;run p;', machine_font) == "OK | X"
+def test_program_can_access_extended_disk_address(machine) -> None:
+    assert run_machine('$write p [^eM"Q$@OH;run p;', machine) == "OK | 00000051"
 
 
-def test_extended_user_budget(machine_font: tuple[bytes, list[str]]) -> None:
+def test_last_rom_byte(machine) -> None:
+    assert run_machine('$write p [^"V"X$@EH;run p;', machine) == "OK | X"
+
+
+def test_extended_user_budget(machine) -> None:
     # Load 12 and count down in a three-instruction loop. This takes 40
     # instructions total, more than the old 32-instruction watchdog.
     program = '$write loop "<r-`|03OH;run loop;echo finished;'
-    assert run_machine(program, machine_font) == "OK | 00000000 | finished"
+    assert run_machine(program, machine) == "OK | 00000000 | finished"
 
 
-def test_unterminated_command_waits(machine_font: tuple[bytes, list[str]]) -> None:
-    assert run_machine("$echo hello", machine_font) == ""
-    assert run_machine("$add 3 2", machine_font) == ""
-    assert run_machine("$add 3 2;echo hello", machine_font) == "5"
+def test_unterminated_command_waits(machine) -> None:
+    assert run_machine("$echo hello", machine) == ""
+    assert run_machine("$add 3 2", machine) == ""
+    assert run_machine("$add 3 2;echo hello", machine) == "5"
 
 
 @pytest.mark.parametrize(
@@ -180,25 +185,40 @@ def test_unterminated_command_waits(machine_font: tuple[bytes, list[str]]) -> No
         ("$  add 3 2 ; echo hello", "5"),
     ],
 )
-def test_spaces_around_command_delimiters(
-    text: str, expected: str, machine_font: tuple[bytes, list[str]]
-) -> None:
-    assert run_machine(text, machine_font) == expected
+def test_spaces_around_command_delimiters(text: str, expected: str, machine) -> None:
+    assert run_machine(text, machine) == expected
 
 
 @pytest.mark.parametrize("prefix", ["é", "\t", "🙂"])
-def test_unmapped_prefix_does_not_start_machine(
-    prefix: str, machine_font: tuple[bytes, list[str]]
-) -> None:
-    data, glyph_order = machine_font
-    font = hb.Font(hb.Face(data))  # type: ignore
-    buffer = hb.Buffer()  # type: ignore
-    buffer.add_str(prefix + "$echo hi;")
-    buffer.guess_segment_properties()
-    hb.shape(font, buffer)  # type: ignore
+def test_unmapped_prefix_does_not_start_machine(prefix: str, machine) -> None:
+    mono, _, font, _ = machine
+    glyph_order = mono.getGlyphOrder()
+    buffer = shape_buffer(font, prefix + "$echo hi;")
     assert "divider" not in [glyph_order[info.codepoint] for info in buffer.glyph_infos]
 
 
-def test_ram_stores_full_bytes(machine_font: tuple[bytes, list[str]]) -> None:
+def test_ram_stores_full_bytes(machine) -> None:
     # Store the low byte of -1, clear the accumulator, and load it back.
-    assert run_machine("$write p -O._,OH;run p;", machine_font) == ("OK | FFFFFFFF | 000000FF")
+    assert run_machine("$write p -O._,OH;run p;", machine) == ("OK | FFFFFFFF | 000000FF")
+
+
+def test_shared_scratch_across_processes_blit_and_qr(machine) -> None:
+    # The child multiplies in bytecode while the shell parses and prints a
+    # decimal product, then blit runs before QR scanout uses the same lanes.
+    prefix = "$write p ++W_+++*OH;run p;mul 123 45;vga 1 1 45;blit 1 1 2 2 1 1;vga 2 2;"
+    assert run_framebuffer(machine, prefix)[0] == "OK | 00000006 | 5535 | OK | OK | 45"
+    result = shape(machine, prefix + "qr Hi;")
+    reference = shape(machine, "$qr Hi;")
+
+    def qr_names(glyphs):
+        return [entry[0] for entry in glyphs if entry[0].startswith("qr.")]
+
+    assert qr_names(result) == qr_names(reference)
+    assert qr_names(result)
+    assert not any(entry[0].startswith(("transfer", "arith_")) for entry in result)
+
+
+def test_cpu_arithmetic_reuses_display_scratch_glyphs(machine) -> None:
+    names = set(machine[0].getGlyphOrder())
+    assert not any(name.startswith("arith_") for name in names)
+    assert all(f"transfer{lane}_{value}" in names for lane in range(16) for value in range(256))

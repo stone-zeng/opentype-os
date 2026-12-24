@@ -3,8 +3,8 @@
 from string import hexdigits
 from types import ModuleType
 
+from .codec import HEX
 from .dma import BitmapDMA
-from .paint_codec import HEX
 
 
 def names(c: ModuleType, dma: BitmapDMA) -> tuple[int, int]:

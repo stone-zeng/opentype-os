@@ -1,4 +1,4 @@
-"""Build reusable Geist Mono outlines for the terminal glyphs."""
+"""Build shared outline primitives and terminal glyphs."""
 
 from collections.abc import Iterable
 from pathlib import Path
@@ -13,6 +13,27 @@ from .. import ROOT
 SOURCE = ROOT / "assets" / "GeistMono-Regular.ttf"
 BOLD_SOURCE = SOURCE.with_name("GeistMono-Bold.ttf")
 ADVANCE = 600
+
+
+def rectangle(pen, x0, y0, x1, y1):
+    pen.moveTo((x0, y0))
+    pen.lineTo((x0, y1))
+    pen.lineTo((x1, y1))
+    pen.lineTo((x1, y0))
+    pen.closePath()
+
+
+def notdef() -> Glyph:
+    """Draw a visible missing-character box using non-overlapping strokes."""
+    pen = TTGlyphPen(None)
+    for x0, y0, x1, y1 in (
+        (53, 0, 547, 80),
+        (53, 620, 547, 700),
+        (53, 80, 133, 620),
+        (467, 80, 547, 620),
+    ):
+        rectangle(pen, x0, y0, x1, y1)
+    return pen.glyph()
 
 
 def bitmap(index: int, value: int) -> Glyph:
@@ -32,11 +53,7 @@ def bitmap(index: int, value: int) -> Glyph:
         while i < 4 and value & (8 >> i):
             i += 1
         right = x + i * pitch
-        pen.moveTo((left, y))
-        pen.lineTo((left, y + pitch))
-        pen.lineTo((right, y + pitch))
-        pen.lineTo((right, y))
-        pen.closePath()
+        rectangle(pen, left, y, right, y + pitch)
     return pen.glyph()
 
 

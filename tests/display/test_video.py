@@ -24,9 +24,9 @@ def test_playback(machine, mode):
     assert screen(machine, command)[0][-2] == "> OK"
     assert not movies(machine, command[:-1])
     assert not movies(machine, command, {"ss02": True})
-    for prefix in ("game;", "bow 42;", "qr Hi;", "vga;", "play vector;"):
+    for prefix in ("game radar;", "game bow 42;", "qr Hi;", "vga;", "play vector;"):
         assert movies(machine, f"${prefix}play {mode};echo ok;") == expected
-    for suffix in ("game;", "bow;", "cls;", "bye;", "qr Hi;", "vga 1 1 3;"):
+    for suffix in ("game radar;", "game bow;", "cls;", "bye;", "qr Hi;", "vga 1 1 3;"):
         assert not movies(machine, command + suffix)
     instance = at(machine, 0, 255, TIME=880, HIST=1, STEP=0)
     assert movies(instance, command + "cls;") == expected

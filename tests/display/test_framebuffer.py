@@ -2,9 +2,9 @@
 
 import pytest
 
-from src.display.archery_art import PALETTE
-from src.display.archery_trail import TRAIL_COLORS
-from src.display.radar_meter import METER_COLORS
+from src.display.games.bow_art import PALETTE
+from src.display.games.radar import METER_COLORS
+from src.display.games.trail import TRAIL_COLORS
 from src.display.video import CLIPS, controls
 from src.machine.isa import addr
 from tests.support.framebuffer import (

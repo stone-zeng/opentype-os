@@ -1,10 +1,8 @@
 """Check color tables and the resulting glyphs in the built font."""
 
-import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import COLOR_FONT as FONT
-from tests.support.fonts import font_data
+from tests.support.fonts import shape_buffer
 
 
 def test_color_layers_and_palettes(color_font: TTFont) -> None:
@@ -41,13 +39,9 @@ def test_color_layers_and_palettes(color_font: TTFont) -> None:
     assert not ({"literal65", "dout65"} & set(colr.ColorLayers))
 
 
-def test_color_glyphs_are_selected_by_shaping(color_font: TTFont) -> None:
-    data = font_data(FONT)
-    font = hb.Font(hb.Face(data))  # type: ignore
-    buffer = hb.Buffer()  # type: ignore
-    buffer.add_str("$write p -OH;run p;")
-    buffer.guess_segment_properties()
-    hb.shape(font, buffer, {"calt": False})  # type: ignore
+def test_color_glyphs_are_selected_by_shaping(machine) -> None:
+    _, color_font, _, font = machine
+    buffer = shape_buffer(font, "$write p -OH;run p;", {"calt": False})
     selected = [color_font.getGlyphName(info.codepoint) for info in buffer.glyph_infos]
     assert "prompt" in selected
     assert "divider" in selected

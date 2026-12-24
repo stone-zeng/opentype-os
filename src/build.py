@@ -1,16 +1,18 @@
 """Build the OpenType OS font and its native GSUB machine."""
 
+import argparse
 from importlib import reload
 from pathlib import Path
 from shutil import copyfile
 
 from fontTools.fontBuilder import FontBuilder
-from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 from . import ROOT
 from .debugger import history
+from .display import gpos
 from .display.framebuffer import Framebuffer
+from .display.video.codec import TIME_MAX
 from .font import color, outlines
 from .machine import native
 
@@ -20,30 +22,8 @@ COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")
 TIMESTAMP = 3_880_872_000
 
 
-def notdef() -> Glyph:
-    """Draw a visible missing-character box using non-overlapping strokes."""
-    pen = TTGlyphPen(None)
-    for x0, y0, x1, y1 in (
-        (53, 0, 547, 80),
-        (53, 620, 547, 700),
-        (53, 80, 133, 620),
-        (467, 80, 547, 620),
-    ):
-        pen.moveTo((x0, y0))
-        pen.lineTo((x0, y1))
-        pen.lineTo((x1, y1))
-        pen.lineTo((x1, y0))
-        pen.closePath()
-    return pen.glyph()
-
-
-def build() -> None:
-    # The generator stores its state in the module. Start afresh when the
-    # builder is called more than once in the same Python process.
-    if native.a.lookups:
-        reload(native)
-    video = Framebuffer(native)
-    native.run(video)
+def setup_glyphs(font: FontBuilder, video: Framebuffer) -> None:
+    """Install the shared text, bitmap, display, and zero-advance terminal glyphs."""
     assembler = native.a
     components = outlines.load()
     command_chars = "".join(
@@ -54,7 +34,6 @@ def build() -> None:
     components.update(outlines.load(outlines.BOLD_SOURCE, bold=True, chars=command_chars))
     for name in components:
         assembler.glyph(name, width=outlines.ADVANCE, internal=False)
-    font = FontBuilder(1000, isTTF=True)
     font.setupGlyphOrder(list(assembler.glyphs))
     font.setupCharacterMap(native.cmap)
     glyphs: dict[str, Glyph] = dict(components)
@@ -91,7 +70,7 @@ def build() -> None:
         if x or y:
             raise ValueError(f"Unexpected glyph offset for {name}")
         glyph = (
-            notdef()
+            outlines.notdef()
             if name == ".notdef"
             else outlines.draw(
                 text, components, bold=native.input_colors.get(name) == color.Color.COMMAND
@@ -109,28 +88,53 @@ def build() -> None:
     font.setupHorizontalMetrics(metrics)
     font.setupHorizontalHeader(ascent=1005, descent=-295)
 
-    def setup_names(family: str, ps_name: str) -> None:
-        font.setupNameTable(
-            {
-                "copyright": (
-                    "Copyright 2026 Xiangdong Zeng; "
-                    "Copyright 2026 The Geist Project Authors "
-                    "(https://github.com/vercel/geist-font)"
-                ),
-                "licenseDescription": "Licensed under the SIL Open Font License, Version 1.1.",
-                "licenseInfoURL": "https://openfontlicense.org",
-                "familyName": family,
-                "styleName": "Regular",
-                "uniqueFontIdentifier": f"{family} Regular 0.1.0",
-                "fullName": f"{family} Regular",
-                "psName": ps_name,
-                "version": "Version 0.1.0",
-            }
-        )
-        history.setup_axes(font, native.USER_STEPS)
-        font.setupGvar(video.radar.variations | video.archery.variations | video.player.variations)
 
-    setup_names("OpenType OS", "OpenTypeOS-Regular")
+def setup_axes(font: FontBuilder, user_steps: int) -> None:
+    axes = [
+        ("HIST", history.ALL, history.ALL, "History"),
+        ("STEP", user_steps + 1, user_steps + 1, "User steps"),
+        ("CURX", 255, 128, "Cursor X"),
+        ("CURY", 255, 128, "Cursor Y"),
+        ("TIME", TIME_MAX, 0, "Playback time"),
+    ]
+    font.setupFvar([(tag, 0, default, limit, name) for tag, limit, default, name in axes], [])
+    font.setupStat([{"tag": tag, "name": name} for tag, _, _, name in axes])
+
+
+def setup_names(font: FontBuilder, family: str, ps_name: str) -> None:
+    font.setupNameTable(
+        {
+            "copyright": (
+                "Copyright 2026 Xiangdong Zeng; "
+                "Copyright 2026 The Geist Project Authors "
+                "(https://github.com/vercel/geist-font)"
+            ),
+            "licenseDescription": "Licensed under the SIL Open Font License, Version 1.1.",
+            "licenseInfoURL": "https://openfontlicense.org",
+            "familyName": family,
+            "styleName": "Regular",
+            "uniqueFontIdentifier": f"{family} Regular 0.1.0",
+            "fullName": f"{family} Regular",
+            "psName": ps_name,
+            "version": "Version 0.1.0",
+        }
+    )
+    setup_axes(font, native.USER_STEPS)
+
+
+def build_font() -> tuple[FontBuilder, Framebuffer]:
+    """Assemble the VM and its display once, before adding color tables."""
+    # The generator stores its state in the module. Start afresh when the
+    # builder is called more than once in the same Python process.
+    if native.a.lookups:
+        reload(native)
+    video = Framebuffer(native)
+    native.run(video)
+    assembler = native.a
+    font = FontBuilder(1000, isTTF=True)
+    setup_glyphs(font, video)
+    setup_names(font, "OpenType OS", "OpenTypeOS-Regular")
+    font.setupGvar(video.games.variations | video.player.variations)
     font.setupOS2(
         sTypoAscender=1005,
         sTypoDescender=-295,
@@ -142,27 +146,37 @@ def build() -> None:
     font.setupMaxp()
     assembler.install(font.font)
     history.install(font.font)
-    video.position(font.font)
+    gpos.install(video, font.font)
     if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
         raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
     font.font["head"].fontRevision = 0.1  # type: ignore
     font.font["head"].created = TIMESTAMP  # type: ignore
     font.font["head"].modified = TIMESTAMP
     font.font.recalcTimestamp = False
+    return font, video
+
+
+def save(font: FontBuilder, path: Path, *, woff2: bool) -> None:
+    for flavor in (None, "woff2") if woff2 else (None,):
+        output = path.with_suffix(".woff2") if flavor else path
+        font.font.flavor = flavor
+        font.save(output)
+        print(f"Built {output}")
+
+
+def build(*, woff2: bool = True) -> None:
+    font, video = build_font()
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    copyfile(OUTPUT.parent.parent / "OFL.txt", OUTPUT.parent / "OFL.txt")
+    copyfile(ROOT / "OFL.txt", OUTPUT.parent / "OFL.txt")
+    save(font, OUTPUT, woff2=woff2)
 
-    def save(path: Path) -> None:
-        for flavor, output in ((None, path), ("woff2", path.with_suffix(".woff2"))):
-            font.font.flavor = flavor
-            font.save(output)
-            print(f"Built {output}")
-
-    save(OUTPUT)
-    setup_names("OpenType OS Color", "OpenTypeOSColor-Regular")
+    # A new name table also needs new name records for fvar and STAT.
+    setup_names(font, "OpenType OS Color", "OpenTypeOSColor-Regular")
     video.install_color(font)
-    save(COLOR_OUTPUT)
+    save(font, COLOR_OUTPUT, woff2=woff2)
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ttf-only", action="store_true", help="skip WOFF2 compression")
+    build(woff2=not parser.parse_args().ttf_only)

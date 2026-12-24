@@ -3,19 +3,12 @@
 from fontTools.otlLib.builder import buildAnchor, buildLookup, buildMarkBasePosSubtable
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
+from ...font.outlines import rectangle
 from .format import DATA, ECC, SIDE, layout
 
 MODULE = 310
 EXTENT = 12800
 INSET = (EXTENT - SIDE * MODULE) // 2
-
-
-def rectangle(pen, x0, y0, x1, y1):
-    pen.moveTo((x0, y0))
-    pen.lineTo((x0, y1))
-    pen.lineTo((x1, y1))
-    pen.lineTo((x1, y0))
-    pen.closePath()
 
 
 def scanout(video, data: dict[int, str], start: str) -> None:

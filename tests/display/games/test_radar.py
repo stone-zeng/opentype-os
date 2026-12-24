@@ -5,14 +5,13 @@ from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.recordingPen import RecordingPen
 
-from src.display.radar import TARGETS
-from src.display.radar_meter import METER_COLORS
+from src.display.games.radar import METER_COLORS, TARGETS
 from tests.support.fonts import at
 from tests.support.framebuffer import COLORS, PALETTE_START
 from tests.support.terminal import screen, shape
 
 
-def radar(machine, text="$game;", features=None):
+def radar(machine, text="$game radar;", features=None):
     return [item for item in shape(machine, text, features) if item[0].startswith("radar.")]
 
 
@@ -49,7 +48,7 @@ def expected_level(x, y, tx, ty):
 def test_cursor_translation(machine, x, y):
     # Only the outline moves. The layout origin and total width stay fixed.
     instance = at(machine, x, y)
-    result = shape(instance, "$game;")
+    result = shape(instance, "$game radar;")
     assert sum(item[3] for item in result) == 42800
     assert ("radar.cursor0", 30000, -6100, 0, 0) in result
     gid = machine[0].getGlyphID("radar.cursor0")
@@ -125,7 +124,7 @@ def test_every_seed_has_a_distinct_playable_target(machine):
     assert len({target(seed) for seed in range(64)}) == 64
     for seed in range(64):
         x, y = target(seed)
-        program = f"$game {seed};"
+        program = f"$game radar {seed};"
         locked_instance = at(machine, x, y)
         opening = radar(machine, program)
         locked = radar(locked_instance, program)
@@ -192,30 +191,55 @@ def test_signal_across_axis_default_and_extremes(machine):
 
 
 def test_text_seed_and_replay(machine):
-    assert radar(machine, "$game 0;") == radar(machine)
+    assert radar(machine, "$game radar 0;") == radar(machine)
     x, y = target(42)
     instance = at(machine, x, y)
-    locked = radar(instance, "$game 42;")
+    locked = radar(instance, "$game radar 42;")
     assert signal_level(instance, 43) < 5
-    assert radar(instance, "$game  0042  ;") == locked
-    assert radar(instance, "$game 106;") == locked
-    assert radar(instance, "$game 4294967338;") == locked
-    assert radar(instance, "$game 9;game 42;") == locked
-    assert radar(at(machine, x, y, HIST=1, STEP=0), "$game 42;game 9;") == locked
-    assert not radar(instance, "$game 42;cls;")
+    assert radar(instance, "$game radar  0042  ;") == locked
+    assert radar(instance, "$game radar 106;") == locked
+    assert radar(instance, "$game radar 4294967338;") == locked
+    assert radar(instance, "$game radar 9;game radar 42;") == locked
+    assert radar(at(machine, x, y, HIST=1, STEP=0), "$game radar 42;game radar 9;") == locked
+    assert not radar(instance, "$game radar 42;cls;")
 
 
-@pytest.mark.parametrize("argument", ["-1", "+2", "3x", "4 5", "abc"])
+def test_games_replace_each_other(machine):
+    def game_ink(program, prefix):
+        return [item for item in shape(machine, program) if item[0].startswith(prefix)]
+
+    radar_42 = radar(machine, "$game radar 42;")
+    bow_42 = game_ink("$game bow 42;", "bow.")
+    assert radar(machine, "$game bow 42;game radar 42;") == radar_42
+    assert not game_ink("$game bow 42;game radar 42;", "bow.")
+    assert game_ink("$game radar 42;game bow 42;", "bow.") == bow_42
+    assert not radar(machine, "$game radar 42;game bow 42;")
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        "radar -1",
+        "radar +2",
+        "radar 3x",
+        "radar 4 5",
+        "radar bow",
+        "radarx",
+        "bowx",
+        "unknown",
+        "radar42",
+    ],
+)
 def test_invalid_seed_preserves_display(machine, argument):
-    program = f"$game 42;game {argument};"
+    program = f"$game radar 42;game {argument};"
     assert screen(machine, program)[0][-2:] == ["> ERR", "$"]
-    assert radar(machine, program) == radar(machine, "$game 42;")
+    assert radar(machine, program) == radar(machine, "$game radar 42;")
 
 
 def test_game_with_replay_and_debugger(machine):
     locked = at(machine, 190, 94)
     assert radar(machine) == radar(at(machine, 128, 128))
-    assert radar(at(machine, 190, 94, HIST=1, STEP=0), "$game;cls;") == radar(locked)
+    assert radar(at(machine, 190, 94, HIST=1, STEP=0), "$game radar;cls;") == radar(locked)
     assert not radar(at(machine, 190, 94, HIST=0))
     assert not radar(locked, features={"ss03": True})
     assert shape(locked, "$qr Hi;") == shape(machine, "$qr Hi;")
@@ -289,13 +313,25 @@ def test_signal_gradient_and_track(machine):
 
 
 def test_game_display_switches(machine):
-    assert screen(machine, "$game;")[0] == ["$ game", "> OK", "$"]
+    assert screen(machine, "$game radar;")[0] == ["$ game radar", "> OK", "$"]
     assert screen(machine, "$game extra;")[0] == ["$ game extra", "> ERR", "$"]
-    for text in ("$game", "$game extra;", "game;", "$game;cls;", "$game;bye;", "$game;vga;"):
+    for text in (
+        "$game radar",
+        "$game extra;",
+        "game radar;",
+        "$game radar;cls;",
+        "$game radar;bye;",
+        "$game radar;vga;",
+    ):
         assert not radar(machine, text)
     expected = radar(machine)
-    for text in ("$game;game;", "$qr Hi;game;", "$vga;game;", "$game;echo hi;"):
+    for text in (
+        "$game radar;game radar;",
+        "$qr Hi;game radar;",
+        "$vga;game radar;",
+        "$game radar;echo hi;",
+    ):
         assert radar(machine, text) == expected
-    result = shape(machine, "$game;qr Hi;")
+    result = shape(machine, "$game radar;qr Hi;")
     assert any(item[0] == "qr.fixed" for item in result)
     assert not any(item[0].startswith("radar.") for item in result)

@@ -4,7 +4,7 @@ The debugger presents snapshots of the same machine that produces the normal ter
 
 ## Replay axes
 
-`history.py` creates `HIST` and `STEP` in `fvar` and `STAT`. Their defaults are the maximum values, selecting normal replay without an axis-imposed pause or input cutoff. The font has no variable outlines for these axes: GSUB FeatureVariations select `rvrn` lookups instead. The lookup choices for both axes can apply together. Conditions are arranged so the first matching variation handles the pair before either axis alone.
+`HIST` and `STEP` control replay through GSUB FeatureVariations. Conditions for both axes take precedence over single-axis conditions.
 
 `HIST=0` stops before any command; values 1–32 select the input prefix through that semicolon. The selected lookup marks the boot character, then substitutions count delimiters and discard the remaining raw input before the input FIFO is created. If the requested delimiter is absent, no suffix is discarded and the full line runs. At the default value, 33, no prefix lookup is selected.
 

@@ -3,7 +3,7 @@
 from string import hexdigits
 from types import ModuleType
 
-from . import paint_codec, paint_dma
+from . import codec, transfer
 
 
 class BitmapDMA:
@@ -11,19 +11,19 @@ class BitmapDMA:
         self.cpu = cpu
         self.hex = cpu.field("dmaHex", map(ord, hexdigits))
         self.printed = cpu.field("printBitmap", self.hex)
-        self.colored = cpu.field("paint.print", map(ord, "!" + paint_codec.ALPHABET))
+        self.colored = cpu.field("paint.print", map(ord, "!" + codec.ALPHABET))
         self.bits = cpu.field("dmaBit", range(2))
         self.columns = cpu.field("dmaColumn", range(256))
         self.scratch = cpu.g("dmaScratch")
         # The first six lanes hold palette digits. The rest also carry
         # six-bit symbols when transferring a colored bitmap.
         self.lanes = [
-            cpu.field(f"typeDigit{i}", self.hex) if i < 6 else paint_codec.symbol_lane(cpu, i - 6)
+            cpu.field(f"typeDigit{i}", self.hex) if i < 6 else codec.symbol_lane(cpu, i - 6)
             for i in range(16)
         ]
         self.lanes[0].update(cpu.field("typeDigit0", [ord("V")]))
         self.load, self.store, self.print_bitmap = self.file_transfers()
-        self.color = paint_dma.ColorDMA(cpu, self.lanes, level)
+        self.color = transfer.ColorDMA(cpu, self.lanes, level)
         load, inline = self.color.file_transfers(self.colored)
         self.store.extend(self.color.upload())
         self.load.extend(load)

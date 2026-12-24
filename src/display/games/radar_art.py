@@ -1,6 +1,59 @@
-"""Open treasure chest and fireworks in radar screen coordinates."""
+"""Radar labels, grid, treasure chest and fireworks in screen coordinates."""
 
 from math import cos, hypot, pi, sin
+
+from ...font.outlines import rectangle
+
+# A tiny single-stroke display alphabet, drawn as filled pixels.
+FONT = {
+    "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
+    "D": ("11110", "10001", "10001", "10001", "10001", "10001", "11110"),
+    "G": ("01111", "10000", "10000", "10111", "10001", "10001", "01111"),
+    "I": ("111", "010", "010", "010", "010", "010", "111"),
+    "L": ("10000", "10000", "10000", "10000", "10000", "10000", "11111"),
+    "N": ("10001", "11001", "10101", "10011", "10001", "10001", "10001"),
+    "R": ("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
+    "S": ("01111", "10000", "10000", "01110", "00001", "00001", "11110"),
+}
+
+
+def label_pixels(text, x, unit):
+    for letter in text:
+        rows = FONT[letter]
+        for row, bits in enumerate(rows):
+            for col, bit in enumerate(bits):
+                if bit == "1":
+                    yield x + col * unit, row * unit
+        x += (len(rows[0]) + 1) * unit
+
+
+def label(pen, text, x, y, unit):
+    for left, down in label_pixels(text, x, unit):
+        rectangle(pen, left, y - down - unit, left + unit, y - down)
+
+
+def rings():
+    """Return the radar's grid and dashed rings in screen coordinates."""
+    contours = []
+    for x in range(2000, 11001, 1500):
+        for y in range(2000, 10001, 1600):
+            contours.append(
+                ((x - 65, y - 65), (x + 65, y - 65), (x + 65, y + 65), (x - 65, y + 65))
+            )
+    for radius in (1900, 3200, 4500):
+        for n in range(24):
+            angle = n * pi / 12
+            x, y = 6400 + radius * cos(angle), 5900 - radius * sin(angle)
+            dx, dy = -sin(angle), -cos(angle)
+            nx, ny = cos(angle), -sin(angle)
+            contours.append(
+                tuple(
+                    (round(x + along * dx + across * nx), round(y + along * dy + across * ny))
+                    for along, across in ((-150, -50), (150, -50), (150, 50), (-150, 50))
+                )
+            )
+    return contours
+
 
 # Keep the smaller bursts clear of the frame, title and signal strip.
 _CANDIDATES = tuple((x, y) for y in (2050, 4750, 7500, 9600) for x in (2200, 5000, 7800, 10800))

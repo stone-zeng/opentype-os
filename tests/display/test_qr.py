@@ -119,6 +119,18 @@ def test_pixel_access_replaces_the_symbol(machine):
     assert modules(machine, "$qr Hi;vga;qr A;") == REFERENCES["A"]
 
 
+def test_qr_after_blit_snapshot(machine):
+    program = "$fill 0 0 15 15 73;blit 0 0 16 16 16 16;qr Hi;"
+    assert modules(machine, program) == REFERENCES["Hi"]
+    assert screen(machine, program)[0][-2:] == ["> OK", "$"]
+
+
+def test_blit_after_qr_then_reencode(machine):
+    program = "$qr A;fill 0 0 15 15 73;blit 0 0 16 16 16 16;vga 16 16;qr Hi;"
+    assert modules(machine, program) == REFERENCES["Hi"]
+    assert "> 73" in screen(machine, program)[0]
+
+
 @pytest.mark.parametrize("text", ["$qr Hi", "$qr Hi;bye;", "qr Hi;", "x$qr Hi;"])
 def test_no_symbol_without_completed_active_command(machine, text):
     assert modules(machine, text) is None

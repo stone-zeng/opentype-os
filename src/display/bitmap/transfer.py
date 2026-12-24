@@ -2,7 +2,7 @@
 
 from types import ModuleType
 
-from .paint_codec import ALPHABET, HEX
+from .codec import ALPHABET, HEX
 
 
 def pattern(field):

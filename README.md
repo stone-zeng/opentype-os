@@ -38,8 +38,8 @@ Other examples to try on separate lines:
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` — draw a heart and copy it across the screen.
 - `$play pixel;` or `$play vector;` — show the pixel or vector player calibration screen.
 - `$qr https://github.com/stone-zeng/opentype-os;` — display a QR code for this repository.
-- `$game 42;` — use the `CURX` and `CURY` font axes to hunt for treasure. Change the seed to play another round.
-- `$bow 42;` — aim the arrow at the bullseye with `CURX` and raise the arc through the gold ring with `CURY`.
+- `$game radar 42;` — find the treasure with `CURX` and `CURY`.
+- `$game bow 42;` — adjust the range and arc to shoot through the ring and hit the bullseye.
 
 The [video players](docs/display.md#video-players) are in development. The image stays still while the `TIME` axis (0–1000) advances the frame counter and progress bar.
 

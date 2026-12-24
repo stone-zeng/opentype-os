@@ -1,14 +1,12 @@
 """Keep the monochrome and color font variants behaviorally equivalent."""
 
-from pathlib import Path
-
 import pytest
-import uharfbuzz as hb
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import BUILD, COLOR_FONT, MONO_FONT, font_data
+from src.font.packing import inspect
+from tests.support.fonts import BUILD, COLOR_FONT, MONO_FONT, glyph_run
 
 SOURCE_FONT = BUILD.parent / "assets" / "GeistMono-Regular.ttf"
 BOLD_FONT = BUILD.parent / "assets" / "GeistMono-Bold.ttf"
@@ -28,6 +26,34 @@ def test_font_tables_and_metrics(fonts: tuple[TTFont, TTFont]) -> None:
     assert mono.getGlyphOrder() == color.getGlyphOrder()
     assert mono.getBestCmap() == color.getBestCmap()
     assert mono["hmtx"].metrics == color["hmtx"].metrics
+
+
+@pytest.mark.parametrize("path", [MONO_FONT, COLOR_FONT])
+def test_font_capacity(path):
+    result = inspect(path)
+    assert 0 < result.glyphs <= 65535
+    assert result.post_custom_remaining > 0
+    assert 0 < result.lookup_records < result.lookup_indices
+    assert result.referenced_subtables < 16384
+    assert result.reorder_space >= 0
+
+
+def test_variation_axes(fonts):
+    expected = [
+        ("HIST", 33, 33),
+        ("STEP", 65, 65),
+        ("CURX", 128, 255),
+        ("CURY", 128, 255),
+        ("TIME", 0, 1000),
+    ]
+    for font in fonts:
+        axes = font["fvar"].axes
+        records = font["STAT"].table.DesignAxisRecord.Axis
+        for axis, record, (tag, default, limit) in zip(axes, records, expected, strict=True):
+            assert axis.axisTag == record.AxisTag == tag
+            assert (axis.minValue, axis.defaultValue, axis.maxValue) == (0, default, limit)
+            assert font["name"].getDebugName(axis.axisNameID)
+            assert font["name"].getDebugName(record.AxisNameID)
 
 
 def test_visible_ascii_uses_geist_mono_outlines(fonts: tuple[TTFont, TTFont]) -> None:
@@ -108,25 +134,6 @@ def test_multicharacter_glyph_composition(
             assert outline(font, name) == tuple(pen.value)
 
 
-def shape(path: Path, font: TTFont, text: str) -> list[tuple[str, int, int, int, int, int]]:
-    hb_font = hb.Font(hb.Face(font_data(path)))  # type: ignore
-    buffer = hb.Buffer()  # type: ignore
-    buffer.add_str(text)
-    buffer.guess_segment_properties()
-    hb.shape(hb_font, buffer)  # type: ignore
-    return [
-        (
-            font.getGlyphName(info.codepoint),
-            info.cluster,
-            position.x_advance,
-            position.y_advance,
-            position.x_offset,
-            position.y_offset,
-        )
-        for info, position in zip(buffer.glyph_infos, buffer.glyph_positions, strict=True)
-    ]
-
-
 @pytest.mark.parametrize(
     "text",
     [
@@ -141,12 +148,14 @@ def shape(path: Path, font: TTFont, text: str) -> list[tuple[str, int, int, int,
         '$write e [^YG"u$H;run e;mul 13 12;',
     ],
 )
-def test_font_variants_shape_identically(text: str, fonts: tuple[TTFont, TTFont]) -> None:
-    mono, color = fonts
-    mono_glyphs = shape(MONO_FONT, mono, text)
-    color_glyphs = shape(COLOR_FONT, color, text)
-    assert mono_glyphs == color_glyphs
-    for name in {name for name, _, advance, _, _, _ in mono_glyphs if advance}:
-        assert mono["glyf"][name].getCoordinates(mono["glyf"]) == color["glyf"][
-            name
-        ].getCoordinates(color["glyf"])
+def test_font_variants_shape_identically(text: str, machine) -> None:
+    mono, color, mono_font, color_font = machine
+    run = glyph_run(mono_font, text)
+    assert run == glyph_run(color_font, text)
+    for gid in {gid for gid, _, advance, *_ in run if advance}:
+        name = mono.getGlyphName(gid)
+        assert name == color.getGlyphName(gid)
+        mono_glyf, color_glyf = mono["glyf"], color["glyf"]
+        assert mono_glyf[name].getCoordinates(mono_glyf) == color_glyf[name].getCoordinates(
+            color_glyf
+        )

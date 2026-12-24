@@ -3,7 +3,7 @@
 from itertools import product
 from types import ModuleType
 
-from . import paint_codec, paint_dma
+from . import codec, transfer
 
 
 def instructions(c: ModuleType) -> dict[str, list[int]]:
@@ -91,14 +91,14 @@ def instructions(c: ModuleType) -> dict[str, list[int]]:
     monochrome = [clear_high, c.setreg("colored", 0)]
     choose_load = c.action(
         [
-            c.apply(c.pc_all, [expand, *paint_codec.load(c)], paint_dma.pattern(c.ram)),
+            c.apply(c.pc_all, [expand, *codec.load(c)], transfer.pattern(c.ram)),
             c.apply(c.pc_all, [*monochrome, load]),
         ],
         [c.ram],
     )
     choose_store = c.action(
         [
-            c.apply(c.pc_all, [c.setreg("length", 29), *paint_codec.store(c)], [c.vals(mode)[1:]]),
+            c.apply(c.pc_all, [c.setreg("length", 29), *codec.store(c)], [c.vals(mode)[1:]]),
             c.apply(c.pc_all, [c.setreg("length", 16), store]),
         ],
         [mode],

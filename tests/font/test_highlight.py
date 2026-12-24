@@ -1,22 +1,22 @@
 """Check input and output highlighting after shaping."""
 
 import pytest
-import uharfbuzz as hb
-from fontTools.ttLib import TTFont
 
-from tests.support.fonts import COLOR_FONT as FONT
-from tests.support.fonts import font_data
+from src.machine.isa import BASE, addr
+from src.machine.shell import assemble
+from tests.support.fonts import glyph_run
+
+shell = assemble()
+MULTIPLY = addr(BASE + shell.labels["multiply"])
+OK_EMIT = addr(BASE + shell.code.index("E", shell.labels["ok"]))
 
 
-def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
-    hb_font = hb.Font(hb.Face(font_data(FONT)))  # type: ignore
-    buffer = hb.Buffer()  # type: ignore
-    buffer.add_str(text)
-    buffer.guess_segment_properties()
-    hb.shape(hb_font, buffer, {"calt": False})  # type: ignore
+def shaped(text, machine):
+    """Return the compact color font run, including zero-width delimiters."""
+    _, tt, _, font = machine
     return [
-        (color_font.getGlyphName(info.codepoint), position.x_advance)
-        for info, position in zip(buffer.glyph_infos, buffer.glyph_positions, strict=True)
+        (tt.getGlyphName(gid), advance)
+        for gid, _, advance, *_ in glyph_run(font, text, {"calt": False})
     ]
 
 
@@ -50,8 +50,11 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
         ),
         ("$  echo hi  ;", [("  ", None), ("echo", 1), (" ", None), ("hi  ", 4), (";", 0)]),
         ("$qr a b;", [("qr", 1), (" ", None), ("a b", 4), (";", 0)]),
-        ("$game 42;", [("game", 1), (" ", None), ("42", 2), (";", 0)]),
-        ("$bow 42;", [("bow", 1), (" ", None), ("42", 2), (";", 0)]),
+        (
+            "$game radar 42;",
+            [("game", 1), (" ", None), ("radar", 1), (" ", None), ("42", 2), (";", 0)],
+        ),
+        ("$game bow 42;", [("game", 1), (" ", None), ("bow", 1), (" ", None), ("42", 2), (";", 0)]),
         (
             "$glyph A 183C66667E666600;type A!;show A;",
             [
@@ -106,13 +109,13 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
             ],
         ),
         (
-            '$write e [^YG"u$H;run e;mul 13 12;',
+            f'$write e [^{MULTIPLY}"u$H;run e;mul 13 12;',
             [
                 ("write", 1),
                 (" ", None),
                 ("e", 3),
                 (" ", None),
-                ('[^YG"u$H', 4),
+                (f'[^{MULTIPLY}"u$H', 4),
                 (";", 0),
                 ("run", 1),
                 (" ", None),
@@ -128,10 +131,9 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
         ),
     ],
 )
-def test_input_roles_and_outlines(
-    text: str, runs: list[tuple[str, int | None]], color_font: TTFont
-) -> None:
-    glyphs = shaped(text, color_font)
+def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]], machine) -> None:
+    color_font = machine[1]
+    glyphs = shaped(text, machine)
     names = [name for name, _ in glyphs]
     start, end = names.index("prompt") + 1, names.index("divider")
     visible = [(name, advance) for name, advance in glyphs[start:end] if advance]
@@ -167,41 +169,44 @@ def test_input_roles_and_outlines(
         "bye",
         "cls",
         "game",
-        "bow",
         "play",
         "add",
         "sub",
         "mul",
     ],
 )
-def test_command_names_are_highlighted(command: str, color_font: TTFont) -> None:
-    names = [name for name, advance in shaped(f"${command};", color_font) if advance]
+def test_command_names_are_highlighted(command: str, machine) -> None:
+    color_font = machine[1]
+    names = [name for name, advance in shaped(f"${command};", machine) if advance]
     start, end = names.index("prompt") + 1, names.index("input_separator")
     assert len(names[start:end]) == len(command)
     assert all(color_font["COLR"].ColorLayers[name][0].colorID == 1 for name in names[start:end])
 
 
 @pytest.mark.parametrize("text", ["add 3 4;", "x$echo 12;", "  x$add 3 4;", "plain;echo hi;"])
-def test_plain_text_has_no_highlight(text: str, color_font: TTFont) -> None:
-    glyphs = shaped(text, color_font)
+def test_plain_text_has_no_highlight(text: str, machine) -> None:
+    color_font = machine[1]
+    glyphs = shaped(text, machine)
     names = [name for name, _ in glyphs]
     assert "prompt" not in names
     assert not (set(names) & set(color_font["COLR"].ColorLayers))
     assert sum(advance for _, advance in glyphs) == 600 * len(text)
 
 
-def test_leading_spaces_before_prompt_are_preserved(color_font: TTFont) -> None:
-    glyphs = shaped("  $ echo hi;", color_font)
+def test_leading_spaces_before_prompt_are_preserved(machine) -> None:
+    glyphs = shaped("  $ echo hi;", machine)
     visible = [(name, advance) for name, advance in glyphs if advance]
     assert visible[:3] == [("literal32", 600), ("literal32", 600), ("prompt", 600)]
 
 
-def output_glyphs(text: str, color_font: TTFont) -> list[tuple[str, int | None]]:
+def output_glyphs(text: str, machine) -> list[tuple[str, int | None]]:
     """Return each visible output glyph and its COLR palette index."""
-    infos = shaped(text, color_font)
+    color_font = machine[1]
+    infos = shaped(text, machine)
     divider = next(i for i, (name, _) in enumerate(infos) if name == "divider")
     result: list[tuple[str, int | None]] = []
     colors = color_font["COLR"].ColorLayers
+    glyf = color_font["glyf"]
     for name, advance in infos[divider + 1 :]:
         if not advance:
             continue
@@ -219,9 +224,7 @@ def output_glyphs(text: str, color_font: TTFont) -> list[tuple[str, int | None]]
         layers = colors.get(name)
         role = layers[0].colorID if layers else None
         assert advance == len(text) * 600
-        assert color_font["glyf"][name].getCoordinates(color_font["glyf"]) == color_font["glyf"][
-            original
-        ].getCoordinates(color_font["glyf"])
+        assert glyf[name].getCoordinates(glyf) == glyf[original].getCoordinates(glyf)
         result.append((text, role))
     return result
 
@@ -253,17 +256,15 @@ def output_glyphs(text: str, color_font: TTFont) -> list[tuple[str, int | None]]
             '$write p -E"AE#H;run p;echo q;',
             [("OK", 5), (" | ", 0), ("A", None), (" | ", 0), ("q", None)],
         ),
-        ('$write e [^YG"u$H;run e;mul 13 12;', [("OK", 5), (" | ", 0), ("25", 2)]),
-        ('$write e [^T1"E$H;run e;mkdir d;', [("OK", 5), (" | ", 0), ("OK", 5)]),
-        ('$write e [^T1"H$H;run e;mkdir d;', [("OK", 5)]),
+        (f'$write e [^{MULTIPLY}"u$H;run e;mul 13 12;', [("OK", 5), (" | ", 0), ("25", 2)]),
+        (f'$write e [^{OK_EMIT}"E$H;run e;mkdir d;', [("OK", 5), (" | ", 0), ("OK", 5)]),
+        (f'$write e [^{OK_EMIT}"H$H;run e;mkdir d;', [("OK", 5)]),
         ("$add 1 2;echo;", [("3", 2), (" | ", 0)]),
         ("$echo;", []),
     ],
 )
-def test_output_colors(
-    text: str, expected: list[tuple[str, int | None]], color_font: TTFont
-) -> None:
-    actual = output_glyphs(text, color_font)
+def test_output_colors(text: str, expected: list[tuple[str, int | None]], machine) -> None:
+    actual = output_glyphs(text, machine)
     expected_chars = [(char, color) for fragment, color in expected for char in fragment]
     actual_chars = [(char, color) for fragment, color in actual for char in fragment]
     assert actual_chars == expected_chars

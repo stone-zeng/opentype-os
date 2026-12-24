@@ -3,10 +3,10 @@
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-from . import radar_meter
-from .fireworks import fireworks
-from .qr.scanout import rectangle
-from .radar_ink import ink_glyph, ink_variations, rings
+from ...font.color import gradient, rgba
+from ...font.outlines import rectangle
+from .radar_art import fireworks, label, rings
+from .variations import ink_glyph, ink_variations
 
 TARGET = (190, 94)
 TARGETS = (
@@ -17,41 +17,63 @@ EXTENT = 12800
 PITCH = 36
 X_ORIGIN, Y_ORIGIN = 1800, 1300
 CURSOR_AXES = ("CURX", "CURY")
-HIT_RADIUS = radar_meter.RADII[0]
+METER_START = 3700
+METER_END = 12100
+RADII = (4, 12, 28, 50, 80)
+METER_STEP = (METER_END - METER_START) // len(RADII)
+METER_SEGMENTS = 80
+METER_COLORS_START = 256
+METER_COLORS = [
+    *gradient(("165DB0", "00A8C6", "1F9D55", "E8B223", "F27126"), METER_SEGMENTS),
+    rgba("DCE4EC"),
+]
+HIT_RADIUS = RADII[0]
 LABEL_UNIT = 82
 SIGNAL_X = 400
 
-# A tiny single-stroke display alphabet, drawn as filled pixels.
-FONT = {
-    "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
-    "D": ("11110", "10001", "10001", "10001", "10001", "10001", "11110"),
-    "G": ("01111", "10000", "10000", "10111", "10001", "10001", "01111"),
-    "I": ("111", "010", "010", "010", "010", "010", "111"),
-    "L": ("10000", "10000", "10000", "10000", "10000", "10000", "11111"),
-    "N": ("10001", "11001", "10101", "10011", "10001", "10001", "10001"),
-    "R": ("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
-    "S": ("01111", "10000", "10000", "01110", "00001", "00001", "11110"),
-}
+
+def meter_layers(video):
+    """Make overlapping strips shared by every radar screen."""
+    layers = []
+    top = video.top(0)
+    for index in range(METER_SEGMENTS):
+        glyph = video.cpu.g(f"radar.gradient{index}", internal=False)
+        left = max(
+            METER_START, METER_START + index * (METER_END - METER_START) // METER_SEGMENTS - 60
+        )
+        pen = TTGlyphPen(None)
+        rectangle(pen, left, top - 11750, METER_END, top - 11250)
+        video.outlines[glyph] = pen.glyph()
+        layers.append((glyph, METER_COLORS_START + index))
+    return layers
 
 
-def label_pixels(text, x, unit):
-    for letter in text:
-        rows = FONT[letter]
-        for row, bits in enumerate(rows):
-            for col, bit in enumerate(bits):
-                if bit == "1":
-                    yield x + col * unit, row * unit
-        x += (len(rows[0]) + 1) * unit
+def install_meter(video, index, target, gradient, variations):
+    """Move the fill's right edge and the empty track's left edge in sync."""
+    top = video.top(0)
+    distance = max(abs(coord - 128) for coord in target)
+    boundary = METER_START + METER_STEP * sum(distance <= radius for radius in RADII)
 
+    def bar(name, left, right, padding=0):
+        glyph = video.cpu.g(f"radar.{name}{index}", internal=False)
+        pen = TTGlyphPen(None)
+        rectangle(pen, left, top - 11750 - padding, right, top - 11250 + padding)
+        outline = pen.glyph()
+        video.outlines[glyph] = outline
+        deltas = [(METER_STEP if x == boundary else 0, 0) for x, _ in outline.coordinates]
+        variations[glyph] = [
+            variation for radius in RADII for variation in ink_variations(deltas, target, radius)
+        ]
+        return glyph
 
-def label(pen, text, x, y, unit):
-    for left, down in label_pixels(text, x, unit):
-        rectangle(pen, left, y - down - unit, left + unit, y - down)
+    signal = bar("signal", METER_START, boundary)
+    # Cover the unused colors, including antialiased pixels at the outer edges.
+    track = bar("track", boundary, METER_END + 40, padding=40)
+    video.layers[signal] = [*gradient, (track, METER_COLORS_START + METER_SEGMENTS)]
+    return signal
 
 
 class Radar:
-    meter_colors = radar_meter.METER_COLORS
-
     def __init__(self, cpu):
         self.cpu = cpu
         self.starts = tuple(cpu.g(f"radar.start{i}") for i in range(len(TARGETS)))
@@ -106,7 +128,7 @@ class Radar:
         screens = {}
         self.variations = {}
         ring_contours = rings()
-        gradient_layers = radar_meter.shared_layers(video)
+        gradient_layers = meter_layers(video)
         colors = (14, 233, 244)
         for index, target in enumerate(TARGETS):
             target_x, target_y = target
@@ -116,7 +138,7 @@ class Radar:
             self.variations[cursor] = cursor_motion + ink_variations(
                 cursor_deltas, target, HIT_RADIUS
             )
-            signal = radar_meter.install(video, index, target, gradient_layers, self.variations)
+            signal = install_meter(video, index, target, gradient_layers, self.variations)
             bursts = fireworks(X_ORIGIN + target_x * PITCH, Y_ORIGIN + target_y * PITCH)
             row = []
             for layer, (color, burst) in enumerate(zip(colors, bursts, strict=True)):

@@ -42,8 +42,8 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$write p ++++++++[>++++++++<-]>+.;bf p;` | `OK`<br>`A` |
 | `$write f hello;cls;cat f;` | `hello` |
 | `$echo hello;bye;echo ignored;` | Only the typed input remains |
-| `$game;` or `$game 42;` | A treasure radar with a hidden target |
-| `$bow;` or `$bow 42;` | An archery range with a gold ring and a bullseye |
+| `$game radar 42;` | The signal bar fills as the crosshair approaches the treasure. |
+| `$game bow 42;` | Set `CURX=210` and `CURY=190` to hit the target through the ring. |
 | `$vga;` | `OK` and a 256 × 256 test chart |
 | `$qr https://github.com/stone-zeng/opentype-os;` | A scannable QR code for the project URL |
 | `$vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
@@ -58,14 +58,6 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
 | `$axis FLIP 0 100 0;glyph A 183C66667E666600;edit A;master 2;flip y;save;cls;type A;axis FLIP 50;type A;axis FLIP 100;type A;show A;` | The same glyph at three axis values, with the last one enlarged |
 | `$axis wght 0 100 50;new X;set 4 4;master 2;row 4 ..###...;set 4 3;set 4 5;save;cls;type X;show X;` | A cross growing from one pixel. Change `50` to adjust the length of its arms. |
-
-Enter `$game 42;` to start a treasure hunt. The shell uses the nonnegative decimal seed to calculate the treasure's position. Seeds 0–63 give 64 different positions, which repeat every 64 seeds. Use the same seed to replay a round. Omitting the seed in `$game;` selects seed 0.
-
-Use your application's font variation controls to move the crosshair. Increase `CURX` to move right and `CURY` to move down. Both range from 0 to 255 and start at 128. As you approach the treasure, the `SIGNAL` bar fills from left to right. The color font uses a blue-to-orange gradient. When the bar fills completely, the rings and grid disappear, an open chest marks the treasure, and three fireworks burst across the display. Move away to restore the radar.
-
-Enter `$bow 42;` to try archery. Increase `CURX` to shoot farther and `CURY` to raise the arc. Aim the arrowhead at the bullseye and the highest point of the curve at the center of the ring. When both line up, `HIT` appears above the range and sparks surround both targets. The fine dashed trajectory has a gradient in the color font, and its final dash joins the arrowhead. Grazing the solid upper or lower rim of the ring truncates the trajectory. Missing the ring entirely leaves it intact. The font checks the shot as you adjust the axes. There is no separate release step.
-
-Try `CURX=210` and `CURY=190` for seed 42. Each axis allows six units on either side of the ideal shot. There are 16 × 16 target combinations, and the pattern repeats every 65,536 seeds. The target coordinates range from 15 to 240 for `CURX` and 10 to 235 for `CURY`, in steps of 15. As in the treasure hunt, the seed is a nonnegative decimal integer and defaults to zero.
 
 ## Debugger views
 
@@ -94,7 +86,7 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 writable-bytecode fetch attempts per process, including blocked retries. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` (2,703 bytes) and `bf` (263 bytes) share 2,992 addressable ROM positions, including a separator between them. |
+| ROM | `sh` and `bf` share 2,992 addressable ROM positions, including a separator between them. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -158,9 +150,11 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 | `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
 | `play pixel` | Show the pixel player calibration screen. |
 | `play vector` | Show the vector player calibration screen. |
-| `game [seed]` | Display the treasure radar with an optional nonnegative decimal seed. Adjust `CURX` and `CURY` to play. |
-| `bow [seed]` | Start an archery round. Adjust range with `CURX` and arc height with `CURY`. |
+| `game radar [seed]` | Move the crosshair with `CURX` and `CURY` to find the treasure. |
+| `game bow [seed]` | Adjust range with `CURX` and arc height with `CURY` to shoot through the ring and hit the bullseye. |
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
+
+Both games accept a nonnegative decimal seed (default `0`). Radar layouts repeat every 64 seeds and archery layouts every 65,536.
 
 The players use static 128 × 96 calibration cards. Move `TIME` from 0 to 1000 to step through all 48 positions, from frame 1 to frame 48. At 12 fps the test takes four seconds. The host supplies the clock. No movies are bundled, and the shell does not yet support creating clips or recording the VM.
 

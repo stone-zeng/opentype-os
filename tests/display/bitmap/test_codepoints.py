@@ -2,10 +2,8 @@
 
 import pytest
 
-from tests.debugger.test_history import replay
-from tests.display.test_masters import first_row, pixel_ids, variable
-from tests.display.test_paint import encoded, rows
-from tests.support.terminal import A, B, screen, shape, terminal
+from tests.support.bitmap import encoded, first_row, pixel_ids, rows, variable
+from tests.support.terminal import A, B, replay, screen, shape, terminal
 
 
 @pytest.mark.parametrize(

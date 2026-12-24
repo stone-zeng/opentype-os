@@ -5,9 +5,9 @@ from hashlib import sha256
 import pytest
 
 from src.machine import brainfuck
-from src.machine.guest import assemble, image
 from src.machine.isa import BASE, BF_BANK, HIABC, SIZE, Image, addr
-from tests.support.terminal import terminal
+from src.machine.shell import ShellImage, assemble, image
+from tests.support.terminal import screen, terminal
 
 
 @pytest.mark.parametrize(
@@ -50,20 +50,17 @@ def test_forward_and_backward_branches() -> None:
 
 
 def test_compact_branches_share_targets_per_opcode() -> None:
-    program = Image()
+    program = ShellImage()
     program.mark("start")
     program.branch("J", "end")
-    program.compact_start = len(program.code)
     program.branch("T", "end")
     program.branch("T", "start")
     program.branch("&", "start")
     program.branch("T", "end")
     program.mark("end")
-    assert program.link() == "J0BT0T1&0T0"
+    assert program.link() == "J0T0T1&0T0"
     assert program.compact_targets["T"] == ["end", "start"]
     assert program.compact_targets["&"] == ["start"]
-    assert not program.is_compact(2) and program.is_compact(3)
-    assert not program.is_compact(len(program.code))
 
     program.branch("|", "unknown")
     with pytest.raises(KeyError):
@@ -80,6 +77,30 @@ def test_patched_compact_branch(machine, label, opcode, target, expected):
     value = HIABC[shell.compact_targets[opcode].index(target)]
     program = f'$write p [^{addr(BASE + operand)}"{value}$H;run p;chr 41 42;'
     assert terminal(machine, program) == "OK | " + expected
+
+
+@pytest.mark.parametrize(
+    ("label", "vector", "command"),
+    [
+        ("root", "5", "cd /;echo done;"),
+        ("video_xy", "8", "vga 1 1;"),
+        ("video_xy", "8", "vga1;"),
+        ("check_chr", "6", "chr 41;"),
+        ("check_chr", "6", "chr ;"),
+        ("check_new", "1", "new A;"),
+        ("video_color", "4", "vga 1 1 7;"),
+        ("fill", "7", "fill 1 1 2 2 3;"),
+        ("check_new", "3", "new A;"),
+    ],
+)
+def test_patched_rom_vector_matches_original(machine, label, vector, command):
+    # Writing the same byte forces dynamic decoding of the original instruction.
+    shell = assemble()
+    offset = shell.code.index(vector, shell.labels[label])
+    program = f'$write p [^{addr(BASE + offset)}"{vector}$H;run p;' + command
+    expected, _ = screen(machine, "$" + command)
+    actual, _ = screen(machine, program)
+    assert actual[-len(expected) :] == expected
 
 
 def test_invalid_programs() -> None:
@@ -113,22 +134,15 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2703
+    assert len(code) == 2499
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "43a799803e0b068bbd7b3ca0940a7722408043dff2d4c9e8e45ec9b3f5d099d0"
+        "249e6bb26f3a01e42d0f0c127edd4d6a926838cdfa81d257aaf0961184cbf69b"
     )
-    assert len(shell.labels) == 232
-    assert len(shell.fixups) == 172
+    assert not shell.fixups
     for offset, line in shell.lines.items():
         assert code.startswith(";" + line + "\0", offset)
-    assert code[1088] == "*"
-    assert {key: shell.labels[key] for key in ("input", "read", "pwd", "error", "newline")} == {
-        "input": 56,
-        "read": 57,
-        "pwd": 495,
-        "error": 980,
-        "newline": 989,
-    }
+    assert code[shell.labels["multiply"]] == "*"
+    assert code[shell.labels["read"]] == "I"
     assert image(shell)[0] == "sh".ljust(BASE, "\0") + code
 
 

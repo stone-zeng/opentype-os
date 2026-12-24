@@ -18,8 +18,7 @@ from ..display.framebuffer import Framebuffer
 from ..font.color import Color
 from ..font.ot import Assembler, GlyphSet
 from . import brainfuck
-from .guest import OutputRole, image
-from .guest import assemble as shell_image
+from .highlight import highlight_input
 from .isa import (
     ABC,
     BANKS,
@@ -34,6 +33,8 @@ from .isa import (
     ROM_BRANCHES,
     SIZE,
 )
+from .shell import OutputRole, image
+from .shell import assemble as shell_image
 
 # A field maps a value to the glyph that stores it. Glyph inputs also
 # accept a single glyph or an iterable of glyph names.
@@ -59,6 +60,20 @@ def vis(*ds: GlyphInput) -> list[str]:
 
 def field(name: str, keys: Iterable[int]) -> GlyphField:
     return {k: g(f"{name}_{k}") for k in keys}
+
+
+@cache
+def shared_scratch_lanes() -> list[GlyphField]:
+    """Byte lanes shared by CPU arithmetic, blit service, and QR scanout.
+
+    Each use restores or consumes its temporary glyphs before the next phase.
+    """
+    return [field(f"transfer{i}", range(256)) for i in range(16)]
+
+
+def arithmetic_scratch(size: int) -> GlyphField:
+    lanes = shared_scratch_lanes()
+    return {n: lanes[n // 256][n % 256] for n in range(size)}
 
 
 def move(d: GlyphField, e: GlyphField, f: Callable[[int], int] = lambda x: x) -> int:
@@ -226,7 +241,7 @@ for i, p in rom_pc.items():
     op = PROG[i]
     # Decode a compact ROM vector as the corresponding branch or call.
     # Preserve the encoded width for the fall-through and return PCs.
-    compact = op in BRANCH and shell.is_compact(i)
+    compact = op in BRANCH and i < len(shell.code)
     if compact:
         index = HIABC.find(PROG[i + 1])
         targets = shell.compact_targets[op]
@@ -981,12 +996,11 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     op("[", setreg("b", 0))
     op("]", advance(B, 1, 0))
 
-    # Numeric bank IDs continue past '9'. Retain the old four-bank
-    # aliases below '0' for short programs that use punctuation.
+    # Numeric bank IDs continue past '9'; the extra ID selects Brainfuck.
     def bank_number(value: int) -> int:
         if value == 48 + BF_BANK:
             return BF_BANK
-        return (value - 48) % (4 if value < 48 else SLOTS)
+        return (value - 48) % SLOTS
 
     op("B", copy("a", "b", bank_number))
     for c, k in [("G", "code"), ("V", "b")]:
@@ -1524,12 +1538,31 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
     )
     handlers["^"] = [seek, count]
     rules = []
-    if patched and shell.compact_start is not None:
-        # A patched instruction in this section uses the same two-byte
-        # branch encoding as the ordinary ROM decoder. Targets are indexed
-        # by the possibly patched operand, not by the original PC.
-        compact_scope = vals(rom_pc)[shell.compact_start : len(shell.code)]
-        # The same alphabet encodes high address digits and vector indices.
+    if patched:
+        shell_scope = vals(rom_pc)[: len(shell.code)]
+
+        def branch(byte: str, op: str, width: int, target: list[int]) -> None:
+            """Decode a patched vector or indexed branch using its actual width."""
+            steps = target
+            if op in "T|":
+                condition = action(
+                    [
+                        apply(shell_scope, target, [F[int(op == "T")]]),
+                        apply(shell_scope, [nxt[width]]),
+                    ],
+                    [F],
+                )
+                steps = [condition]
+            elif op == "&":
+                # The shared call handler saves PC + 3 for a long branch.
+                adjust = mutate("ret", lambda n: n + width - 3)
+                steps = [*handlers["&"], adjust, *target]
+            rules.append(apply(shell_scope, steps, [IR[ord(byte)]]))
+
+        # These bytes are short jumps in writable programs.
+        for byte, (op, label) in ROM_BRANCHES.items():
+            branch(byte, op, 1, [const(shell_scope, rom_pc[shell.labels[label]])])
+        # A patch can replace the operand as well as the opcode.
         for op, targets in shell.compact_targets.items():
             resolve = sub(
                 {
@@ -1537,22 +1570,7 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
                     for i, glyph in prefix.items()
                 }
             )
-            compact_jump = [select_target, resolve]
-            if op in "T|":
-                compact_branch = action(
-                    [
-                        apply(compact_scope, compact_jump, [F[int(op == "T")]]),
-                        apply(compact_scope, [nxt[2]]),
-                    ],
-                    [F],
-                )
-                steps = [compact_branch]
-            elif op == "&":
-                # Share the full-width link table and back up one byte.
-                steps = [*handlers["&"], mutate("ret", lambda n: n - 1), *compact_jump]
-            else:
-                steps = compact_jump
-            rules.append(apply(compact_scope, steps, [IR[ord(op)]]))
+            branch(op, op, 2, [select_target, resolve])
     for c in "T|":
         cond = action([apply(scope, [jump], [F[int(c == "T")]]), apply(scope, [nxt[3]])], [F])
         rules.append(apply(scope, [cond], [IR[ord(c)]]))
@@ -1688,131 +1706,9 @@ def render(video: Framebuffer) -> None:
         + [apply(vals(printed), [decode[0]])],
         vals(printed),
     )
-    highlight_input(glyph, separator)
+    highlight_input(a, input_colors, glyph, separator)
     video.glyphs.scanout(video)
     video.terminal.layout(output, separator, video.glyphs)
-
-
-def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
-    """Apply display-only syntax coloring after the CPU has finished."""
-
-    def literal(c: str) -> str:
-        return "literal" + str(ord(c))
-
-    def colored(prefix: str, chars: Iterable[str], role: Color) -> dict[str, str]:
-        forms = {c: glyph(f"{prefix}_{ord(c)}", c) for c in sorted(set(chars))}
-        input_colors.update(dict.fromkeys(forms.values(), role))
-        return forms
-
-    def replacement(forms: dict[str, str]) -> int:
-        return sub({literal(c): name for c, name in forms.items()})
-
-    commands = (
-        "ls",
-        "pwd",
-        "cd",
-        "mkdir",
-        "write",
-        "cat",
-        "rm",
-        "echo",
-        "run",
-        "exec",
-        "bf",
-        "qr",
-        "help",
-        "exit",
-        "bye",
-        "cls",
-    )
-    numeric = (
-        "pal",
-        "master",
-        "axis",
-        "add",
-        "sub",
-        "mul",
-        "vga",
-        "game",
-        "bow",
-        "fill",
-        "blit",
-        "dma",
-        "set",
-        "clear",
-        "shift",
-        "row",
-    )
-    commands += ("liga", "salt", "ord", "chr", "map", "play")
-    commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
-    space = literal(" ")
-    gap = glyph("input_gap", " ")
-    # Propagate across spaces at a command boundary without changing their
-    # appearance or the bytes consumed by the guest.
-    a.add(
-        [a.rule(space, const(space, gap), back=[["prompt", separator, gap]])],
-        visible=[],
-    )
-    command = colored("command", "".join(commands), Color.COMMAND)
-    replace_command = replacement(command)
-    a.add(
-        [
-            chain(
-                [literal(c) for c in word],
-                [(i, replace_command) for i in range(len(word))],
-                back=[["prompt", separator, gap]],
-                ahead=[[literal(" "), separator, "divider"]],
-            )
-            for word in commands
-        ],
-        visible=[],
-    )
-
-    def after(word: str) -> list[GlyphSet]:
-        return [space, *[command[c] for c in reversed(word)]]
-
-    def arguments(forms: dict[str, str], contexts: Iterable[list[GlyphSet]]) -> list[BaseTable]:
-        action = replacement(forms)
-        subjects = [literal(c) for c in forms]
-        return [a.rule(subjects, action, back=context) for context in contexts]
-
-    printable = [chr(k) for k in range(33, 127) if k != 59]
-    number = colored("number", "0123456789+-", Color.NUMBER)
-    filename = colored("filename", printable, Color.FILENAME)
-    write_filename = colored("write_filename", printable, Color.FILENAME)
-    text = colored("text", [*printable, " "], Color.TEXT)
-
-    rules = arguments(
-        number,
-        [
-            *[after(word) for word in numeric],
-            [vals(number)],
-            [space, vals(number)],
-        ],
-    )
-    files = ("mkdir", "cat", "cd", "rm", "run", "exec", "show", "new", "edit", "save", "dump")
-    rules += arguments(filename, [*[after(word) for word in files], [vals(filename)]])
-    rules += arguments(
-        write_filename,
-        [
-            *[after(word) for word in ("write", "glyph", "bf", "liga", "salt", "map")],
-            [vals(write_filename)],
-        ],
-    )
-    rules += arguments(
-        text,
-        [
-            after("qr"),
-            after("ord"),
-            after("chr"),
-            after("echo"),
-            after("type"),
-            after("flip"),
-            [space, vals(write_filename)],
-            [vals(text)],
-        ],
-    )
-    a.add(rules, visible=[])
 
 
 def target_address(target: GlyphField) -> tuple[int, int, GlyphField]:
@@ -1999,7 +1895,7 @@ def patch_router(standard: int, replace: int) -> list[BaseTable]:
                 if (
                     not d
                     or op == "^"
-                    or (op in BRANCH and (d == 1 or not shell.is_compact(n)))
+                    or (op in BRANCH and (d == 1 or n >= len(shell.code)))
                     or (d == 1 and op in IMM)
                 ):
                     first[j % STRIDE].append(p)
@@ -2030,7 +1926,7 @@ assert len(order) == len(reg) and set(order) == set(reg)
 
 def word_add() -> int:
     # Fixed arithmetic operations restore their lanes before another operation starts.
-    wide = field("arith", range(512))
+    wide = arithmetic_scratch(512)
     carry = table(
         [
             chain(
@@ -2064,7 +1960,7 @@ def word_add() -> int:
 def decimal_shift(divide: bool) -> int:
     # Long division goes from MSB to LSB. Scaling runs in the other
     # direction. A temporary glyph holds the byte and its carry together.
-    wide = field("arith", range(2560))
+    wide = arithmetic_scratch(2560)
     steps = []
     keys = word[::-1] if divide else word
     for i, key in enumerate(keys):

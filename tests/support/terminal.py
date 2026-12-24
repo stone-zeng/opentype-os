@@ -2,9 +2,7 @@
 
 from collections import defaultdict
 
-import uharfbuzz as hb
-
-from tests.support import framebuffer as fb
+from tests.support.fonts import glyph_run, instance
 
 PITCH = 600
 LEADING = 1300
@@ -17,30 +15,20 @@ def shape(machine, text, features=None):
     """Check both faces and keep absolute positions after advancing the pen."""
     tt, _, mono, color = machine
 
-    def one(font):
-        buf = hb.Buffer()
-        buf.add_str(text)
-        buf.guess_segment_properties()
-        hb.shape(font, buf, features)
-        x = y = 0
-        result = []
-        for info, pos in zip(buf.glyph_infos, buf.glyph_positions, strict=True):
-            result.append(
-                (
-                    tt.getGlyphName(info.codepoint),
-                    x + pos.x_offset,
-                    y + pos.y_offset,
-                    pos.x_advance,
-                    pos.y_advance,
-                )
-            )
-            x += pos.x_advance
-            y += pos.y_advance
-        return result
-
-    result = one(mono)
-    assert result == one(color)
+    run = glyph_run(mono, text, features)
+    assert run == glyph_run(color, text, features)
+    x = y = 0
+    result = []
+    for gid, _, advance, vertical, dx, dy in run:
+        result.append((tt.getGlyphName(gid), x + dx, y + dy, advance, vertical))
+        x += advance
+        y += vertical
     return result
+
+
+def replay(machine, text, position, features=None, step=65):
+    """Shape an input prefix at a particular user instruction budget."""
+    return shape(instance(machine, HIST=position, STEP=step), text, features)
 
 
 def screen(machine, text):
@@ -99,8 +87,8 @@ def screen(machine, text):
 def terminal(machine, program):
     """Represent each custom character by its bracketed hex bitmap."""
     tt, _, mono, color = machine
-    result = fb.shape(mono, program)
-    assert result == fb.shape(color, program)
+    result = glyph_run(mono, program, {"calt": False})
+    assert result == glyph_run(color, program, {"calt": False})
     text = []
     parts = []
     for gid, _, advance, _, dx, dy in result:

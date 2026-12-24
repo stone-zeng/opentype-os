@@ -2,8 +2,9 @@
 
 from types import ModuleType
 
-from ..font.morph import LEVELS
-from .paint_codec import symbol_lane
+from .codec import symbol_lane
+
+LEVELS = 16
 
 
 class Axis:

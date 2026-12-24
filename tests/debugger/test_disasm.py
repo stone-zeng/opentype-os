@@ -2,8 +2,8 @@
 
 import pytest
 
-from src.machine.guest import assemble
 from src.machine.isa import BASE, addr
+from src.machine.shell import assemble
 from tests.support.terminal import debug_rows
 
 

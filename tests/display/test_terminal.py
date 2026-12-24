@@ -46,13 +46,13 @@ def test_exit_stops_without_an_extra_prompt(machine):
     assert rows == ["$ echo before", "> before", "$ exit"]
 
 
-def test_unaffected_text_and_legacy_option(machine):
+def test_unaffected_text_and_compact_option(machine):
     plain = shape(machine, "ordinary text;")
     assert not any(name.startswith("tty.") for name, *_ in plain)
-    legacy = shape(machine, "$echo hello;", {"calt": False})
-    assert not any(name.startswith("tty.") for name, *_ in legacy)
-    assert next(name for name, _, _, advance, _ in legacy if advance) == "prompt"
-    assert any(name == "divider" for name, *_ in legacy)
+    compact = shape(machine, "$echo hello;", {"calt": False})
+    assert not any(name.startswith("tty.") for name, *_ in compact)
+    assert next(name for name, _, _, advance, _ in compact if advance) == "prompt"
+    assert any(name == "divider" for name, *_ in compact)
 
 
 def test_video_panel_does_not_overlap_terminal(machine):

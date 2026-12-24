@@ -84,9 +84,9 @@ class QRDisplay:
 
     def scanout(self, video) -> None:
         c = video.cpu
-        data = c.field("qr.code", range(256))
+        data, work = video.transfer[:2]
         encoding.pack(c, self.start, self.payload, data)
-        encoding.encode(c, data)
+        encoding.encode(c, data, work)
         scanout.scanout(video, data, self.start)
 
     def position(self, font):

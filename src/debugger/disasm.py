@@ -262,7 +262,7 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
         outputs.update({tag: (row + 3, n, "OP") for n, tag in opcode.items()})
         # Suppress the unused tail of the window before any marks become bases.
         indexed = [opcode[ord(ch)] for ch in BRANCH]
-        compact = [p for p, n in rom.items() if c.shell.is_compact(n)]
+        compact = [p for p, n in rom.items() if n < len(c.shell.code)]
         branch = [*indexed, opcode[ord("^")]]
         immediate = [opcode[ord(ch)] for ch in IMM] + [aliases[ord("0")]]
         drop = c.multi({v: [] for v in c.vis(first, second)}, tag=None)

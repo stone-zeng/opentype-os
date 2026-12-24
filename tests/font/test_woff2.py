@@ -6,20 +6,13 @@ import pytest
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import COLOR_FONT, MONO_FONT
+from tests.support.fonts import COLOR_FONT, MONO_FONT, glyph_run
 
 
 def shape(data: bytes, text: str, variations: dict[str, float]) -> list[tuple]:
     font = hb.Font(hb.Face(data))
     font.set_variations(variations)
-    buffer = hb.Buffer()
-    buffer.add_str(text)
-    buffer.guess_segment_properties()
-    hb.shape(font, buffer)
-    return [
-        (info.codepoint, info.cluster, pos.x_advance, pos.y_advance, pos.x_offset, pos.y_offset)
-        for info, pos in zip(buffer.glyph_infos, buffer.glyph_positions, strict=True)
-    ]
+    return glyph_run(font, text)
 
 
 @pytest.mark.parametrize("source", [MONO_FONT, COLOR_FONT], ids=["monochrome", "color"])
@@ -67,7 +60,8 @@ def test_woff2_matches_ttf(source) -> None:
         for text, variations in (
             ("$echo hello;echo world;", {}),
             ("$echo hello;echo world;", {"HIST": 1}),
-            ("$game;", {"CURX": 0, "CURY": 255}),
+            ("$game radar 42;", {"CURX": 0, "CURY": 255}),
+            ("$game bow 53279;", {"CURX": 112, "CURY": 146}),
             ("$play pixel;", {"TIME": 250}),
             ("$play vector;", {"TIME": 1000}),
         ):

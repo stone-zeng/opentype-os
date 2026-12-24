@@ -1,36 +1,8 @@
 """Shape the same input at different HIST positions in both fonts."""
 
 import pytest
-import uharfbuzz as hb
 
-from tests.support.terminal import shape
-
-
-def replay(machine, text, position, features=None, step=65):
-    # Share the immutable faces without changing the session's default fonts.
-    tt, tt_color, mono, color = machine
-    fonts = hb.Font(mono.face), hb.Font(color.face)
-    for font in fonts:
-        font.set_variations({"HIST": position, "STEP": step})
-    return shape((tt, tt_color, *fonts), text, features)
-
-
-def test_variation_axes(fonts):
-    expected = [
-        ("HIST", 33, 33),
-        ("STEP", 65, 65),
-        ("CURX", 128, 255),
-        ("CURY", 128, 255),
-        ("TIME", 0, 1000),
-    ]
-    for font in fonts:
-        axes = font["fvar"].axes
-        records = font["STAT"].table.DesignAxisRecord.Axis
-        for axis, record, (tag, default, limit) in zip(axes, records, expected, strict=True):
-            assert axis.axisTag == record.AxisTag == tag
-            assert (axis.minValue, axis.defaultValue, axis.maxValue) == (0, default, limit)
-            assert font["name"].getDebugName(axis.axisNameID)
-            assert font["name"].getDebugName(record.AxisNameID)
+from tests.support.terminal import replay, shape
 
 
 @pytest.mark.parametrize(

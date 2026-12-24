@@ -2,37 +2,8 @@
 
 import pytest
 
+from tests.support.bitmap import encoded, rows
 from tests.support.terminal import screen, shape, terminal
-
-ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-
-
-def encoded(palette, rows):
-    """Independently encode palette and two 8 × 8 bit planes for disk."""
-    assert len(palette) == 3 and len(rows) == 8 and all(len(row) == 8 for row in rows)
-    values = {".": 0, "#": 1, "1": 1, "2": 2, "3": 3}
-    planes = []
-    for bit in (0, 1):
-        nibbles = []
-        for row in rows:
-            for half in (row[:4], row[4:]):
-                value = 0
-                for char in half:
-                    value = value * 2 + ((values[char] >> bit) & 1)
-                nibbles.append(value)
-        digits = []
-        for i in range(0, 15, 3):
-            a, b, c = nibbles[i : i + 3]
-            digits.extend((ALPHABET[a * 4 + (b >> 2)], ALPHABET[c * 4 + (b & 3)]))
-        digits.append(ALPHABET[nibbles[15]])
-        planes.append("".join(digits))
-    result = "!" + "".join(f"{color:02X}" for color in palette) + "".join(planes)
-    assert len(result) == 29
-    return result
-
-
-def rows(first):
-    return [first, *(["........"] * 7)]
 
 
 def test_palette_row_and_saved_file(machine):
@@ -105,8 +76,8 @@ def test_inline_pixels_have_colors_and_positions(machine):
         for x in range(8)
     ]
 
-    legacy = shape(machine, program, {"calt": False})
-    glyphs = [(name, advance) for name, _, _, advance, _ in legacy if name.startswith("paint.")]
+    compact = shape(machine, program, {"calt": False})
+    glyphs = [(name, advance) for name, _, _, advance, _ in compact if name.startswith("paint.")]
     expected = []
     for i in range(64):
         y, x = divmod(i, 8)

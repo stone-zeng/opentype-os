@@ -38,8 +38,8 @@ $write greeting hello;cat greeting;
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;`——绘制爱心并将其复制到屏幕另一位置。
 - `$play pixel;` 或 `$play vector;`——显示像素或矢量播放器的校准画面。
 - `$qr https://github.com/stone-zeng/opentype-os;`——显示本仓库的二维码。
-- `$game 42;`——调整字体变体轴 `CURX` 和 `CURY` 寻找宝藏，换个种子就能再玩一局。
-- `$bow 42;`——调节 `CURX` 将箭尖对准靶心，再用 `CURY` 让弧顶穿过金环中心。
+- `$game radar 42;`——用 `CURX` 和 `CURY` 移动光标寻找宝藏。
+- `$game bow 42;`——调节射程和弧高，让箭穿过金环、射中靶心。
 
 [视频播放器](docs/display.zh.md#视频播放器)仍在开发中。调节 `TIME` 轴（0–1000）可以看到帧号和进度条变化，校准图保持静止。
 

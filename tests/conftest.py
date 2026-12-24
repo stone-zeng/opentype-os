@@ -30,10 +30,5 @@ def machine(fonts):
 
 
 @pytest.fixture(scope="session")
-def machine_font(fonts) -> tuple[bytes, list[str]]:
-    return font_data(MONO_FONT), fonts[0].getGlyphOrder()
-
-
-@pytest.fixture(scope="session")
 def color_font(fonts):
     return fonts[1]

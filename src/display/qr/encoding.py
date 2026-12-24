@@ -67,13 +67,12 @@ def pack(c: ModuleType, start: str, payload: dict[int, str], data: dict[int, str
     c.multi({v: [] for v in high.values()})
 
 
-def encode(c: ModuleType, data: dict[int, str]) -> None:
+def encode(c: ModuleType, data: dict[int, str], work: dict[int, str]) -> None:
     """Append the QR block's parity to a run of data-byte glyphs.
 
     The input is either absent or exactly one complete block. Glyphs outside
     the data field are ignored when locating and dividing the work stream.
     """
-    work = c.field("qr.ecc.work", range(256))
     values = c.vals(work)
 
     # Preserve the payload and construct a parallel polynomial. The filter

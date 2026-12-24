@@ -7,9 +7,9 @@ from math import ceil, floor
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-from ..font.color import gradient
-from .archery_art import PIXEL
-from .radar_ink import axis_terms, normalize
+from ...font.color import gradient
+from .bow_art import PIXEL
+from .variations import axis_terms, normalize
 
 LAUNCH = (2400, 9100)
 SEGMENTS = 20

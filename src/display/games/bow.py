@@ -2,10 +2,10 @@
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-from ..font.color import rgba
-from . import archery_art as art
-from . import archery_trail as trail
-from .radar_ink import ink_glyph, ink_variations
+from ...font.color import rgba
+from . import bow_art as art
+from . import trail
+from .variations import ink_glyph, ink_variations
 
 # Two independent four-bit coordinates. Adjacent hit bands never overlap.
 RANGES = range(15, 241, 15)
@@ -39,7 +39,7 @@ def celebration(top, reach, height):
     return ink_glyph((), rects, top)
 
 
-class Archery:
+class Bow:
     def __init__(self, cpu):
         self.starts = tuple(cpu.g(f"bow.range{x}") for x in RANGES)
         self.heights = tuple(cpu.g(f"bow.height{y}") for y in HEIGHTS)

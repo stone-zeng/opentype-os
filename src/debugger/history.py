@@ -2,26 +2,11 @@
 
 from types import ModuleType
 
-from fontTools.fontBuilder import FontBuilder
 from fontTools.ttLib import TTFont
 from fontTools.varLib import featureVars
 
-from ..display.video.codec import TIME_MAX
-
-# Each axis reserves its maximum for unrestricted execution.
+# Each replay axis reserves its maximum for unrestricted execution.
 ALL = 33
-
-
-def setup_axes(font: FontBuilder, user_steps: int) -> None:
-    axes = [
-        ("HIST", ALL, ALL, "History"),
-        ("STEP", user_steps + 1, user_steps + 1, "User steps"),
-        ("CURX", 255, 128, "Cursor X"),
-        ("CURY", 255, 128, "Cursor Y"),
-        ("TIME", TIME_MAX, 0, "Playback time"),
-    ]
-    font.setupFvar([(tag, 0, default, limit, name) for tag, limit, default, name in axes], [])
-    font.setupStat([{"tag": tag, "name": name} for tag, _, _, name in axes])
 
 
 def install(font: TTFont) -> None:
@@ -49,8 +34,9 @@ def install(font: TTFont) -> None:
     # FeatureVariations uses the first match. Test pairs before falling back
     # to a single axis, then leave the default feature empty for normal runs.
     indices = feature.LookupListIndex
-    histories = list(axis(0, indices[:ALL]))
-    steps = list(axis(1, indices[ALL:]))
+    tags = [a.axisTag for a in font["fvar"].axes]
+    histories = list(axis(tags.index("HIST"), indices[:ALL]))
+    steps = list(axis(tags.index("STEP"), indices[ALL:]))
     for h, prefix in histories:
         for s, budget in steps:
             select([h, s], [prefix, budget])
