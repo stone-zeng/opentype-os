@@ -5,8 +5,8 @@ from types import ModuleType
 from fontTools.otlLib.builder import buildAnchor, buildLookup, buildMarkBasePosSubtable
 from fontTools.ttLib import TTFont
 
-from .color import Color
-from .outlines import ADVANCE
+from ..font.color import Color
+from ..font.outlines import ADVANCE
 
 COLUMNS = 48
 ROWS = 16

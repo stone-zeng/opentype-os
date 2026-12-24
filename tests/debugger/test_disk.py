@@ -2,10 +2,7 @@
 
 from string import ascii_letters
 
-import test_terminal as tty
-from test_debugger import debug_rows
-
-machine = tty.machine
+from tests.support.terminal import debug_rows
 
 
 def entry(rows, bank):

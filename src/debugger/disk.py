@@ -1,7 +1,7 @@
 """Display the writable VFS banks without changing their contents."""
 
-from .color import Color
-from .framebuffer import Framebuffer
+from ..display.framebuffer import Framebuffer
+from ..font.color import Color
 
 TAG = "ss03"
 

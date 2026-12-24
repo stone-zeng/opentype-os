@@ -13,10 +13,11 @@ from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, b
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import newTable
 
-from . import color, editor
+from ..font import color
+from ..font.ot import ot, record
+from . import editor
 from .blitter import transfers
 from .dma import BitmapDMA
-from .ot import ot, record
 from .terminal import Terminal
 
 SIDE = 256

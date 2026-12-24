@@ -1,17 +1,18 @@
 """Build the OpenType OS font and its native GSUB machine."""
 
 from importlib import reload
-from pathlib import Path
 from shutil import copyfile
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-from . import color, native, outlines
-from .framebuffer import Framebuffer
+from . import ROOT
+from .display.framebuffer import Framebuffer
+from .font import color, outlines
+from .machine import native
 
-OUTPUT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
+OUTPUT = ROOT / "build" / "opentype-os.ttf"
 COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")
 # 2026-12-23 20:00 UTC+8 in the OpenType epoch.
 TIMESTAMP = 3_880_872_000

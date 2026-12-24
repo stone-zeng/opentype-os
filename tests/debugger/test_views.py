@@ -3,19 +3,14 @@
 from itertools import combinations
 
 import pytest
-import test_terminal as tty
 
-from src.isa import addr
+from src.machine.isa import addr
+from tests.support import terminal as tty
+from tests.support.terminal import debug_rows, layout
 
-machine = tty.machine
 shape = tty.shape
 
 VIEWS = ("ss01", "ss02", "ss03", "ss04", "ss05")
-
-
-def layout(machine, text, view):
-    """Shape both faces and return the visible, positioned debugger cells."""
-    return shape(machine, text, {view: True})
 
 
 @pytest.mark.parametrize("view", VIEWS)
@@ -34,25 +29,6 @@ def test_debugger_features_are_opt_in(machine):
 def test_shutdown_removes_the_debugger(machine, view):
     for text in ("~vga;echo hi;bye;ls;", "~run sh;exit;bye;echo ignored;"):
         assert layout(machine, text, view) == shape(machine, text)
-
-
-def debug_rows(machine, text, view):
-    """Decode positioned character ink, rejecting overlapping debugger cells."""
-    rows = {}
-    for name, x, y, advance, y_advance in layout(machine, text, view):
-        if not name.startswith("tty.ink.debug."):
-            continue
-        assert advance == y_advance == 0
-        assert x % tty.PITCH == y % tty.LEADING == 0
-        col, row = x // tty.PITCH, -y // tty.LEADING
-        assert 0 <= col < 48 and 0 <= row < 16
-        cells = rows.setdefault(row, {})
-        assert col not in cells, (row, col, name)
-        cells[col] = chr(int(name.rsplit(".", 1)[1]))
-    return {
-        row: "".join(cells.get(col, " ") for col in range(max(cells) + 1))
-        for row, cells in rows.items()
-    }
 
 
 def test_ram_snapshot_shows_two_processes_and_all_forty_bytes(machine):

@@ -1,13 +1,10 @@
 """Exercise live PCs, saved stop addresses and the instruction window."""
 
 import pytest
-import test_terminal as tty
-from test_debugger import debug_rows
 
-from src.guest import assemble
-from src.isa import BASE, addr
-
-machine = tty.machine
+from src.machine.guest import assemble
+from src.machine.isa import BASE, addr
+from tests.support.terminal import debug_rows
 
 
 def test_disassembly_waiting_receiver(machine):

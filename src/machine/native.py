@@ -1,4 +1,4 @@
-"""Single-shape TypeOS processor. The first glyph of the live frame is the PC.
+"""Single-shape OpenType OS processor. The first glyph of the live frame is the PC.
 
 All instruction handlers are nested GSUB lookups. Only time-independent
 decoding of the initial ROM is done at build time. Guest comparisons,
@@ -13,13 +13,13 @@ from typing import Any
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from . import debug_disasm, debugger
-from .color import Color
-from .framebuffer import Framebuffer
+from .. import debugger
+from ..display.framebuffer import Framebuffer
+from ..font.color import Color
+from ..font.ot import Assembler, GlyphSet
 from .guest import OutputRole, image
 from .guest import assemble as shell_image
 from .isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, POOL, SIZE
-from .ot import Assembler, GlyphSet
 
 # A field maps a value to the glyph that stores it. Glyph inputs also
 # accept a single glyph or an iterable of glyph names.
@@ -751,7 +751,7 @@ def advance(d: GlyphField, delta: int, *stops: int) -> int:
     )
 
 
-def assemble(video: Framebuffer, stops: debug_disasm.StopAddresses) -> int:
+def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     handlers = {}
 
     def op(ch: str, *steps: int) -> None:
@@ -985,7 +985,7 @@ def boot(video: Framebuffer) -> None:
 
 def run(video: Framebuffer) -> None:
     boot(video)
-    stops = debug_disasm.StopAddresses(video.cpu)
+    stops = debugger.StopAddresses(video.cpu)
     cycle = assemble(video, stops)
     schedule(cycle, video)
     debugger.install(video, stops)

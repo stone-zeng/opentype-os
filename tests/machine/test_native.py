@@ -1,20 +1,7 @@
 """Run Native programs through HarfBuzz and inspect the rendered glyphs."""
 
-from pathlib import Path
-
 import pytest
 import uharfbuzz as hb
-from fontTools.ttLib import TTFont
-
-FONT = Path(__file__).resolve().parent.parent / "build" / "opentype-os.ttf"
-
-
-@pytest.fixture(scope="module")
-def machine_font() -> tuple[bytes, list[str]]:
-    font = TTFont(FONT)
-    glyphs = font.getGlyphOrder()
-    font.close()
-    return FONT.read_bytes(), glyphs
 
 
 def run_machine(text: str, machine_font: tuple[bytes, list[str]]) -> str:

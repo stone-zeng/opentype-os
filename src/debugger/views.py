@@ -1,14 +1,14 @@
 """Display-only snapshots of the running OpenType machine."""
 
-from . import debug_disasm, debug_disk
-from .color import Color
-from .framebuffer import Framebuffer
-from .outlines import ADVANCE
+from ..display.framebuffer import Framebuffer
+from ..font.color import Color
+from ..font.outlines import ADVANCE
+from . import disasm, disk
 
 CPU, RAM, DISK, DISASM, IPC = VIEWS = ("ss01", "ss02", "ss03", "ss04", "ss05")
 
 
-def install(video: Framebuffer, stops: debug_disasm.StopAddresses) -> None:
+def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
     """Capture state after scheduling, before the terminal consumes it."""
     c, tty = video.cpu, video.terminal
     a = c.a
@@ -117,8 +117,8 @@ def install(video: Framebuffer, stops: debug_disasm.StopAddresses) -> None:
         tag=IPC,
     )
 
-    disk = debug_disk.capture(video, modes[DISK], chars, digits)
-    disasm = debug_disasm.capture(video, modes[DISASM], stops, digits)
+    disk_snapshot = disk.capture(video, modes[DISK], chars, digits)
+    disasm_snapshot = disasm.capture(video, modes[DISASM], stops, digits)
     # Status tags replace the PCs, so read the instruction bytes first.
     instruction_status = capture_status(video, modes[DISASM], DISASM)
     status_tags = capture_status(video, modes[IPC], IPC)
@@ -226,8 +226,8 @@ def install(video: Framebuffer, stops: debug_disasm.StopAddresses) -> None:
     panels = {
         modes[CPU]: cpu_labels,
         modes[RAM]: labels,
-        modes[DISK]: debug_disk.render(video, disk, text),
-        modes[DISASM]: debug_disasm.render(video, disasm, text, instruction_status),
+        modes[DISK]: disk.render(video, disk_snapshot, text),
+        modes[DISASM]: disasm.render(video, disasm_snapshot, text, instruction_status),
         modes[IPC]: ipc_labels,
     }
     c.multi(panels, tag=VIEWS)

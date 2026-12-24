@@ -4,8 +4,8 @@ from hashlib import sha256
 
 import pytest
 
-from src.guest import assemble, image
-from src.isa import BASE, SIZE, Image, addr
+from src.machine.guest import assemble, image
+from src.machine.isa import BASE, SIZE, Image, addr
 
 
 @pytest.mark.parametrize(

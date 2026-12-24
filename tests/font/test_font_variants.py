@@ -1,6 +1,5 @@
 """Keep the monochrome and color font variants behaviorally equivalent."""
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -9,9 +8,8 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-BUILD = Path(__file__).resolve().parent.parent / "build"
-MONO_FONT = BUILD / "opentype-os.ttf"
-COLOR_FONT = BUILD / "opentype-os-colr.ttf"
+from tests.support.fonts import BUILD, COLOR_FONT, MONO_FONT, font_data
+
 SOURCE_FONT = BUILD.parent / "assets" / "GeistMono-Regular.ttf"
 BOLD_FONT = BUILD.parent / "assets" / "GeistMono-Bold.ttf"
 
@@ -21,12 +19,6 @@ def outline(font: TTFont, name: str) -> tuple[object, ...]:
     pen = DecomposingRecordingPen(glyphs)
     glyphs[name].draw(pen)
     return tuple(pen.value)
-
-
-@pytest.fixture(scope="module")
-def fonts() -> Iterator[tuple[TTFont, TTFont]]:
-    with TTFont(MONO_FONT) as mono, TTFont(COLOR_FONT) as color:
-        yield mono, color
 
 
 def test_font_tables_and_metrics(fonts: tuple[TTFont, TTFont]) -> None:
@@ -115,7 +107,7 @@ def test_multicharacter_glyph_composition(
 
 
 def shape(path: Path, font: TTFont, text: str) -> list[tuple[str, int, int, int, int, int]]:
-    hb_font = hb.Font(hb.Face(path.read_bytes()))  # type: ignore
+    hb_font = hb.Font(hb.Face(font_data(path)))  # type: ignore
     buffer = hb.Buffer()  # type: ignore
     buffer.add_str(text)
     buffer.guess_segment_properties()

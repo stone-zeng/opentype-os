@@ -1,0 +1,1 @@
+"""Framebuffer and display components."""

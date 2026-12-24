@@ -136,13 +136,6 @@ A glyph name is one character. Draft coordinates run from 1 to 8 from the top le
 | `dump [A]` | Print the hex digits of the draft or a saved glyph. |
 | `save [B]` | Write the draft back to its file or save a copy under another name. |
 
-## Development
-
-```sh
-uv run ruff format .
-uv run ruff check .
-```
-
 ## License
 
 The font uses outlines from [Geist Mono](https://github.com/vercel/geist-font) and is licensed under the [SIL Open Font License 1.1](OFL.txt). The remaining code is licensed under the [MIT License](LICENSE).

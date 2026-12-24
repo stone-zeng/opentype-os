@@ -1,38 +1,9 @@
 """Exercise user-defined type through the two compiled fonts."""
 
 import pytest
-import test_framebuffer as fb
 
-machine = fb.machine
-
-A = "183C66667E666600"
-B = "7C66667C66667C00"
-
-
-def terminal(machine, program):
-    """Represent each custom character by its bracketed hex bitmap."""
-    tt, _, mono, color = machine
-    result = fb.shape(mono, program)
-    assert result == fb.shape(color, program)
-    text = []
-    parts = []
-    for gid, _, advance, _, dx, dy in result:
-        name = tt.getGlyphName(gid)
-        assert name not in {"videoMargin", "more", "overrun", "watchdog", "full", "invalid"}
-        if name.startswith("bitmap"):
-            index, value = map(int, name.removeprefix("bitmap").split("_"))
-            assert index == len(parts)
-            assert (advance, dx, dy) == (600 if index == 15 else 0, 0, 0)
-            parts.append(f"{value:X}")
-            if index == 15:
-                text.append("[" + "".join(parts) + "]")
-                parts.clear()
-        elif name.startswith("dout"):
-            text.append(chr(int(name[4:].split(".")[0])))
-        elif name == "separator":
-            text.append(" | ")
-    assert not parts
-    return "".join(text)
+from tests.support import framebuffer as fb
+from tests.support.terminal import A, B, terminal
 
 
 def test_mixed_text(machine):

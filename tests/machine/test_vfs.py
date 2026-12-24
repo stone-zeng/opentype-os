@@ -3,12 +3,10 @@
 from string import ascii_letters
 
 import pytest
-import test_framebuffer as fb
-from test_type import A, B, terminal
 
-from src.isa import BANKS, POOL
+from src.machine.isa import BANKS, POOL
+from tests.support.terminal import A, B, terminal
 
-machine = fb.machine
 NAMES = ascii_letters[: BANKS - 1]
 GLYPHS = ascii_letters[: POOL // 16]
 FULL_POOL = "~" + "".join(f"glyph {name} {A};" for name in GLYPHS)

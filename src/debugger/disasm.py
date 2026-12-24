@@ -3,9 +3,9 @@
 from collections import defaultdict
 from types import ModuleType
 
-from .color import Color
-from .framebuffer import Framebuffer
-from .isa import BRANCH, IMM
+from ..display.framebuffer import Framebuffer
+from ..font.color import Color
+from ..machine.isa import BRANCH, IMM
 
 TAG = "ss04"
 

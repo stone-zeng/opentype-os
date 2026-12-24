@@ -1,29 +1,21 @@
 """Check input and output highlighting after shaping."""
 
-from collections.abc import Iterator
-from pathlib import Path
-
 import pytest
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-FONT = Path(__file__).resolve().parent.parent / "build" / "opentype-os-colr.ttf"
+from tests.support.fonts import COLOR_FONT as FONT
+from tests.support.fonts import font_data
 
 
-@pytest.fixture(scope="module")
-def font() -> Iterator[TTFont]:
-    with TTFont(FONT) as result:
-        yield result
-
-
-def shaped(text: str, font: TTFont) -> list[tuple[str, int]]:
-    hb_font = hb.Font(hb.Face(FONT.read_bytes()))  # type: ignore
+def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
+    hb_font = hb.Font(hb.Face(font_data(FONT)))  # type: ignore
     buffer = hb.Buffer()  # type: ignore
     buffer.add_str(text)
     buffer.guess_segment_properties()
     hb.shape(hb_font, buffer, {"calt": False})  # type: ignore
     return [
-        (font.getGlyphName(info.codepoint), position.x_advance)
+        (color_font.getGlyphName(info.codepoint), position.x_advance)
         for info, position in zip(buffer.glyph_infos, buffer.glyph_positions, strict=True)
     ]
 
@@ -130,16 +122,16 @@ def shaped(text: str, font: TTFont) -> list[tuple[str, int]]:
     ],
 )
 def test_input_roles_and_outlines(
-    text: str, runs: list[tuple[str, int | None]], font: TTFont
+    text: str, runs: list[tuple[str, int | None]], color_font: TTFont
 ) -> None:
-    glyphs = shaped(text, font)
+    glyphs = shaped(text, color_font)
     names = [name for name, _ in glyphs]
     start, end = names.index("prompt") + 1, names.index("divider")
     visible = [(name, advance) for name, advance in glyphs[start:end] if advance]
     expected = [(char, role) for part, role in runs for char in part]
     assert len(visible) == len(expected)
-    colr = font["COLR"].ColorLayers
-    glyf = font["glyf"]
+    colr = color_font["COLR"].ColorLayers
+    glyf = color_font["glyf"]
     for (name, advance), (char, role) in zip(visible, expected, strict=True):
         assert advance == 600
         layers = colr.get(name)
@@ -171,34 +163,34 @@ def test_input_roles_and_outlines(
         "mul",
     ],
 )
-def test_command_names_are_highlighted(command: str, font: TTFont) -> None:
-    names = [name for name, advance in shaped(f"~{command};", font) if advance]
+def test_command_names_are_highlighted(command: str, color_font: TTFont) -> None:
+    names = [name for name, advance in shaped(f"~{command};", color_font) if advance]
     start, end = names.index("prompt") + 1, names.index("input_separator")
     assert len(names[start:end]) == len(command)
-    assert all(font["COLR"].ColorLayers[name][0].colorID == 1 for name in names[start:end])
+    assert all(color_font["COLR"].ColorLayers[name][0].colorID == 1 for name in names[start:end])
 
 
 @pytest.mark.parametrize("text", ["add 3 4;", "x~echo 12;", "  x~add 3 4;", "plain;echo hi;"])
-def test_plain_text_has_no_highlight(text: str, font: TTFont) -> None:
-    glyphs = shaped(text, font)
+def test_plain_text_has_no_highlight(text: str, color_font: TTFont) -> None:
+    glyphs = shaped(text, color_font)
     names = [name for name, _ in glyphs]
     assert "prompt" not in names
-    assert not (set(names) & set(font["COLR"].ColorLayers))
+    assert not (set(names) & set(color_font["COLR"].ColorLayers))
     assert sum(advance for _, advance in glyphs) == 600 * len(text)
 
 
-def test_leading_spaces_before_prompt_are_preserved(font: TTFont) -> None:
-    glyphs = shaped("  ~ echo hi;", font)
+def test_leading_spaces_before_prompt_are_preserved(color_font: TTFont) -> None:
+    glyphs = shaped("  ~ echo hi;", color_font)
     visible = [(name, advance) for name, advance in glyphs if advance]
     assert visible[:3] == [("literal32", 600), ("literal32", 600), ("prompt", 600)]
 
 
-def output_glyphs(text: str, font: TTFont) -> list[tuple[str, int | None]]:
+def output_glyphs(text: str, color_font: TTFont) -> list[tuple[str, int | None]]:
     """Return each visible output glyph and its COLR palette index."""
-    infos = shaped(text, font)
+    infos = shaped(text, color_font)
     divider = next(i for i, (name, _) in enumerate(infos) if name == "divider")
     result: list[tuple[str, int | None]] = []
-    colors = font["COLR"].ColorLayers
+    colors = color_font["COLR"].ColorLayers
     for name, advance in infos[divider + 1 :]:
         if not advance:
             continue
@@ -216,9 +208,9 @@ def output_glyphs(text: str, font: TTFont) -> list[tuple[str, int | None]]:
         layers = colors.get(name)
         role = layers[0].colorID if layers else None
         assert advance == len(text) * 600
-        assert font["glyf"][name].getCoordinates(font["glyf"]) == font["glyf"][
+        assert color_font["glyf"][name].getCoordinates(color_font["glyf"]) == color_font["glyf"][
             original
-        ].getCoordinates(font["glyf"])
+        ].getCoordinates(color_font["glyf"])
         result.append((text, role))
     return result
 
@@ -257,8 +249,10 @@ def output_glyphs(text: str, font: TTFont) -> list[tuple[str, int | None]]:
         ("~echo;", []),
     ],
 )
-def test_output_colors(text: str, expected: list[tuple[str, int | None]], font: TTFont) -> None:
-    actual = output_glyphs(text, font)
+def test_output_colors(
+    text: str, expected: list[tuple[str, int | None]], color_font: TTFont
+) -> None:
+    actual = output_glyphs(text, color_font)
     expected_chars = [(char, color) for fragment, color in expected for char in fragment]
     actual_chars = [(char, color) for fragment, color in actual for char in fragment]
     assert actual_chars == expected_chars

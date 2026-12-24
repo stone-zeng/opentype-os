@@ -7,7 +7,7 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
-from src.ot import Assembler
+from src.font.ot import Assembler
 
 
 def make_test_font() -> TTFont:

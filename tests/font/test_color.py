@@ -1,20 +1,10 @@
 """Check color tables and the resulting glyphs in the built font."""
 
-from collections.abc import Iterator
-from pathlib import Path
-
-import pytest
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-FONT = Path(__file__).resolve().parent.parent / "build" / "opentype-os-colr.ttf"
-
-
-@pytest.fixture(scope="module")
-def color_font() -> Iterator[TTFont]:
-    font = TTFont(FONT)
-    yield font
-    font.close()
+from tests.support.fonts import COLOR_FONT as FONT
+from tests.support.fonts import font_data
 
 
 def test_color_layers_and_palettes(color_font: TTFont) -> None:
@@ -52,7 +42,7 @@ def test_color_layers_and_palettes(color_font: TTFont) -> None:
 
 
 def test_color_glyphs_are_selected_by_shaping(color_font: TTFont) -> None:
-    data = FONT.read_bytes()
+    data = font_data(FONT)
     font = hb.Font(hb.Face(data))  # type: ignore
     buffer = hb.Buffer()  # type: ignore
     buffer.add_str("~write p -OH;run p;")

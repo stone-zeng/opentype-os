@@ -1,10 +1,9 @@
 """Edit bitmap drafts and mix saved glyphs with Geist Mono in both fonts."""
 
 import pytest
-import test_framebuffer as fb
-from test_type import A, terminal
 
-machine = fb.machine
+from tests.support import framebuffer as fb
+from tests.support.terminal import A, terminal
 
 
 def test_design_all_eight_rows(machine):
