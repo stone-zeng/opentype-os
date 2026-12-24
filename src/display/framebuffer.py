@@ -16,6 +16,7 @@ from fontTools.ttLib import newTable
 from ..font import color
 from ..font.ot import ot, record
 from . import codepoints, editor
+from .archery import Archery
 from .axis import Axis
 from .blitter import transfers
 from .dma import BitmapDMA
@@ -60,12 +61,21 @@ class Framebuffer:
         self.dma = BitmapDMA(cpu, self.axis.level)
         self.qr = QRDisplay(cpu)
         self.radar = Radar(cpu)
+        self.archery = Archery(cpu)
+        self.colors = [rgb(i) for i in self.mem] + self.radar.meter_colors
         self.outlines = {}
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
         self.editor = editor.instructions(cpu) | self.axis.instructions()
         self.base = cpu.g("vbase")
         self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
-        self.screen = [self.off, self.margin, self.qr.start, self.glyphs.start, *self.radar.starts]
+        self.screen = [
+            self.off,
+            self.margin,
+            self.qr.start,
+            self.glyphs.start,
+            *self.radar.starts,
+            *self.archery.starts,
+        ]
         self.reset = cpu.g("vreset")
         self.test = cpu.g("vtest")
         self.clear = cpu.field("vclear", range(COLORS))
@@ -132,7 +142,7 @@ class Framebuffer:
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
-        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQb"]
+        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQbq"]
         # Replace a QR image, color preview or game with a blank screen on
         # first pixel access. RESET discards the old payload at flush.
         inactive = [v for v in self.screen if v != self.margin]
@@ -389,26 +399,39 @@ class Framebuffer:
         )
         fetch = self.dma.fetch()
         blit, flush = transfers(self, select_column, insert, fetch)
-        game_pending = c.g("radar.pending")
-        game_screen = c.multi({v: [game_pending, self.reset] for v in screen}, tag=None)
-        start_game = c.action([chain([pc, screen], [(1, game_screen)])], [screen])
-        choose_game = c.action(
-            [
-                chain(
-                    [pc, c.vals(c.A)[index :: len(self.radar.starts)], game_pending],
-                    [(2, c.const(game_pending, start))],
+
+        def game_instructions(*coordinates) -> list[int]:
+            # Stage all coordinates ahead of RESET so replacing a previous
+            # game removes its entire payload, including the old ring.
+            pending = [c.g(f"game.pending{i}") for i in range(len(coordinates))]
+            game_screen = c.multi({v: [*pending, self.reset] for v in screen}, tag=None)
+            steps = [c.action([chain([pc, screen], [(1, game_screen)])], [screen])]
+            for marker, (source, choices, select) in zip(pending, coordinates, strict=True):
+                steps.append(
+                    c.action(
+                        [
+                            chain(
+                                [pc, [v for n, v in source.items() if select(n) == i], marker],
+                                [(2, c.const(marker, choice))],
+                            )
+                            for i, choice in enumerate(choices)
+                        ],
+                        [source, marker],
+                    )
                 )
-                for index, start in enumerate(self.radar.starts)
-            ],
-            [c.A, game_pending],
-        )
+            return steps
+
         instructions = {
             "P": [check(write)],
             "R": [check(read)],
             "G": [redraw],
             "J": [erase],
             "Q": self.qr.capture(self),
-            "b": [start_game, choose_game],
+            "b": game_instructions((c.A, self.radar.starts, lambda n: n % len(self.radar.starts))),
+            "q": game_instructions(
+                (c.A, self.archery.starts, self.archery.fold),
+                (c.reg["z"], self.archery.heights, self.archery.fold),
+            ),
             "W": [self.glyphs.capture(self, [fetch, self.dma.transpose(), wallpaper])],
             "n": self.editor["n"],
             "e": self.editor["e"],
@@ -577,7 +600,8 @@ class Framebuffer:
 
         # The high nibbles select a template. Split the interior into runs
         # of at most four bars, so there are only 32 distinct run shapes.
-        pairs = c.field("fillPair", range(SIDE))
+        # Both boundary broadcasts have consumed bounds before pairs appear.
+        pairs = bounds
         remove = c.multi({k: [] for k in upper.values()}, tag=None)
         combine = []
         for n in upper:
@@ -616,7 +640,8 @@ class Framebuffer:
         c.a.add(cuts, vis(head, tail, first, last, same))
 
         # One color transfer per run. Expand it at the destination cursor.
-        seed, ink = c.g("fillSeed"), c.field("fillInk", self.mem)
+        # The layout expansion has consumed all boundary pairs.
+        seed, ink = c.g("fillSeed"), pairs
         markers = vis(runs, chunks.values())
         c.multi({r: [r, seed] for r in markers})
         broadcast(seed, c.A, ink)
@@ -636,7 +661,8 @@ class Framebuffer:
         c.multi({k: [] for k in markers})
 
         for marker, field in ((bar, self.span), (point, self.mem)):
-            ink = c.field(marker, field)
+            # The preceding launch consumed the ink; each broadcast below
+            # also consumes it before the next one starts.
             broadcast(marker, c.A, ink)
             c.sub({v: field[i] for i, v in ink.items()}, tag="rlig")
         c.sub({v: self.mem[i] for i, v in ignored.items()}, tag="rlig")
@@ -644,8 +670,9 @@ class Framebuffer:
         # Each cold column is [column, scan0, span0, ..., scan15, span15, end].
         # Splice intact bars around the fill. Only the two boundary colors
         # need to survive separately until their pixel count is known.
-        before = c.field("fillBefore", self.mem)
-        after = c.field("fillAfter", self.mem)
+        # The warm-column paint has restored ignored pixels and consumed ink.
+        # Reuse those fields for the two cold-column boundary colors.
+        before, after = ignored, ink
         front = {self.span[i]: before[i] for i in self.span}
         back = {self.span[i]: after[i] for i in self.span}
         pieces = []
@@ -673,6 +700,8 @@ class Framebuffer:
         return self.cpu.vis(
             self.qr.start,
             self.radar.starts,
+            self.archery.starts,
+            self.archery.heights,
             self.qr.payload,
             self.glyphs.preview,
             self.group,
@@ -736,6 +765,7 @@ class Framebuffer:
         """Give every column one pitch of advance, including untouched columns."""
         self.qr.scanout(self)
         self.radar.scanout(self)
+        self.archery.scanout(self)
         space = self.cpu.g("videoMargin", width=1200, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
 
@@ -767,7 +797,7 @@ class Framebuffer:
         color.install(
             builder,
             semantic,
-            extra_colors=[rgb(i) for i in self.mem] + self.radar.meter_colors,
+            extra_colors=self.colors,
             extra_layers=self.layers | self.glyphs.layers,
         )
 
@@ -860,7 +890,10 @@ class Framebuffer:
                     )
                     for tag, indices in (
                         ("calt", [len(lookup) - 3]),
-                        ("mark", [0, 1, qr_position, len(lookup) - 2, len(lookup) - 1]),
+                        (
+                            "mark",
+                            [0, 1, qr_position, len(lookup) - 2, len(lookup) - 1],
+                        ),
                     )
                 ],
             ),

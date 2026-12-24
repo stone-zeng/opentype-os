@@ -56,10 +56,6 @@ class Radar:
         self.cpu = cpu
         self.starts = tuple(cpu.g(f"radar.start{i}") for i in range(len(TARGETS)))
 
-    def setup_variations(self, font):
-        """Install the cursor and game-specific winning outlines."""
-        font.setupGvar(self.variations)
-
     def scanout(self, video):
         c = self.cpu
         top = video.top(0)

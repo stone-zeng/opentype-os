@@ -41,8 +41,8 @@ def bitmap(index: int, value: int) -> Glyph:
 
 
 def component_name(char: str, *, bold: bool = False) -> str:
-    """Name a glyph containing a single reusable character outline."""
-    return f"outline{'_bold' if bold else ''}{ord(char)}"
+    """Reuse terminal glyphs as components to conserve 16-bit glyph IDs."""
+    return f"command_{ord(char)}" if bold else f"literal{ord(char)}"
 
 
 def load(

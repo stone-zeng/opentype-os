@@ -774,6 +774,7 @@ def graphics(sh: ShellImage) -> None:
     emit("=g")
     jump("|", "check_new")
     suffix("ame", "check_glyph")
+    label("game_seed")
     emit("`")
     jump("T", "game_default")
     emit("= ")
@@ -786,13 +787,23 @@ def graphics(sh: ShellImage) -> None:
     jump("&", "number")
     emit("W")
     jump("&", "require_end")
-    # Mix the seed in the guest: seed * (10 * seed + 3), modulo 2**32.
+    # Mix the seed: seed * (10 * seed + 3), modulo 2**32.
     emit("Rx+++*")
     jump("J", "game_start")
     label("game_default")
     emit("_")
     label("game_start")
+    # S still points to the first non-space command byte. Restore the
+    # mixed seed after comparing it, as in the arithmetic dispatch.
+    emit("Wy,=bR")
+    jump("T", "bow_start")
     emit(r"\b")
+    jump("J", "ok")
+    label("bow_start")
+    # Spread even small seeds over both bytes used by the archery display.
+    # The odd multiplier preserves the permutation modulo 2**16.
+    emit('W"O*')  # ASCII O = 79.
+    emit(r"\q")
     jump("J", "ok")
     label("check_glyph")
     # Font files are regular files named by a single character. Validate
@@ -1194,6 +1205,11 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "copy_data")
 
     label("check_bye")
+    emit("=o")
+    jump("|", "check_bye_suffix")
+    suffix("w")
+    jump("J", "game_seed")
+    label("check_bye_suffix")
     emit("=y")
     jump("|", "check_bf")
     suffix("e")

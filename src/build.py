@@ -127,7 +127,7 @@ def build() -> None:
             }
         )
         history.setup_axes(font, native.USER_STEPS)
-        video.radar.setup_variations(font)
+        font.setupGvar(video.radar.variations | video.archery.variations)
 
     setup_names("OpenType OS", "OpenTypeOS-Regular")
     font.setupOS2(

@@ -1734,6 +1734,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "mul",
         "vga",
         "game",
+        "bow",
         "fill",
         "blit",
         "dma",

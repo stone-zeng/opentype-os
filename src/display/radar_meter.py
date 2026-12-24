@@ -2,7 +2,7 @@
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-from ..font.color import rgba
+from ..font.color import gradient, rgba
 from .qr.scanout import rectangle
 from .radar_ink import ink_variations
 
@@ -14,20 +14,10 @@ SEGMENTS = 80
 COLORS_START = 256
 
 
-def _gradient():
-    stops = [rgba(value) for value in ("165DB0", "00A8C6", "1F9D55", "E8B223", "F27126")]
-    colors = []
-    for i in range(SEGMENTS):
-        position = i * (len(stops) - 1) / (SEGMENTS - 1)
-        left = min(int(position), len(stops) - 2)
-        fraction = position - left
-        colors.append(
-            tuple(a + (b - a) * fraction for a, b in zip(stops[left], stops[left + 1], strict=True))
-        )
-    return [*colors, rgba("DCE4EC")]
-
-
-METER_COLORS = _gradient()
+METER_COLORS = [
+    *gradient(("165DB0", "00A8C6", "1F9D55", "E8B223", "F27126"), SEGMENTS),
+    rgba("DCE4EC"),
+]
 
 
 def shared_layers(video):

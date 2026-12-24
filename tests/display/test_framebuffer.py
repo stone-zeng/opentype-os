@@ -2,6 +2,8 @@
 
 import pytest
 
+from src.display.archery_art import PALETTE
+from src.display.archery_trail import TRAIL_COLORS
 from src.display.radar_meter import METER_COLORS
 from src.machine.isa import addr
 from tests.support.framebuffer import (
@@ -50,7 +52,9 @@ def test_chart_and_color_capacity(machine):
             used.add(layer.colorID)
     assert used == set(range(PALETTE_START, PALETTE_START + COLORS))
     for palette in tt["CPAL"].palettes:
-        assert len(palette) == PALETTE_START + COLORS + len(METER_COLORS)
+        assert len(palette) == (
+            PALETTE_START + COLORS + len(METER_COLORS) + len(PALETTE) + len(TRAIL_COLORS)
+        )
         for code in range(COLORS):
             r, g, b = rgb332(code)
             color = palette[PALETTE_START + code]
@@ -183,19 +187,22 @@ def test_full_width_fill_on_colored_background(machine):
     assert run(machine, program, expected_frame=lambda x, y: 224 if y < 128 else 3)[0] == "OK | OK"
 
 
-def test_dma_and_overlapping_blit(machine):
+@pytest.mark.parametrize("source,target", [((13, 14), (15, 15)), ((15, 15), (13, 14))])
+def test_dma_and_overlapping_blit(machine, source, target):
     program = f"$fill 0 0 255 255 73;dma 13 14 {BITMAP.hex()};"
 
     def original(x, y):
         return bit(x - 13, y - 14) if 13 <= x < 21 and 14 <= y < 22 else 73
 
     def copied(x, y):
-        if 15 <= x < 31 and 15 <= y < 31:
-            return original(x - 2, y - 1)
+        sx, sy = source
+        tx, ty = target
+        if tx <= x < tx + 16 and ty <= y < ty + 16:
+            return original(x - tx + sx, y - ty + sy)
         return original(x, y)
 
     assert run(machine, program, expected_frame=original)[0] == "OK | OK"
-    program += "blit 13 14 15 15 16 16;"
+    program += f"blit {source[0]} {source[1]} {target[0]} {target[1]} 16 16;"
     assert run(machine, program, expected_frame=copied)[0] == "OK | OK | OK"
 
 

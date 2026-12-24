@@ -201,12 +201,14 @@ def _copy(video, source, target, pending, used):
     c = video.cpu
     vals, vis, chain = c.vals, c.vis, c.chain
     mem = video.mem
+    src = [c.field(f"transfer{i}", mem) for i in range(16)]
     byte = c.field("blitByte", mem)
     top = c.field("blitTop", mem)
     dest, first = c.g("blitTarget"), c.g("blitFirst")
     segment = c.field("blitSegment", range(16))
-    head = c.field("blitHead", mem)
-    row = c.field("blitRow", range(256))
+    # These temporary fields are cleared during row selection and painting,
+    # before the same glyphs become the first two active transfer lanes.
+    head, row = src[:2]
     # Find the first byte in each source or destination column. The run
     # can straddle two pages, so count pixels independently of page headers.
     mark = c.move(mem, head)
@@ -261,7 +263,6 @@ def _copy(video, source, target, pending, used):
     # Each pass pairs one source column with one destination column. Use
     # one mark filter per row to copy in either direction without moving
     # the lookup cursor back and forth between distant pixel addresses.
-    src = [c.field(f"transfer{i}", mem) for i in range(16)]
     dst = [c.g(f"paste{i}") for i in range(16)]
     activate = []
     for initial, other, active, take in (

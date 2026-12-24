@@ -43,6 +43,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$write f hello;cls;cat f;` | `hello` |
 | `$echo hello;bye;echo ignored;` | Only the typed input remains |
 | `$game;` or `$game 42;` | A treasure radar with a hidden target |
+| `$bow;` or `$bow 42;` | An archery range with a gold ring and a bullseye |
 | `$vga;` | `OK` and a 256 × 256 test chart |
 | `$qr https://github.com/stone-zeng/opentype-os;` | A scannable QR code for the project URL |
 | `$vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
@@ -61,6 +62,10 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 Enter `$game 42;` to start a treasure hunt. The shell uses the nonnegative decimal seed to calculate the treasure's position. Seeds 0–63 give 64 different positions, which repeat every 64 seeds. Use the same seed to replay a round. Omitting the seed in `$game;` selects seed 0.
 
 Use your application's font variation controls to move the crosshair. Increase `CURX` to move right and `CURY` to move down. Both range from 0 to 255 and start at 128. As you approach the treasure, the `SIGNAL` bar fills from left to right. The color font uses a blue-to-orange gradient. When the bar fills completely, the rings and grid disappear, an open chest marks the treasure, and three fireworks burst across the display. Move away to restore the radar.
+
+Enter `$bow 42;` to try archery. Increase `CURX` to shoot farther and `CURY` to raise the arc. Aim the arrowhead at the bullseye and the highest point of the curve at the center of the ring. When both line up, `HIT` appears above the range and sparks surround both targets. The fine dashed trajectory has a gradient in the color font, and its final dash joins the arrowhead. Grazing the solid upper or lower rim of the ring truncates the trajectory. Missing the ring entirely leaves it intact. The font checks the shot as you adjust the axes. There is no separate release step.
+
+Try `CURX=210` and `CURY=190` for seed 42. Each axis allows six units on either side of the ideal shot. There are 16 × 16 target combinations, and the pattern repeats every 65,536 seeds. The target coordinates range from 15 to 240 for `CURX` and 10 to 235 for `CURY`, in steps of 15. As in the treasure hunt, the seed is a nonnegative decimal integer and defaults to zero.
 
 ## Debugger views
 
@@ -152,6 +157,7 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 | `wall hex` | Scale an 8 × 8 bitmap to fill the screen. |
 | `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
 | `game [seed]` | Display the treasure radar with an optional nonnegative decimal seed. Adjust `CURX` and `CURY` to play. |
+| `bow [seed]` | Start an archery round. Adjust range with `CURX` and arc height with `CURY`. |
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
 
 ### Glyphs and typesetting

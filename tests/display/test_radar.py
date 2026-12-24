@@ -1,23 +1,15 @@
 """Play the radar by shaping the same command at different cursor positions."""
 
 import pytest
-import uharfbuzz as hb
 from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.recordingPen import RecordingPen
 
 from src.display.radar import TARGETS
 from src.display.radar_meter import METER_COLORS
+from tests.support.fonts import at
 from tests.support.framebuffer import COLORS, PALETTE_START
 from tests.support.terminal import screen, shape
-
-
-def at(machine, x, y, **replay):
-    tt, color_tt, mono, color = machine
-    fonts = hb.Font(mono.face), hb.Font(color.face)
-    for font in fonts:
-        font.set_variations({"CURX": x, "CURY": y, **replay})
-    return tt, color_tt, *fonts
 
 
 def radar(machine, text="$game;", features=None):

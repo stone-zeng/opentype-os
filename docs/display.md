@@ -32,6 +32,14 @@ The single guest-defined axis is session state maintained by `axis.py`, separate
 
 [`src/display/radar.py`](../src/display/radar.py) draws the radar as glyph outlines. The shell mixes the decimal seed with guest bytecode, and the display uses the low six bits to select the corresponding layers. The [`gvar` data](../src/display/radar_ink.py) moves the crosshair with `CURX` and `CURY`. Each distance threshold the crosshair crosses on its way to the treasure adds one fifth to the signal bar. The color font draws the gradient with shared COLR v0 layers and covers the unfilled portion with a variable track. On a hit, the crosshair, rings and grid collapse to points as the [chest and fireworks](../src/display/fireworks.py) expand. Moving away restores the radar.
 
+## Archery
+
+[`src/display/archery.py`](../src/display/archery.py) derives the range and height separately. The shell computes `79s(10s + 3)` for seed `s`. The display XORs the two nibbles of each of the low two bytes to obtain a pair of four-bit indices. The target coordinates are `CURX` 15–240 and `CURY` 10–235, both in steps of 15. The 16 × 16 layouts repeat over a period of 65,536 seeds. Each layout places a ring at the apex of a winning shot and a bullseye at its endpoint. The [pixel art](../src/display/archery_art.py) shares a 128 × 128 grid. The ring and bullseye stay fixed as the two axes change. A two-axis `gvar` region reveals the hit lettering and sparks when both coordinates are within tolerance.
+
+The [trajectory](../src/display/archery_trail.py) follows a quadratic curve. Relative to the bow, its centerline starts at (0, 0), has control point (R/2, 2H) and ends at (R, 0), where R is the range and H is the apex height. Both vary linearly with their respective axes. The trajectory is a fine dashed line, with a color gradient in the color font and an arrowhead joined to its final dash. The color font paints the entire board in a single COLR v0 glyph, with the trajectory between the back and front of the ring.
+
+At build time, the font samples the arc at the horizontal position of the ring. For each integer `CURX`, it derives the `CURY` intervals that touch either rim, rounding the height adjustment to the pixel grid. Inside those intervals, `gvar` collapses each dash beyond the ring to a point, including the arrowhead. Shots through the opening or clear of the ring keep the full trajectory.
+
 ## QR codes
 
 `src/display/qr/` implements a fixed version 4-L, mask 0 QR symbol. The shell streams 1–78 printable ASCII characters directly from the input FIFO. Length is checked before the display is replaced, and the terminating delimiter remains available to the shell.

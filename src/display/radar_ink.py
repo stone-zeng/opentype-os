@@ -66,9 +66,8 @@ def axis_bounds(center, radius):
     )
 
 
-def _axis_terms(tag, center, radius):
-    """Represent a rectangular plateau as signed one-axis tent functions."""
-    low, high = axis_bounds(center, radius)
+def axis_terms(tag, low, high):
+    """Represent a plateau between two F2Dot14 bounds with signed tents."""
     if low <= 0 <= high:
         # The default is inside this axis interval. Subtract a unit plateau
         # on each side; two tents form each plateau and meet at unit height.
@@ -97,8 +96,8 @@ def _axis_terms(tag, center, radius):
 def ink_variations(deltas, target, radius):
     """Apply the deltas inside one rectangular distance band."""
     result = []
-    xterms = _axis_terms("CURX", target[0], radius)
-    yterms = _axis_terms("CURY", target[1], radius)
+    xterms = axis_terms("CURX", *axis_bounds(target[0], radius))
+    yterms = axis_terms("CURY", *axis_bounds(target[1], radius))
     for (xregion, xsign), (yregion, ysign) in product(xterms, yterms):
         # Constant contributions are already in the default glyph outline.
         if not (xregion or yregion):

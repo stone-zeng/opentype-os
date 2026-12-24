@@ -28,6 +28,19 @@ def rgba(hex_color: str) -> RGBA:
     return (rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1.0)
 
 
+def gradient(stops: tuple[str, ...], count: int) -> list[RGBA]:
+    """Sample equally spaced RGB stops for successive COLR v0 layers."""
+    colors = [rgba(value) for value in stops]
+    result = []
+    for i in range(count):
+        position = i * (len(colors) - 1) / (count - 1)
+        left = min(int(position), len(colors) - 2)
+        fraction = position - left
+        pair = zip(colors[left], colors[left + 1], strict=True)
+        result.append(tuple(a + (b - a) * fraction for a, b in pair))
+    return result
+
+
 # The palettes are based on the GitHub Light and Dark VS Code themes.
 # Applications choose the palette, and uncolored text uses the foreground.
 PALETTES: list[list[RGBA]] = [
