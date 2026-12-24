@@ -40,6 +40,16 @@ The [trajectory](../src/display/archery_trail.py) follows a quadratic curve. Rel
 
 At build time, the font samples the arc at the horizontal position of the ring. For each integer `CURX`, it derives the `CURY` intervals that touch either rim, rounding the height adjustment to the pixel grid. Inside those intervals, `gvar` collapses each dash beyond the ring to a point, including the arrowhead. Shots through the opening or clear of the ring keep the full trajectory.
 
+## Video players
+
+The guest checks the full argument of `play pixel` or `play vector` before passing `p` or `v` in register A to the `\h` display instruction. Each player occupies the same screen as the games. It draws a 128 × 96 image between two control bars, using a composite glyph in monochrome and ordered COLR layers in color.
+
+[`Clip`](../src/display/video/__init__.py) supplies frames by index at build time. `Clip.pixels` accepts rows of palette indices. The [encoder](../src/display/video/codec.py) merges matching runs on adjacent rows into rectangles. Vector frames supply closed contours grouped by palette key, starting with a point and continuing with line endpoints or quadratic control and endpoint pairs. Missing contours collapse to a point so the number and types of points stay constant across frames.
+
+The host advances `TIME` from 0 to 1000. The encoder gives each frame a range of axis values and uses complementary `gvar` deltas to hold its shape across that range. The endpoint selects the final frame. The current calibration cards stay still while the frame counter and progress bar advance.
+
+For future VM recordings, `time_windows` can also group a sequence of `(HIST, STEP)` checkpoints from the same command line. Playing such a recording would require selecting a checkpoint before the VM runs. The current player changes outlines only. The shell cannot yet create, store or replay user recordings.
+
 ## QR codes
 
 `src/display/qr/` implements a fixed version 4-L, mask 0 QR symbol. The shell streams 1–78 printable ASCII characters directly from the input FIFO. Length is checked before the display is replaced, and the terminating delimiter remains available to the shell.

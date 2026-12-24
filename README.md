@@ -36,9 +36,12 @@ Other examples to try on separate lines:
 - `$glyph A 183C66667E666600;type A\A;show A;` — create a pixel `A`, display it next to the original glyph, and show an enlarged preview. The backslash selects the original glyph.
 - `$write p ++++++++[>++++++++<-]>+.;bf p;` — write and run a Brainfuck program that prints `A`.
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` — draw a heart and copy it across the screen.
+- `$play pixel;` or `$play vector;` — show the pixel or vector player calibration screen.
 - `$qr https://github.com/stone-zeng/opentype-os;` — display a QR code for this repository.
 - `$game 42;` — use the `CURX` and `CURY` font axes to hunt for treasure. Change the seed to play another round.
 - `$bow 42;` — aim the arrow at the bullseye with `CURX` and raise the arc through the gold ring with `CURY`.
+
+The [video players](docs/display.md#video-players) are in development. The image stays still while the `TIME` axis (0–1000) advances the frame counter and progress bar.
 
 Each edit replays the line from the initial state; the caret and copied text still follow the original input. Leave room for 16 rows at 1.3 em per row and 28.8 em of width, or 42.8 em with graphics. Disable the `calt` font feature for a compact single-line view.
 

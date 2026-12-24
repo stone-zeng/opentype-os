@@ -89,4 +89,4 @@ def test_class_packing_preserves_fallback_order():
     rules.extend(assembler.rule(c, first) for c in "ABC")
     assembler.add(rules)
     assert shape(assembler, "AZ B") == ["Z", "Z", "space", "A"]
-    assert [st.ExtSubTable.Format for st in assembler.lookups[-1].SubTable] == [2, 3, 3, 3, 3]
+    assert [st.ExtSubTable.Format for st in assembler.lookups[-1].SubTable] == [2, 3, 3, 2]

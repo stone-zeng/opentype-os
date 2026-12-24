@@ -8,7 +8,7 @@ POOL = 256
 ABC = "0123456789ABCDEFGHIJKLMNOPQRSTUV"
 # Extend the high digit while keeping the original base-32 addresses.
 HIABC = ABC + "WXYZabcdefghijklmnopqrstuvwxyz!#$%()*+,-./:?"
-HIABC += "@_[]{}<>|~'&^`=\""
+HIABC += "@_[]{}<>|~'&^`=\"\\ "
 SIZE = 32 * len(HIABC)
 BYTES = (0, *range(32, 127))
 BRANCH = "JT|&"

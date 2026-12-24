@@ -24,6 +24,7 @@ from .paint import ColorGlyphs
 from .qr import QRDisplay
 from .radar import Radar
 from .terminal import Terminal
+from .video import Player
 
 SIDE = 256
 TILE = 16
@@ -62,6 +63,10 @@ class Framebuffer:
         self.qr = QRDisplay(cpu)
         self.radar = Radar(cpu)
         self.archery = Archery(cpu)
+        self.player = Player(cpu)
+        # Blitting finishes before the fill pass. Neither operation keeps
+        # temporary bytes across service boundaries.
+        self.scratch = (cpu.field("vskip", self.mem), cpu.field("vbound", range(SIDE)))
         self.colors = [rgb(i) for i in self.mem] + self.radar.meter_colors
         self.outlines = {}
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
@@ -75,6 +80,7 @@ class Framebuffer:
             self.glyphs.start,
             *self.radar.starts,
             *self.archery.starts,
+            *self.player.starts.values(),
         ]
         self.reset = cpu.g("vreset")
         self.test = cpu.g("vtest")
@@ -142,8 +148,8 @@ class Framebuffer:
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
-        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQbq"]
-        # Replace a QR image, color preview or game with a blank screen on
+        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQbqh"]
+        # Replace a QR image, color preview, game or video with a blank screen on
         # first pixel access. RESET discards the old payload at flush.
         inactive = [v for v in self.screen if v != self.margin]
         power_on = c.multi(
@@ -427,6 +433,7 @@ class Framebuffer:
             "G": [redraw],
             "J": [erase],
             "Q": self.qr.capture(self),
+            "h": self.player.instructions(self),
             "b": game_instructions((c.A, self.radar.starts, lambda n: n % len(self.radar.starts))),
             "q": game_instructions(
                 (c.A, self.archery.starts, self.archery.fold),
@@ -519,11 +526,10 @@ class Framebuffer:
 
         candidate = self.candidate
         selected = c.field("vpaint", self.block)
-        ignored = c.field("vskip", self.mem)
+        ignored, bounds = self.scratch
         pixels = vis(self.mem, ignored)
         headers = vis(self.block, candidate)
         skip = c.move(self.mem, ignored)
-        bounds = c.field("vbound", range(SIDE))
         middle = c.g("vmiddle")
         edge = c.field("vedge", self.block)
         expand = c.multi(self.tiles, tag=None)
@@ -702,6 +708,7 @@ class Framebuffer:
             self.radar.starts,
             self.archery.starts,
             self.archery.heights,
+            self.player.starts,
             self.qr.payload,
             self.glyphs.preview,
             self.group,
@@ -766,6 +773,7 @@ class Framebuffer:
         self.qr.scanout(self)
         self.radar.scanout(self)
         self.archery.scanout(self)
+        self.player.scanout(self)
         space = self.cpu.g("videoMargin", width=1200, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
 

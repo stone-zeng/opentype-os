@@ -44,7 +44,12 @@ def test_woff2_matches_ttf(source) -> None:
                 assert original.reader[tag] == compressed.reader[tag]
 
         # WOFF2 can transform outlines, so compare variation data rather than bytes.
-        for name in ("radar.cursor0", "radar.signal0"):
+        for name in (
+            "radar.cursor0",
+            "radar.signal0",
+            "video.pixel.ui.white",
+            "video.vector.ui.mint",
+        ):
             expected = original["gvar"].variations[name]
             actual = compressed["gvar"].variations[name]
             assert expected
@@ -63,6 +68,8 @@ def test_woff2_matches_ttf(source) -> None:
             ("$echo hello;echo world;", {}),
             ("$echo hello;echo world;", {"HIST": 1}),
             ("$game;", {"CURX": 0, "CURY": 255}),
+            ("$play pixel;", {"TIME": 250}),
+            ("$play vector;", {"TIME": 1000}),
         ):
             assert shape(decoded, text, variations) == shape(expected_data, text, variations)
 

@@ -709,10 +709,10 @@ def graphics(sh: ShellImage) -> None:
     jump("T", "found")
     jump("J", "absent")
 
-    # Dispatch has consumed the common prefix of pwd and pal.
+    # Dispatch has consumed the common prefix of pwd, pal and play.
     label("check_pal")
     emit("=a")
-    jump("|", "error")
+    jump("|", "check_play")
     suffix("l")
     coordinates("ABC")
     jump("&", "require_end")
@@ -1308,6 +1308,28 @@ def arithmetic(sh: ShellImage) -> None:
 
     # Compact the rest of the image after the fixed arithmetic patch sites.
     sh.compact_start = len(sh.code)
+
+    # The p dispatch has consumed the initial p; validate the full type
+    # before asking the GPU to start playback.
+    label("check_play")
+    emit("=l")
+    jump("|", "error")
+    emit("0a0y9= ")
+    jump("|", "error")
+    jump("&", "next_operand")
+    emit("9=p")
+    jump("T", "play_pixel")
+    emit("=v")
+    jump("|", "error")
+    emit('"vW0e0c0t0o0r')
+    jump("J", "play_end")
+    label("play_pixel")
+    emit('"pW0i0x0e0l')
+    label("play_end")
+    emit("9")
+    jump("&", "require_end")
+    emit(r"R\h")
+    jump("J", "ok")
 
     # Consume at least one digit after an optional sign. The caller checks
     # the byte at Y when this routine returns. B holds the sign bit.

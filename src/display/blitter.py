@@ -116,7 +116,8 @@ def _bitmap_columns(video, marker, used):
     """Move each transposed bitmap byte to its column once, before expansion."""
     c = video.cpu
     columns = video.dma.columns
-    ink = c.field("dmaInk", range(256))
+    # The bitmap bytes are expanded before these cells are used by copying.
+    ink = video.scratch[0]
     send = c.move(columns, c.send)
     clear = c.const(marker, c.empty)
     store = c.move(c.receive, ink)
@@ -202,8 +203,8 @@ def _copy(video, source, target, pending, used):
     vals, vis, chain = c.vals, c.vis, c.chain
     mem = video.mem
     src = [c.field(f"transfer{i}", mem) for i in range(16)]
-    byte = c.field("blitByte", mem)
-    top = c.field("blitTop", mem)
+    # Copy markers are consumed before framebuffer painting reuses these cells.
+    byte, top = video.scratch
     dest, first = c.g("blitTarget"), c.g("blitFirst")
     segment = c.field("blitSegment", range(16))
     # These temporary fields are cleared during row selection and painting,

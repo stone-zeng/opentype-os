@@ -168,6 +168,7 @@ def test_input_roles_and_outlines(
         "cls",
         "game",
         "bow",
+        "play",
         "add",
         "sub",
         "mul",

@@ -5,6 +5,7 @@ import pytest
 from src.display.archery_art import PALETTE
 from src.display.archery_trail import TRAIL_COLORS
 from src.display.radar_meter import METER_COLORS
+from src.display.video import CLIPS, controls
 from src.machine.isa import addr
 from tests.support.framebuffer import (
     BITMAP,
@@ -53,7 +54,12 @@ def test_chart_and_color_capacity(machine):
     assert used == set(range(PALETTE_START, PALETTE_START + COLORS))
     for palette in tt["CPAL"].palettes:
         assert len(palette) == (
-            PALETTE_START + COLORS + len(METER_COLORS) + len(PALETTE) + len(TRAIL_COLORS)
+            PALETTE_START
+            + COLORS
+            + len(METER_COLORS)
+            + len(PALETTE)
+            + len(TRAIL_COLORS)
+            + sum(len(clip.palette) + len(controls.PALETTE) for clip in CLIPS.values())
         )
         for code in range(COLORS):
             r, g, b = rgb332(code)

@@ -16,7 +16,13 @@ def replay(machine, text, position, features=None, step=65):
 
 
 def test_variation_axes(fonts):
-    expected = [("HIST", 33, 33), ("STEP", 65, 65), ("CURX", 128, 255), ("CURY", 128, 255)]
+    expected = [
+        ("HIST", 33, 33),
+        ("STEP", 65, 65),
+        ("CURX", 128, 255),
+        ("CURY", 128, 255),
+        ("TIME", 0, 1000),
+    ]
     for font in fonts:
         axes = font["fvar"].axes
         records = font["STAT"].table.DesignAxisRecord.Axis

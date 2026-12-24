@@ -6,6 +6,8 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.ttLib import TTFont
 from fontTools.varLib import featureVars
 
+from ..display.video.codec import TIME_MAX
+
 # Each axis reserves its maximum for unrestricted execution.
 ALL = 33
 
@@ -16,6 +18,7 @@ def setup_axes(font: FontBuilder, user_steps: int) -> None:
         ("STEP", user_steps + 1, user_steps + 1, "User steps"),
         ("CURX", 255, 128, "Cursor X"),
         ("CURY", 255, 128, "Cursor Y"),
+        ("TIME", TIME_MAX, 0, "Playback time"),
     ]
     font.setupFvar([(tag, 0, default, limit, name) for tag, limit, default, name in axes], [])
     font.setupStat([{"tag": tag, "name": name} for tag, _, _, name in axes])

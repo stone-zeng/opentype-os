@@ -94,7 +94,7 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 writable-bytecode fetch attempts per process, including blocked retries. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` (2,625 bytes) and `bf` (263 bytes) share 2,928 addressable ROM positions, including a separator between them. |
+| ROM | `sh` (2,703 bytes) and `bf` (263 bytes) share 2,992 addressable ROM positions, including a separator between them. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -156,9 +156,13 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 | `dma x y hex` | Draw an 8 × 8 bitmap. |
 | `wall hex` | Scale an 8 × 8 bitmap to fill the screen. |
 | `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
+| `play pixel` | Show the pixel player calibration screen. |
+| `play vector` | Show the vector player calibration screen. |
 | `game [seed]` | Display the treasure radar with an optional nonnegative decimal seed. Adjust `CURX` and `CURY` to play. |
 | `bow [seed]` | Start an archery round. Adjust range with `CURX` and arc height with `CURY`. |
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
+
+The players use static 128 × 96 calibration cards. Move `TIME` from 0 to 1000 to step through all 48 positions, from frame 1 to frame 48. At 12 fps the test takes four seconds. The host supplies the clock. No movies are bundled, and the shell does not yet support creating clips or recording the VM.
 
 ### Glyphs and typesetting
 

@@ -30,6 +30,8 @@ from tests.support.terminal import terminal
         (2431, "?V"),
         (2432, "@0"),
         (2943, '"V'),
+        (2944, "\\0"),
+        (3007, " V"),
     ],
 )
 def test_address_encoding(value: int, encoded: str) -> None:
@@ -111,11 +113,11 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2649
+    assert len(code) == 2703
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "8c7b1a4d80e6e255e9a488bf7e0ca6d2681e10a56dd7b243bb9b740181a7f229"
+        "43a799803e0b068bbd7b3ca0940a7722408043dff2d4c9e8e45ec9b3f5d099d0"
     )
-    assert len(shell.labels) == 229
+    assert len(shell.labels) == 232
     assert len(shell.fixups) == 172
     for offset, line in shell.lines.items():
         assert code.startswith(";" + line + "\0", offset)

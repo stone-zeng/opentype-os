@@ -1743,7 +1743,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "shift",
         "row",
     )
-    commands += ("liga", "salt", "ord", "chr", "map")
+    commands += ("liga", "salt", "ord", "chr", "map", "play")
     commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
     space = literal(" ")
     gap = glyph("input_gap", " ")
