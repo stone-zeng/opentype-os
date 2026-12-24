@@ -16,7 +16,7 @@ FULL_POOL = "$" + "".join(f"glyph {name} {A};" for name in GLYPHS)
 def test_list_full_directory(machine, command):
     program = "$" + "".join(command.format(n) + ";" for n in NAMES)
     suffix = "/ " if command.startswith("mkdir") else " "
-    listing = "sh " + "".join(n + suffix for n in NAMES)
+    listing = "sh bf " + "".join(n + suffix for n in NAMES)
     assert terminal(machine, program + "ls;") == "OK | " * len(NAMES) + listing
     assert terminal(machine, program + "write Z;") == "OK | " * len(NAMES) + "FULL"
 
@@ -67,7 +67,7 @@ def test_truncate_releases_bytes(machine):
 
 def test_name_collisions_and_holes(machine):
     program = "$write a 1;write abc 3;write ab 2;rm a;cat ab;cat abc;ls;"
-    assert terminal(machine, program) == "OK | " * 4 + "2 | 3 | sh abc ab "
+    assert terminal(machine, program) == "OK | " * 4 + "2 | 3 | sh bf abc ab "
 
 
 def test_payload_length_boundary(machine):

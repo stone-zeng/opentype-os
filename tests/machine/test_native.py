@@ -44,9 +44,9 @@ def run_machine(text: str, machine_font: tuple[bytes, list[str]]) -> str:
         ("$write p -OH;run p;", "OK | FFFFFFFF"),
         ("$write p +OH;run p;", "OK | 00000001"),
         ("$write p +DDDDDDDDOH;run p;", "OK | 00000100"),
-        ("$run sh;ls;exit;echo hi;", "sh  | hi"),
+        ("$run sh;ls;exit;echo hi;", "sh bf  | hi"),
         ("$write p ?OH;run p;write q -!H;exec q;", "OK | OK | FFFFFFFF"),
-        ('$write e [^9A"l$H;run e;ls;ll;', "OK | ERR | sh e "),
+        ('$write e [^9A"l$H;run e;ls;ll;', "OK | ERR | sh bf e "),
     ],
 )
 def test_native_execution(text: str, expected: str, machine_font: tuple[bytes, list[str]]) -> None:
@@ -197,3 +197,8 @@ def test_unmapped_prefix_does_not_start_machine(
     buffer.guess_segment_properties()
     hb.shape(font, buffer)  # type: ignore
     assert "divider" not in [glyph_order[info.codepoint] for info in buffer.glyph_infos]
+
+
+def test_ram_stores_full_bytes(machine_font: tuple[bytes, list[str]]) -> None:
+    # Store the low byte of -1, clear the accumulator, and load it back.
+    assert run_machine("$write p -O._,OH;run p;", machine_font) == ("OK | FFFFFFFF | 000000FF")

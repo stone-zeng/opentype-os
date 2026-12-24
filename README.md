@@ -43,6 +43,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$write f hi;cat f;` | `OK`<br>`hi` |
 | `$mkdir d;cd d;pwd;` | `OK`<br>`OK`<br>`/d` |
 | `$write p -OH;run p;` | `OK`<br>`FFFFFFFF` |
+| `$write p ++++++++[>++++++++<-]>+.;bf p;` | `OK`<br>`A` |
 | `$write f hello;cls;cat f;` | `hello` |
 | `$echo hello;bye;echo ignored;` | Only the typed input remains |
 | `$vga;` | `OK` and a 256 × 256 test chart |
@@ -61,7 +62,7 @@ Use the `HIST` variation axis to replay the same line without editing it. Set it
 
 Try `$new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;`. Move `HIST` from `1` to `5` to watch the draft change. Position `6` saves it to disk and `7` displays the saved glyph.
 
-Within that input, `STEP` pauses both processes before the first user bytecode fetch (`0`) or after `1`–`64` fetches. It counts across both processes, including retries on blocked instructions. Shell instructions do not count. Set `STEP` to `65` (default) to run normally. If the requested step is never reached, the machine shows its final state.
+Within that input, `STEP` pauses both processes before the first user bytecode fetch (`0`) or after `1`–`64` fetches. It counts across both processes, including retries on blocked instructions. ROM instructions do not count. Set `STEP` to `65` (default) to run normally. If the requested step is never reached, the machine shows its final state.
 
 Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see the shell before launch, then `2` and move `STEP` from `0` to `6` to follow process B. Set `STEP` to `65` and `HIST` to `3` to finish the line. The views below describe the completed program.
 
@@ -79,17 +80,17 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 
 | Resource | Capacity |
 |---|---|
-| CPU | 32-bit integer arithmetic with wraparound. Up to 13,824 scheduled steps per line and 64 instructions per user program. |
+| CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 instructions per writable bytecode program. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| Shell | Bank 0 holds the 2,441-byte `sh` program and a 16-byte header in a 2,944-byte address space. |
+| ROM | `sh` (2,515 bytes) and `bf` (302 bytes) share a 2,944-byte address space. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. A saved glyph uses 16, so the pool holds up to 16 glyphs. |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
-| Terminal | Up to 39 printable ASCII characters per command, including spaces. The final `;` is separate. The output buffer has 192 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
+| Terminal | Up to 39 printable ASCII characters per command, including spaces. The final `;` is separate. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
 | Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
 
-For example, 8 files of 31 bytes each leave 8 bytes for other files. A shorter rewrite or `rm` frees space immediately. If a write returns `FULL`, the previous file stays intact. Long command sequences can also reach the shaping engine’s processing limit before the disk is full.
+For example, 8 files of 31 bytes each leave 8 bytes for other files. A shorter rewrite or `rm` frees space immediately. If a write returns `FULL`, the previous file stays intact. Long sessions or loops may hit the shaping engine’s processing limit.
 
 ## Built-in commands
 
@@ -108,6 +109,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | `rm name` | Delete a file. |
 | `run name` | Start a bytecode file in the second process. |
 | `exec name` | Replace the current process with a bytecode file. |
+| `bf name [input]` | Run Brainfuck on 16 wrapping 8-bit cells. Keep the command within 23 characters. `,` reads input or zero at EOF. |
 | `exit` | Stop the current shell. |
 | `cls` | Clear the terminal and display, then continue in the same directory with files, drafts and processes intact. |
 | `bye` | Shut down both processes, clear the screen and ignore later commands. A complete `bye;` command anywhere in the input disables both replay axes for that line. The original text stays visible. |

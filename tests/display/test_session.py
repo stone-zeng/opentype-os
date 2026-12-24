@@ -28,10 +28,10 @@ def test_cls_requires_a_complete_command(machine):
 
 
 def test_cls_reclaims_all_terminal_cells(machine):
-    # Each line occupies 31 text cells and one separator, filling all 192 cells.
+    # Each line occupies 31 text cells and one separator, filling all 224 cells.
     text = "x" * 31
-    program = "$" + "echo old;" * 10 + "cls;" + f"echo {text};" * 6
-    assert terminal(machine, program) == " | ".join([text] * 6)
+    program = "$" + "echo old;" * 10 + "cls;" + f"echo {text};" * 7
+    assert terminal(machine, program) == " | ".join([text] * 7)
 
 
 def test_cls_removes_inline_glyphs_and_preserves_the_draft(machine):

@@ -134,7 +134,7 @@ def test_long_result_wraps_between_short_results(machine):
     rows, _ = screen(machine, f"${setup}cls;pwd;ls;pwd;")
     assert rows[:3] == ["$ pwd", "> /", "$ ls"]
     assert len(rows[3]) == 48
-    assert rows[3] + rows[4].removeprefix("  ") == "> sh " + " ".join(names) + " "
+    assert rows[3] + rows[4].removeprefix("  ") == "> sh bf " + " ".join(names) + " "
     assert rows[5:] == ["$ pwd", "> /", "$"]
 
 

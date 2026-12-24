@@ -46,6 +46,16 @@ NAMES = {
     "U": "LOWERCASE",
     "Y": "SAVE Y",
     "y": "RESTORE Y",
+    "i": "SWAP Y",
+    "d": "GET Y",
+    "b": "DEC AUX BYTE",
+    "c": "INC PRIV BYTE",
+    "e": "DEC PRIV BYTE",
+    "l": "INC T",
+    "m": "DEC T",
+    "n": "SWITCH",
+    "o": "PREFETCH",
+    "p": "RAM CLEAR",
     ":": "RAM COMPARE",
     "@": "DISK LOAD",
     "%": "DISK COMPARE",
@@ -206,7 +216,7 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
         field({v: n for n, v in bank["code"].items()}, row + 1, f"bank{process}", 2)
         # The shell normally dispatches its ROM directly, without fetching IR.
         # Only code in writable banks has a reliable last fetched byte.
-        code_back = [c.vals(bank["fuel"])[1:], c.vals(bank["code"])[1:], mode]
+        code_back = [c.vals(bank["fuel"])[1:], [bank["code"][n] for n in c.slots], mode]
         last = c.field(f"debug.disasm.last{process}", c.IR)
         a.add(
             [a.rule(bank["ir"].values(), c.move(bank["ir"], last), back=code_back)],
@@ -231,7 +241,9 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
                 c.vis(chunk.keys(), mode),
                 tag=TAG,
             )
-        apply_rom_patches(c, process, rom, window)
+        apply_rom_patches(
+            c, process, {p: n for p, n in rom.items() if n < c.origins[c.BF_BANK]}, window
+        )
         # Keep the two meanings of the short-jump bytes separate.
         aliases = c.field(f"debug.disasm.rom{process}", JUMPS)
         c.sub({opcode[n]: tag for n, tag in aliases.items()}, tag=TAG)

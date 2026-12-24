@@ -84,6 +84,10 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
             ],
         ),
         (
+            "$bf p hi;",
+            [("bf", 1), (" ", None), ("p", 3), (" ", None), ("hi", 4), (";", 0)],
+        ),
+        (
             "$write f hi there;cat f;",
             [
                 ("write", 1),
@@ -154,6 +158,7 @@ def test_input_roles_and_outlines(
         "echo",
         "run",
         "exec",
+        "bf",
         "help",
         "exit",
         "bye",

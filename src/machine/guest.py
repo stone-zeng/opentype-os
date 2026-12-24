@@ -2,7 +2,8 @@
 
 from typing import Literal, NamedTuple
 
-from .isa import BASE, Image
+from . import brainfuck
+from .isa import BASE, BF_BANK, Image
 
 type OutputRole = Literal["success", "error", "number"]
 
@@ -223,8 +224,8 @@ def assemble() -> ShellImage:
     jump("T", "error")
     emit("}R=w")
     jump("T", "check_write")
-    jump("&", "require_end")
-    emit("UU")
+    emit("=b")
+    jump("|", "check_args")
     jump("J", "lookup")
 
     # Validate before allocating a slot or truncating an existing file.
@@ -308,7 +309,7 @@ def assemble() -> ShellImage:
     emit("=w")
     jump("T", "replace")
     emit("=r")
-    jump("|", "error")
+    jump("|", "bf_source")
     emit("K")
     jump("T", "busy")
     label("unlink")
@@ -408,6 +409,39 @@ def assemble() -> ShellImage:
     jump("T", "root_end")
     jump("J", "dots")
     graphics(sh)
+    label("check_args")
+    jump("&", "require_end")
+    jump("J", "lookup")
+
+    # The blit/bye dispatch has already consumed 'b'.
+    label("check_bf")
+    emit("=f")
+    jump("|", "error")
+    emit("},= ")
+    jump("|", "error")
+    emit('"bW')
+    jump("J", "arg")
+
+    # The source is an ordinary writable file. Pass its encoded bank in
+    # ACC and the input cursor in S, then EXEC the interpreter in place.
+    label("bf_source")
+    emit("=b")
+    jump("|", "error")
+    emit("V=0")
+    jump("T", "error")
+    emit("=" + chr(48 + BF_BANK))
+    jump("T", "error")
+    emit('t}Y"(rW')  # '(' XOR 48 = 24, the first tape byte.
+    emit("dsM")
+    jump("|", "error")
+    label("bf_arg")
+    emit(",`")
+    jump("T", "bf_exec")
+    emit("}dr=(")
+    jump("T", "error")
+    jump("J", "bf_arg")
+    label("bf_exec")
+    emit('"' + chr(48 + BF_BANK) + "BCX")
     return sh
 
 
@@ -790,7 +824,7 @@ def graphics(sh: ShellImage) -> None:
 
     label("check_bye")
     emit("=y")
-    jump("|", "error")
+    jump("|", "check_bf")
     suffix("e")
     jump("&", "require_end")
     emit("h")
@@ -806,8 +840,12 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "input")
 
 
-def image(sh: Image | None = None) -> dict[int, str]:
-    return {0: "sh".ljust(BASE, "\0") + (sh or assemble()).link()}
+def image(sh: Image | None = None, bf: Image | None = None) -> dict[int, str]:
+    code = (sh or assemble()).link()
+    return {
+        0: "sh".ljust(BASE, "\0") + code,
+        BF_BANK: "bf".ljust(BASE, "\0") + (bf or brainfuck.assemble()).link(len(code) + 1),
+    }
 
 
 def arithmetic(sh: ShellImage) -> None:

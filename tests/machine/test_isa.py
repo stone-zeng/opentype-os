@@ -4,8 +4,9 @@ from hashlib import sha256
 
 import pytest
 
+from src.machine import brainfuck
 from src.machine.guest import assemble, image
-from src.machine.isa import BASE, SIZE, Image, addr
+from src.machine.isa import BASE, BF_BANK, SIZE, Image, addr
 
 
 @pytest.mark.parametrize(
@@ -76,12 +77,12 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2441
+    assert len(code) == 2515
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "1c32b42106e15c55b444d16e598afe37c3a9c0b9b2dc7ec5b30c32d7051f8397"
+        "3830185d569887732fb542620c2b17949b9e87cd08332c3c62c209751d9af0d1"
     )
-    assert len(shell.labels) == 172
-    assert len(shell.fixups) == 388
+    assert len(shell.labels) == 177
+    assert len(shell.fixups) == 400
     for offset, line in shell.lines.items():
         assert code.startswith(";" + line + "\0", offset)
     assert code[1088] == "*"
@@ -92,7 +93,19 @@ def test_shell_image() -> None:
         "error": 980,
         "newline": 989,
     }
-    assert image(shell) == {0: "sh".ljust(BASE, "\0") + code}
+    assert image(shell)[0] == "sh".ljust(BASE, "\0") + code
+
+
+def test_resident_program_relocation() -> None:
+    files = image()
+    bf = brainfuck.assemble()
+    origin = len(files[0]) - BASE + 1
+    assert files[BF_BANK] == "bf".ljust(BASE, "\0") + bf.link(origin)
+    for offset, label in bf.fixups:
+        assert files[BF_BANK][BASE + offset : BASE + offset + 2] == addr(origin + bf.labels[label])
+    assert len(bf.code) > 31
+    with pytest.raises(ValueError, match="Image is too large"):
+        bf.link(SIZE - BASE - len(bf.code))
 
 
 def test_shell_output_roles() -> None:
