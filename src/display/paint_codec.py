@@ -1,9 +1,14 @@
-"""Pack and unpack colored 8 × 8 drafts in printable filesystem bytes."""
+"""Pack two bit planes as a color palette or a pair of bitmap masters."""
 
 from types import ModuleType
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 HEX = "0123456789ABCDEF"
+
+
+def symbol_lane(c: ModuleType, i: int) -> dict[int, str]:
+    """Reuse the DMA symbol lanes between transfers for axis names and decoding."""
+    return c.field(f"typeDigit{i + 6}", map(ord, ALPHABET))
 
 
 def store(c: ModuleType) -> list[int]:
@@ -40,14 +45,25 @@ def store(c: ModuleType) -> list[int]:
             write(fields[i + 1], fields[i + 2], odd=True)
         write(fields[15])
     steps.append((32, c.setv(ram, 0)))
-    return [c.action([c.chain([c.pc_all] + [c.vals(ram)] * 32, steps)], [ram])]
+    write = c.action([c.chain([c.pc_all] + [c.vals(ram)] * 32, steps)], [ram])
+    mode = c.reg["colored"]
+    variable = c.action(
+        [
+            c.chain(
+                [c.pc_all, [mode[2], mode[3]]] + [c.vals(ram)] * 9,
+                [(5, c.setv(ram, ord("V")))] + [(6 + i, c.setv(ram, ord("0"))) for i in range(5)],
+            )
+        ],
+        [mode, ram],
+    )
+    return [write, variable]
 
 
 def load(c: ModuleType) -> list[int]:
     """Load a validated 29-byte colored payload from RAM[0:29]."""
     pc, ram = c.pc_all, c.ram
-    source = [c.field(f"paint.load.source{i}", map(ord, ALPHABET)) for i in range(2)]
-    digit = c.field("paint.load.hex", map(ord, HEX))
+    source = [symbol_lane(c, i) for i in range(2)]
+    digit = c.field("typeDigit0", map(ord, HEX + "V"))
     result = c.field("paint.load.result", range(16))
 
     def decode(which):
@@ -73,7 +89,8 @@ def load(c: ModuleType) -> list[int]:
         [
             c.a.rule(c.vals(result), c.setv(result, n), ahead=[digit[ord(ch)]])
             for n, ch in enumerate(HEX)
-        ],
+        ]
+        + [c.a.rule(c.vals(result), c.setv(result, 0), ahead=[digit[ord("V")]])],
         c.vis(result, digit),
     )
     last_decode = c.table(
@@ -125,5 +142,15 @@ def load(c: ModuleType) -> list[int]:
             )
         steps.append(read_one(f"{plane}15", base + 10, source[0], last_decode))
     mode = c.reg["colored"]
-    steps.append(c.action([c.chain([pc, c.vals(mode)], [(1, c.setv(mode, 1))])], [mode]))
+    steps.append(
+        c.action(
+            [
+                c.chain(
+                    [pc, c.vals(mode)], [(1, c.setv(mode, 2))], ahead=[c.vals(ram), ram[ord("V")]]
+                ),
+                c.chain([pc, c.vals(mode)], [(1, c.setv(mode, 1))]),
+            ],
+            [mode, ram],
+        )
+    )
     return steps

@@ -77,12 +77,12 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2619
+    assert len(code) == 2617
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "4d0ad1b0731d4ac0270826993c20f1858c04ea52e69c0bfbd4aa09d5204e5ac4"
+        "05d65b7ca704b3417e197c5fa77b74bb8e6081ca161efcb0cbabbfbc15b1f2b9"
     )
-    assert len(shell.labels) == 185
-    assert len(shell.fixups) == 421
+    assert len(shell.labels) == 195
+    assert len(shell.fixups) == 371
     for offset, line in shell.lines.items():
         assert code.startswith(";" + line + "\0", offset)
     assert code[1088] == "*"

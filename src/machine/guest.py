@@ -472,12 +472,21 @@ def assemble() -> ShellImage:
     emit("}")
     jump("|", "read")
     jump("J", "read_limit")
+
     return sh
 
 
 def graphics(sh: ShellImage) -> None:
     """Parse display commands and issue the corresponding GPU instructions."""
-    emit, label, jump = sh.emit, sh.mark, sh.branch
+    emit, label = sh.emit, sh.mark
+
+    def jump(op: str, target: str) -> None:
+        # ROM byte 8 branches to the shell's error vector on a clear flag.
+        if (op, target) == ("|", "error"):
+            emit("8")
+        else:
+            sh.branch(op, target)
+
     label("video")
     emit("=v")
     jump("|", "draw")
@@ -514,10 +523,11 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "type_cmd")
 
     def suffix(text: str, fallback: str = "error") -> None:
+        # ROM opcode 9 advances Y and loads RAM[Y] in one byte.
         for i, c in enumerate(text):
-            emit("},=" + c)
+            emit("9=" + c)
             jump("|", fallback if i == 0 else "error")
-        emit("},")
+        emit("9")
 
     def coordinates(targets: str) -> None:
         # The decimal parser clobbers T, so only the final operand can use \Y.
@@ -530,6 +540,99 @@ def graphics(sh: ShellImage) -> None:
     emit("= ")
     jump("|", "error")
     jump("J", "number")
+
+    # One named axis per session. Stage the definition before changing
+    # live settings so bad arguments cannot disturb previously drawn text.
+    label("check_axis")
+    emit("=x")
+    jump("|", "error")
+    suffix("is")
+    emit("= ")
+    jump("|", "error")
+    emit(r"\0")
+    jump("|", "error")
+    jump("&", "axis_more")
+    jump("T", "axis_reset")
+    emit(",")
+    jump("&", "draw_number")
+    emit(r"\9")
+    jump("|", "error")
+    emit("w")
+    jump("&", "axis_more")
+    jump("T", "axis_value")
+    emit(r"v\1,")
+    jump("&", "draw_number")
+    emit(r"\9")
+    jump("|", "error")
+    emit(r"\2,")
+    jump("&", "draw_number")
+    emit(r"\9")
+    jump("|", "error")
+    emit("w")
+    jump("&", "require_end")
+    emit("[")
+    jump("J", "axis_scale")
+    label("axis_reset")
+    emit(r"\5")
+    jump("|", "error")
+    emit(r"\8")
+    jump("J", "ok")
+    label("axis_value")
+    emit(r"\5")
+    jump("|", "error")
+    emit("[]")
+
+    # AUX holds the requested coordinate, B selects define or set.
+    # Require a positive span D and an offset X in [0, D].
+    label("axis_scale")
+    emit(r"\3W\4sM")
+    jump("T", "error")
+    emit("`")
+    jump("T", "error")
+    emit("vsM")
+    jump("T", "error")
+    emit(r"w\4sWvs-M")
+    jump("|", "error")
+    # Round to the nearest of 17 levels. (32X + D) / (2D) takes
+    # at most 17 subtractions, independent of the user's axis limits.
+    emit("vDDDDDuwRDW_tv")
+    label("axis_divide")
+    emit("sM")
+    jump("T", "axis_result")
+    emit("l")
+    jump("J", "axis_divide")
+    label("axis_result")
+    emit("V=0C")
+    jump("T", "axis_define")
+    emit(r"\7")
+    jump("J", "ok")
+    label("axis_define")
+    emit(r"\6")
+    jump("J", "ok")
+
+    # Skip trailing spaces before deciding whether more operands follow.
+    # Leave Y on the delimiter consumed by the decimal parser.
+    label("axis_more")
+    emit(",= ")
+    jump("|", "axis_end")
+    emit("}")
+    jump("J", "axis_more")
+    label("axis_end")
+    emit("'`~")
+
+    # Dispatch reached the second letter after the common initial m.
+    label("check_master")
+    emit("=a")
+    jump("|", "error")
+    suffix("ster")
+    jump("&", "draw_number")
+    emit(r"\9")
+    jump("|", "error")
+    emit("W")
+    jump("&", "require_end")
+    emit(r"R\m")
+    jump("|", "error")
+    jump("J", "draft_changed")
 
     # Dispatch has consumed the common prefix of pwd and pal.
     label("check_pal")
@@ -837,8 +940,8 @@ def graphics(sh: ShellImage) -> None:
     label("draft_changed")
     emit(r"\?")
     jump("T", "ok")
-    emit(r"\w{}}")
-    jump("J", "preview")
+    emit(r"\w{}}\Z")
+    jump("J", "ok")
 
     # Probe by first byte without splitting the string. Only single-byte
     # filenames in this directory can replace an ordinary terminal glyph.
@@ -914,12 +1017,14 @@ def arithmetic(sh: ShellImage) -> None:
     expect("b")
     jump("J", "operands")
     label("check_add")
-    for c in "dd":
-        emit("},")
-        expect(c)
+    emit("},=d")
+    jump("|", "check_axis")
+    emit("},")
+    expect("d")
     jump("J", "operands")
     label("check_mul")
-    expect("u")
+    emit("=u")
+    jump("|", "check_master")
     emit("},")
     expect("l")
 

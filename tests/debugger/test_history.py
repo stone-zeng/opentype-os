@@ -32,6 +32,7 @@ def test_replay_axes(fonts):
     "text",
     [
         "$new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;",
+        "$axis SIZE 0 100 50;new A;master 2;set 3 4;save;show A;axis SIZE 100;show A;",
         "$new A;pal 224 252 28;row 1 123.....;pal 0 3 255;save;type A;show A;",
     ],
 )

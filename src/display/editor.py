@@ -98,7 +98,7 @@ def instructions(c: ModuleType) -> dict[str, list[int]]:
     )
     choose_store = c.action(
         [
-            c.apply(c.pc_all, [c.setreg("length", 29), *paint_codec.store(c)], [mode[1]]),
+            c.apply(c.pc_all, [c.setreg("length", 29), *paint_codec.store(c)], [c.vals(mode)[1:]]),
             c.apply(c.pc_all, [c.setreg("length", 16), store]),
         ],
         [mode],
@@ -108,13 +108,48 @@ def instructions(c: ModuleType) -> dict[str, list[int]]:
         for i in range(3)
         for part in range(2)
     ]
+    set_palette = c.action(
+        [
+            c.apply(
+                c.pc_all,
+                [expand, *palette, c.setreg("colored", 1), c.setreg("f", 1)],
+                [[mode[0], mode[1]]],
+            ),
+            c.apply(c.pc_all, [c.setreg("f", 0)]),
+        ],
+        [mode],
+    )
+    duplicate = [
+        c.copy_word(keys[i : i + 4], [f"h{j}" for j in range(i, i + 4)]) for i in range(0, 16, 4)
+    ]
+    select_master = c.action(
+        [
+            c.apply(
+                c.pc_all,
+                [expand, *duplicate, c.setreg("colored", n + 1), c.setreg("f", 1)],
+                [c.A[n], *[r[0] for r in upper], mode[0]],
+            )
+            for n in (1, 2)
+        ]
+        + [
+            c.apply(
+                c.pc_all,
+                [c.setreg("colored", n + 1), c.setreg("f", 1)],
+                [c.A[n], *[r[0] for r in upper], [mode[2], mode[3]]],
+            )
+            for n in (1, 2)
+        ]
+        + [c.apply(c.pc_all, [c.setreg("f", 0)])],
+        [c.A, *upper, mode],
+    )
 
     return {
         "p": active([c.copy("pen", "a"), c.zero_high(), c.setreg("f", 1)]),
         "n": [allocate, pen, reset, *monochrome],
         "e": [allocate, pen, choose_load],
         "w": active([choose_store]),
-        "a": active([expand, *palette, c.setreg("colored", 1), c.setreg("f", 1)]),
+        "a": active([set_palette]),
+        "m": active([select_master]),
         "i": [c.flag_if({"a": c.vals(c.A)[1:9], **{k: c.reg[k][0] for k in c.word[1:]}})],
         "j": [signed],
         **{key: active([expand, *ops]) for key, ops in transforms(c).items()},
@@ -142,9 +177,10 @@ def transforms(c: ModuleType) -> dict[str, list[int]]:
         return c.table(rules, c.vals(temp))
 
     def apply_pairs(op, pairs, clear=()):
-        steps = []
         pairs, clear = list(pairs), list(clear)
+        result = []
         for plane in (0, 16):
+            steps = []
             for left, right in pairs:
                 i, j = left + plane, right + plane
                 steps.extend(
@@ -157,7 +193,11 @@ def transforms(c: ModuleType) -> dict[str, list[int]]:
                     ]
                 )
             steps.extend((i + plane + 1, c.setv(halves[i + plane], 0)) for i in clear)
-        return [c.action([c.chain([pc, *frame], steps)], halves)]
+            run = c.action([c.chain([pc, *frame], steps)], halves)
+            mode = c.reg["colored"]
+            allowed = [mode[n] for n in ((0, 1, 2) if plane == 0 else (0, 1, 3))]
+            result.append(c.action([c.apply(pc, [run], [allowed])], [mode]))
+        return result
 
     def point(on):
         rules = []
@@ -166,20 +206,25 @@ def transforms(c: ModuleType) -> dict[str, list[int]]:
             bit = 8 >> (col % 4)
             paint = c.move(temp, temp, lambda v, mask=bit: v | mask if on else v & ~mask)
             clear = c.move(temp, temp, lambda v, mask=bit: v & ~mask)
-            rules.append(
-                c.chain(
-                    [pc, y[row + 1], x[col + 1], *frame],
-                    [
-                        (3 + i, take),
-                        (3 + i, paint),
-                        (3 + i, put[i]),
-                        (19 + i, take),
-                        (19 + i, clear),
-                        (19 + i, put[16 + i]),
-                    ],
+            for mode_values, steps in (
+                ((0, 1, 2), [(3 + i, take), (3 + i, paint), (3 + i, put[i])]),
+                ((0, 1), [(19 + i, take), (19 + i, clear), (19 + i, put[16 + i])]),
+                ((3,), [(19 + i, take), (19 + i, paint), (19 + i, put[16 + i])]),
+            ):
+                rules.append(
+                    c.chain(
+                        [
+                            pc,
+                            y[row + 1],
+                            x[col + 1],
+                            *frame,
+                            [c.reg["colored"][n] for n in mode_values],
+                        ],
+                        steps,
+                    )
                 )
-            )
-        return [c.action(rules, [y, x, *halves])]
+        # Low and high updates need separate passes when color mode is active.
+        return [c.action(rules[part::3], [y, x, *halves, c.reg["colored"]]) for part in range(3)]
 
     rows = [(i, i + 1) for i in range(0, 16, 2)]
     mirror = [(i, i ^ 14) for i in range(8)]
@@ -242,14 +287,22 @@ def _row(c, halves, temp, take, put):
                 ]
                 rules.append(c.a.rule(c.vals(temp), c.setv(temp, n), ahead=bits))
             decode.append(c.table(rules, c.vis(temp, src)))
-    rules = []
-    for row in range(8):
-        steps = []
-        for offset, op in enumerate(decode):
-            i = 16 * (offset // 2) + 2 * row + offset % 2
-            steps.extend([(3 + i, take), (3 + i, op), (3 + i, put[i])])
-        rules.append(c.chain([pc, c.F[1], c.A[row + 1], *map(c.vals, halves)], steps))
-    write = c.action(rules, [c.F, c.A, *halves])
+    writes = []
+    mode = c.reg["colored"]
+    for plane, source, modes in ((0, 0, (0, 1, 2)), (1, 1, (1,)), (1, 0, (3,))):
+        rules = []
+        for row in range(8):
+            steps = []
+            for offset in range(2):
+                i = 16 * plane + 2 * row + offset
+                steps.extend([(3 + i, take), (3 + i, decode[2 * source + offset]), (3 + i, put[i])])
+            rules.append(
+                c.chain(
+                    [pc, c.F[1], c.A[row + 1], *map(c.vals, halves), [mode[n] for n in modes]],
+                    steps,
+                )
+            )
+        writes.append(c.action(rules, [c.F, c.A, *halves, mode]))
     restore = c.action(
         [
             c.chain(
@@ -259,4 +312,4 @@ def _row(c, halves, temp, take, put):
         ],
         pixels,
     )
-    return [select, write, restore]
+    return [select, *writes, restore]

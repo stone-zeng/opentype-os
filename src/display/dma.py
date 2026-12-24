@@ -7,7 +7,7 @@ from . import paint_codec, paint_dma
 
 
 class BitmapDMA:
-    def __init__(self, cpu: ModuleType) -> None:
+    def __init__(self, cpu: ModuleType, level: dict[int, str]) -> None:
         self.cpu = cpu
         self.hex = cpu.field("dmaHex", map(ord, hexdigits))
         self.printed = cpu.field("printBitmap", self.hex)
@@ -18,11 +18,12 @@ class BitmapDMA:
         # The first six lanes hold palette digits. The rest also carry
         # six-bit symbols when transferring a colored bitmap.
         self.lanes = [
-            cpu.field(f"typeDigit{i}", self.hex if i < 6 else map(ord, paint_codec.ALPHABET))
+            cpu.field(f"typeDigit{i}", self.hex) if i < 6 else paint_codec.symbol_lane(cpu, i - 6)
             for i in range(16)
         ]
+        self.lanes[0].update(cpu.field("typeDigit0", [ord("V")]))
         self.load, self.store, self.print_bitmap = self.file_transfers()
-        self.color = paint_dma.ColorDMA(cpu, self.lanes)
+        self.color = paint_dma.ColorDMA(cpu, self.lanes, level)
         load, inline = self.color.file_transfers(self.colored)
         self.store.extend(self.color.upload())
         self.load.extend(load)

@@ -16,9 +16,10 @@ from fontTools.ttLib import newTable
 from ..font import color
 from ..font.ot import ot, record
 from . import editor
+from .axis import Axis
 from .blitter import transfers
 from .dma import BitmapDMA
-from .paint import TRANSPARENT, ColorGlyphs
+from .paint import ColorGlyphs
 from .qr import QRDisplay
 from .terminal import Terminal
 
@@ -54,11 +55,12 @@ class Framebuffer:
         self.column = cpu.g("vcolumn")
         self.end = cpu.g("vend")
         self.advance = cpu.g("vstep", width=PITCH, internal=False)
-        self.dma = BitmapDMA(cpu)
+        self.axis = Axis(cpu)
+        self.dma = BitmapDMA(cpu, self.axis.level)
         self.qr = QRDisplay(cpu)
         self.outlines = {}
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
-        self.editor = editor.instructions(cpu)
+        self.editor = editor.instructions(cpu) | self.axis.instructions()
         self.base = cpu.g("vbase")
         self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
         self.reset = cpu.g("vreset")
@@ -400,6 +402,20 @@ class Framebuffer:
             "F": self.rectangle(begin, stop),
             **blit,
         }
+        # Automatic editing previews show the selected master. Explicit
+        # SHOW commands and inline text use the current axis value.
+        fresh, mode = self.glyphs.fresh, c.reg["colored"]
+        select = c.action(
+            [
+                c.chain(
+                    [pc, mode[n], fresh[ord("!")], fresh[ord("V")], c.vals(fresh)],
+                    [(4, c.setv(fresh, ord(value)))],
+                )
+                for n, value in ((2, "0"), (3, "G"))
+            ],
+            [fresh, mode],
+        )
+        instructions["Z"] = [*instructions["W"], select]
         return instructions, flush
 
     def rectangle(self, begin, stop) -> list[int]:
@@ -797,7 +813,9 @@ class Framebuffer:
             Format=1,
             Coverage=record(
                 ot.Coverage,
-                glyphs=sorted([*self.layers, self.glyphs.tiles[TRANSPARENT]], key=font.getGlyphID),
+                glyphs=sorted(
+                    self.layers.keys() | set(self.glyphs.tiles.values()), key=font.getGlyphID
+                ),
             ),
             ValueFormat=2,
             Value=buildValue({"YPlacement": 650 - self.top(0)}),

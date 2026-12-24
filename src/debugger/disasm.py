@@ -35,6 +35,8 @@ NAMES = {
     "{": "Y ZERO",
     "}": "Y NEXT",
     ",": "RAM LOAD",
+    "8": "ERR IF CLEAR",
+    "9": "NEXT LOAD",
     ".": "RAM STORE",
     "R": "PRIVATE LOAD",
     "W": "PRIVATE STORE",

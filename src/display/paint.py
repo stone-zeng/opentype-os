@@ -3,13 +3,14 @@
 from types import ModuleType
 
 from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, buildValue
-from fontTools.pens.ttGlyphPen import TTGlyphPen
 
+from ..font.morph import LEVELS, square
 from ..font.outlines import ADVANCE
 from .paint_codec import ALPHABET, HEX
 from .paint_dma import pattern
 
 TRANSPARENT = 256
+FULL = TRANSPARENT + LEVELS
 INLINE = 70
 PREVIEW = 1600
 
@@ -50,13 +51,21 @@ class ColorGlyphs:
                 raw[ord("!")]: [small],
             }
         )
-        palette = [c.field(f"paint.palette{i}", range(16)) for i in range(6)]
+        variable = c.g("paint.variable")
+        palette = [c.field(f"paint.palette{i}", range(17 if i == 1 else 16)) for i in range(6)]
         c.a.add(
             [
                 c.chain(
                     [markers] + [c.vals(raw)] * 6,
                     [
-                        (i + 1, c.sub({raw[ord(ch)]: part[n] for n, ch in enumerate(HEX)}))
+                        (
+                            i + 1,
+                            c.sub(
+                                {raw[ord(ch)]: part[n] for n, ch in enumerate(HEX)}
+                                | ({raw[ord("V")]: variable} if i == 0 else {})
+                                | ({raw[ord("G")]: part[16]} if i == 1 else {})
+                            ),
+                        )
                         for i, part in enumerate(palette)
                     ],
                 )
@@ -113,8 +122,21 @@ class ColorGlyphs:
 
         # Terminal ink is already a mark. Reuse it as the intermediate
         # color until we know which of the two output sizes to draw.
-        self.dots = {i: c.g(f"paint.dot{i}", internal=False) for i in range(TRANSPARENT + 1)}
+        self.dots = {i: c.g(f"paint.dot{i}", internal=False) for i in range(FULL + 1)}
         tint = {i: video.terminal.ink(v) for i, v in self.dots.items()}
+        # A V header carries the snapshotted interpolation level in the
+        # next byte. Each master-only pixel selects a centered square; a
+        # pixel present in both masters stays full size.
+        master_rules = []
+        for level, marker in palette[1].items():
+            mapping = {
+                index[0]: tint[TRANSPARENT],
+                index[1]: tint[TRANSPARENT + LEVELS - level],
+                index[2]: tint[TRANSPARENT + level],
+                index[3]: tint[FULL],
+            }
+            master_rules.append(c.a.rule(c.vals(index), c.sub(mapping), back=[marker, variable]))
+        c.a.add(master_rules, c.vis(variable, palette[0], palette[1], index))
         upper = c.field("paint.upper", range(16))
         for i in range(3):
             hi, lo = palette[2 * i : 2 * i + 2]
@@ -129,6 +151,7 @@ class ColorGlyphs:
                         c.vals(upper), c.move(upper, tint, lambda n, k=k: 16 * n + k), back=[v]
                     )
                     for k, v in lo.items()
+                    if k < 16
                 ],
                 c.vis(upper, lo),
             )
@@ -142,16 +165,12 @@ class ColorGlyphs:
             (INLINE, self.dots, self.layers),
             (PREVIEW, self.tiles, video.layers),
         ):
-            square = TTGlyphPen(None)
-            square.moveTo((0, 0))
-            square.lineTo((0, size))
-            square.lineTo((size, size))
-            square.lineTo((size, 0))
-            square.closePath()
-            outline = square.glyph()
+            outline = square(size)
             for n in range(TRANSPARENT):
                 video.outlines[output[n]] = outline
                 layers[output[n]] = [(output[0], n)]
+            for level in range(1, LEVELS + 1):
+                video.outlines[output[TRANSPARENT + level]] = square(size, level)
 
         c.a.add(
             [
@@ -162,7 +181,7 @@ class ColorGlyphs:
         )
         c.multi(
             {
-                **{v: [] for v in c.vis(markers, *palette, high, ends)},
+                **{v: [] for v in c.vis(markers, *palette, variable, high, ends)},
                 **{v: [self.positions[k]] for k, v in pos.items()},
                 **{v: [self.dots[k]] for k, v in tint.items()},
                 ends[10]: [self.advance],

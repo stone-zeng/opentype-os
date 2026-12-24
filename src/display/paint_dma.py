@@ -9,7 +9,8 @@ def pattern(field):
     """The last character of each bit plane carries only four bits."""
     return (
         [field[ord("!")]]
-        + [[field[ord(ch)] for ch in HEX]] * 6
+        + [[field[ord(ch)] for ch in HEX + "V"]]
+        + [[field[ord(ch)] for ch in HEX]] * 5
         + ([[field[ord(ch)] for ch in ALPHABET]] * 10 + [[field[ord(ch)] for ch in ALPHABET[:16]]])
         * 2
     )
@@ -18,7 +19,8 @@ def pattern(field):
 class ColorDMA:
     """Share the monochrome digit lanes and transfer a plane in one pass."""
 
-    def __init__(self, c: ModuleType, lanes: list[dict[int, str]]):
+    def __init__(self, c: ModuleType, lanes: list[dict[int, str]], level: dict[int, str]):
+        self.level = level
         self.cpu = c
         self.work = c.field("paint.dma.work", map(ord, "!" + ALPHABET))
         self.pending = c.g("paint.dma.pending")
@@ -71,6 +73,30 @@ class ColorDMA:
         """Copy the palette and first plane, then reuse the lanes for the second."""
         c = self.cpu
         rules = []
+        # Stamp only the newly emitted V header. Earlier output and the
+        # stored masters keep their own bytes when the user changes the axis.
+        if destination is not c.ram:
+            tag = c.table(
+                [
+                    c.a.rule(
+                        c.vals(destination),
+                        c.const(destination, self.target),
+                        back=[destination[ord("V")]],
+                    )
+                ],
+                c.vals(destination),
+            )
+            stamp = c.table(
+                [
+                    c.a.rule(
+                        self.target,
+                        c.const(self.target, destination[ord((HEX + "G")[n])]),
+                        back=[mark],
+                    )
+                    for n, mark in self.level.items()
+                ],
+                c.vis(self.target, self.level),
+            )
         # A and B have RAM on opposite sides of the disk.
         for source_first in (True, False):
             source = [c.vals(self.work)] * 29
@@ -82,6 +108,8 @@ class ColorDMA:
                 steps += self.plane(
                     src + start, dst + start, first, self.pending, destination, self.work
                 )
+            if destination is not c.ram:
+                steps.extend([(dst + 2, tag), (dst + 2, stamp)])
             rules.append(c.chain([c.pc_all, *args], steps))
         return c.action(rules, [self.work, self.pending])
 

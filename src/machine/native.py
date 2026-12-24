@@ -153,7 +153,7 @@ draft = {
     "pen": field("pen", BYTES),
     **{f"{plane}{i}": field(f"{plane}{i}", range(16)) for plane in "nh" for i in range(16)},
     **{f"p{i}": field(f"p{i}", range(16)) for i in range(6)},
-    "colored": field("colored", range(2)),
+    "colored": field("colored", range(4)),
 }
 reg.update(draft)
 word = "azjk"
@@ -938,6 +938,8 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     op("d", copy("y", "a"), zero_high())
     for c in ",.:":
         op(c, *access_ram(c))
+    # ROM-only fused cursor advance and byte load for command parsing.
+    op("9", *handlers["}"], *handlers[","])
     handlers.update(access_disk())
     snapshot, switches = file_snapshot()
     op("o", *snapshot)
@@ -1042,6 +1044,8 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     ]
     for c, v in [("T", 1), ("|", 0)]:
         rules.append(apply(group(c), [jump], [F[v]]))
+    # A common conditional branch has a one-byte encoding in ROM.
+    rules.append(apply(group("8"), [const(pc_all, rom_pc[shell.labels["error"]])], [F[0]]))
     # PUTS expands one terminal cell, like a bitmap transfer. One write per
     # line avoids exhausting the shaper's work limit on short inputs.
     for offset, text in shell.lines.items():
@@ -1109,6 +1113,7 @@ def boot(video: Framebuffer) -> None:
                 g("allocRAM"),
                 inactive,
                 g("allocChild"),
+                video.axis.level[0],
             ]
         }
     )
@@ -1600,6 +1605,8 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
     )
     numeric = (
         "pal",
+        "master",
+        "axis",
         "add",
         "sub",
         "mul",
