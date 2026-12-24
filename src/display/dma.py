@@ -1,7 +1,9 @@
-"""GSUB transfers of 8 × 8 monochrome bitmaps between disk, RAM and display."""
+"""GSUB transfers of 8 × 8 bitmaps between disk, RAM and display."""
 
 from string import hexdigits
 from types import ModuleType
+
+from . import paint_codec, paint_dma
 
 
 class BitmapDMA:
@@ -9,10 +11,22 @@ class BitmapDMA:
         self.cpu = cpu
         self.hex = cpu.field("dmaHex", map(ord, hexdigits))
         self.printed = cpu.field("printBitmap", self.hex)
+        self.colored = cpu.field("paint.print", map(ord, "!" + paint_codec.ALPHABET))
         self.bits = cpu.field("dmaBit", range(2))
         self.columns = cpu.field("dmaColumn", range(256))
         self.scratch = cpu.g("dmaScratch")
+        # The first six lanes hold palette digits. The rest also carry
+        # six-bit symbols when transferring a colored bitmap.
+        self.lanes = [
+            cpu.field(f"typeDigit{i}", self.hex if i < 6 else map(ord, paint_codec.ALPHABET))
+            for i in range(16)
+        ]
         self.load, self.store, self.print_bitmap = self.file_transfers()
+        self.color = paint_dma.ColorDMA(cpu, self.lanes)
+        load, inline = self.color.file_transfers(self.colored)
+        self.store.extend(self.color.upload())
+        self.load.extend(load)
+        self.print_bitmap.extend(inline)
 
     def valid(self) -> int:
         """Set F for a complete NUL-terminated hex bitmap in RAM at Y."""
@@ -44,7 +58,7 @@ class BitmapDMA:
         expand = c.multi({c.blank: list(cells.values())}, tag=None)
         # Tag the bytes by position so each output piece can read its own
         # source directly, without shuttling back and forth across the text.
-        sources = [c.field(f"typeDigit{i}", self.hex) for i in cells]
+        sources = [{n: lane[n] for n in self.hex} for lane in self.lanes]
         read = []
         for i, source in enumerate(sources):
             rules = []

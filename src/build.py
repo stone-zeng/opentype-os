@@ -72,8 +72,8 @@ def build() -> None:
     for name, (text, width, x, y) in assembler.glyphs.items():
         if name in glyphs or name in ink_names:
             continue
-        if name in video.qr_outlines:
-            glyph = video.qr_outlines[name]
+        if name in video.outlines:
+            glyph = video.outlines[name]
             glyph.recalcBounds(glyphs)
             glyphs[name] = glyph
             metrics[name] = (width, glyph.xMin)

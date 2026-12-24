@@ -121,6 +121,7 @@ def assemble() -> ShellImage:
         # Preserve the original ROM addresses while extending dispatch.
         fallback = {
             "": "video",
+            "p": "check_pal",
             "m": "check_mul",
             "w": "check_wall",
             "r": "check_row",
@@ -530,6 +531,17 @@ def graphics(sh: ShellImage) -> None:
     jump("|", "error")
     jump("J", "number")
 
+    # Dispatch has consumed the common prefix of pwd and pal.
+    label("check_pal")
+    emit("=a")
+    jump("|", "error")
+    suffix("l")
+    coordinates("ABC")
+    jump("&", "require_end")
+    emit(r"\a")
+    jump("|", "error")
+    jump("J", "draft_changed")
+
     label("fill")
     suffix("ill", "check_flip")
     coordinates("XABC")
@@ -651,6 +663,12 @@ def graphics(sh: ShellImage) -> None:
     emit(r"\w{}}R=s")
     jump("T", "preview")
     label("dump")
+    # The loop ends at 64 after 16 monochrome or 29 colored bytes.
+    emit(",=!")
+    jump("|", "dump_mono")
+    emit('"#t')
+    jump("J", "dump_byte")
+    label("dump_mono")
     emit('"0t')
     label("dump_byte")
     emit(",E}C+t=@")
@@ -717,7 +735,7 @@ def graphics(sh: ShellImage) -> None:
     label("save_named")
     # Construct NAME NUL BITMAP NUL and reuse write's normal VFS checks.
     emit(r"{Y.}_.\w")
-    emit('"wWk')
+    emit('"wW')
     jump("J", "lookup")
 
     label("check_row")

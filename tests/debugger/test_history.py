@@ -28,9 +28,15 @@ def test_replay_axes(fonts):
             assert font["name"].getDebugName(record.AxisNameID)
 
 
-def test_history_restores_draft_previews(machine):
+@pytest.mark.parametrize(
+    "text",
+    [
+        "$new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;",
+        "$new A;pal 224 252 28;row 1 123.....;pal 0 3 255;save;type A;show A;",
+    ],
+)
+def test_history_restores_draft_previews(machine, text):
     # Later input suppresses automatic previews unless cut before the CPU sees it.
-    text = "$new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;"
     ends = [1] + [i + 1 for i, char in enumerate(text) if char == ";"]
     for position, end in enumerate(ends):
         assert replay(machine, text, position) == shape(machine, text[:end]), position

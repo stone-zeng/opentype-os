@@ -88,7 +88,7 @@ class Terminal:
             c.vis(boundary, c.limit),
         )
 
-    def layout(self, output: dict[str, str], separator: str) -> None:
+    def layout(self, output: dict[str, str], separator: str, glyphs) -> None:
         """Project the two logical streams onto one screen in the calt feature."""
         c = self.cpu
         a = c.a
@@ -129,6 +129,7 @@ class Terminal:
         for i, part in enumerate(c.bitmap_parts):
             for name in part.values():
                 data[name] = ([slot] if i == 0 else []) + [self.ink(name)]
+        data.update(glyphs.terminal_data(self, slot))
         # Both streams are unmarked in the original display. Convert only
         # after a terminal marker so normal text still shapes normally.
         delimiters = [separator, "separator"]

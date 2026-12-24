@@ -325,7 +325,7 @@ def hide_display(video: Framebuffer, modes: dict[str, str]) -> None:
         c.used,
         c.raw,
         c.outmark,
-        c.terminal_output(video.dma.printed),
+        c.terminal_output(video.dma),
         c.record_start,
         c.anchor,
         c.otherpc,

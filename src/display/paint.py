@@ -1,0 +1,204 @@
+"""Scan out the same indexed 8 × 8 bitmap on the terminal or display."""
+
+from types import ModuleType
+
+from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, buildValue
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+from ..font.outlines import ADVANCE
+from .paint_codec import ALPHABET, HEX
+from .paint_dma import pattern
+
+TRANSPARENT = 256
+INLINE = 70
+PREVIEW = 1600
+
+
+class ColorGlyphs:
+    def __init__(self, c: ModuleType, printed: dict[int, str]):
+        self.printed = printed
+        self.fresh = c.field("paint.fresh", printed)
+        self.preview = c.field("paint.preview", printed)
+        self.start = self.preview[ord("!")]
+        self.layers = {}
+
+    def capture(self, video, mono: list[int]) -> int:
+        """SHOW reads the file at RAM[0] or the serialized draft at RAM[2]."""
+        c = video.cpu
+        snapshot = video.dma.color.preview(video.margin, video.reset, self.fresh)
+        return c.action(
+            [
+                c.apply(c.pc_all, snapshot, [c.Y[y]] + [c.vals(c.ram)] * y + pattern(c.ram))
+                for y in (0, 2)
+            ]
+            + [c.apply(c.pc_all, mono)],
+            [c.Y, c.ram],
+        )
+
+    def publish(self):
+        return {v: [self.preview[k]] for k, v in self.fresh.items()}
+
+    def scanout(self, video) -> None:
+        c = video.cpu
+        small, large = c.g("paint.small"), c.g("paint.large")
+        markers = [small, large]
+        raw = self.printed
+        c.multi(
+            {
+                **{v: [raw[k]] for k, v in self.preview.items()},
+                self.start: [video.margin, large],
+                raw[ord("!")]: [small],
+            }
+        )
+        palette = [c.field(f"paint.palette{i}", range(16)) for i in range(6)]
+        c.a.add(
+            [
+                c.chain(
+                    [markers] + [c.vals(raw)] * 6,
+                    [
+                        (i + 1, c.sub({raw[ord(ch)]: part[n] for n, ch in enumerate(HEX)}))
+                        for i, part in enumerate(palette)
+                    ],
+                )
+            ],
+            c.vis(markers, raw),
+        )
+
+        # Decode six bits at a time. The low plane supplies a position
+        # marker for each pixel. Only the last marker of each group is
+        # visible to the next group, keeping the cursor moving forward.
+        self.positions = {i: c.g(f"paint.pos{i}", internal=False) for i in range(64)}
+        pos = {i: video.terminal.ink(v) for i, v in self.positions.items()}
+        index = c.field("paint.slot", range(4))
+        high = c.field("paint.high", pos)
+        ends = c.field("paint.group", range(11))
+        previous = markers
+        groups = []
+        for field in (index, high):
+            for i in range(11):
+                bits = (5, 4, 3, 2, 1, 0) if i % 2 == 0 else (1, 0, 5, 4, 3, 2)
+                if i == 10:
+                    bits = (3, 2, 1, 0)
+                expand = {}
+                for n, ch in enumerate(ALPHABET[: 1 << len(bits)]):
+                    run = []
+                    for j, bit in enumerate(bits):
+                        at = i * 6 + j
+                        if field is index:
+                            run.extend((pos[at], index[(n >> bit) & 1]))
+                        elif (n >> bit) & 1:
+                            run.append(high[at])
+                    if field is high:
+                        run.append(ends[i])
+                    expand[raw[ord(ch)]] = run
+                groups.append(c.a.rule(c.vals(raw), c.multi(expand, tag=None), back=[previous]))
+                previous = pos[i * 6 + len(bits) - 1] if field is index else ends[i]
+        c.a.add(groups, c.vis(markers, raw, pos, ends))
+
+        # Each position sees just its own set high bit, bounded by the
+        # final group marker. The cursor stays in the low plane.
+        low = {0: index[0], 1: index[1]}
+        selected = c.field("paint.selected", low)
+        select = c.move(low, selected)
+        raise_bit = c.move(selected, index, lambda n: n + 2)
+        combine = []
+        for k, marker in pos.items():
+            check = c.table(
+                [c.a.rule(c.vals(selected), raise_bit, ahead=[high[k]])],
+                c.vis(selected, high[k], ends[10]),
+            )
+            combine.append(c.chain([marker, c.vals(low)], [(1, select), (1, check)]))
+        c.a.add(combine, c.vis(pos, low))
+        c.sub({v: index[n] for n, v in selected.items()}, tag="rlig")
+
+        # Terminal ink is already a mark. Reuse it as the intermediate
+        # color until we know which of the two output sizes to draw.
+        self.dots = {i: c.g(f"paint.dot{i}", internal=False) for i in range(TRANSPARENT + 1)}
+        tint = {i: video.terminal.ink(v) for i, v in self.dots.items()}
+        upper = c.field("paint.upper", range(16))
+        for i in range(3):
+            hi, lo = palette[2 * i : 2 * i + 2]
+            pixel = index[i + 1]
+            first = c.table(
+                [c.a.rule(pixel, c.const(pixel, upper[n]), back=[v]) for n, v in hi.items()],
+                c.vis(pixel, hi),
+            )
+            second = c.table(
+                [
+                    c.a.rule(
+                        c.vals(upper), c.move(upper, tint, lambda n, k=k: 16 * n + k), back=[v]
+                    )
+                    for k, v in lo.items()
+                ],
+                c.vis(upper, lo),
+            )
+            c.a.add([c.apply(pixel, [first, second])], [pixel])
+        c.sub({index[0]: tint[TRANSPARENT]}, tag="rlig")
+
+        self.advance = c.g("paint.advance", width=ADVANCE, internal=False)
+        wide = c.g("paint.width", width=8 * PREVIEW, internal=False)
+        self.tiles = {i: c.g(f"paint.tile{i}", internal=False) for i in tint}
+        for size, output, layers in (
+            (INLINE, self.dots, self.layers),
+            (PREVIEW, self.tiles, video.layers),
+        ):
+            square = TTGlyphPen(None)
+            square.moveTo((0, 0))
+            square.lineTo((0, size))
+            square.lineTo((size, size))
+            square.lineTo((size, 0))
+            square.closePath()
+            outline = square.glyph()
+            for n in range(TRANSPARENT):
+                video.outlines[output[n]] = outline
+                layers[output[n]] = [(output[0], n)]
+
+        c.a.add(
+            [
+                c.a.rule(c.vals(tint), c.move(tint, self.tiles), back=[c.vis(large, self.tiles)]),
+                c.a.rule(ends[10], c.const(ends[10], wide), back=[c.vals(self.tiles)]),
+            ],
+            c.vis(markers, tint, ends[10]),
+        )
+        c.multi(
+            {
+                **{v: [] for v in c.vis(markers, *palette, high, ends)},
+                **{v: [self.positions[k]] for k, v in pos.items()},
+                **{v: [self.dots[k]] for k, v in tint.items()},
+                ends[10]: [self.advance],
+            }
+        )
+
+    def terminal_data(self, terminal, slot):
+        """All 64 pixels share one terminal cell, including transparent ones."""
+        data = {self.advance: []}
+        for i, p in self.positions.items():
+            data[p] = ([slot] if i == 0 else []) + [terminal.ink(p)]
+        for name in self.dots.values():
+            ink = terminal.ink(name)
+            data[name] = [ink]
+            if name in self.layers:
+                self.layers[ink] = self.layers[name]
+        return data
+
+    def position(self, font, video):
+        """Apply pixel offsets after the terminal has attached its marks."""
+        ink = video.terminal.inks
+        dots = tuple(self.dots.values()) + tuple(ink[v] for v in self.dots.values())
+        tiles = tuple(self.tiles.values())
+        pairs = {}
+        for i, p in self.positions.items():
+            y, x = divmod(i, 8)
+            for group, pitch, left, top in (
+                (dots, INLINE, (ADVANCE - 8 * INLINE) // 2, 630),
+                (tiles, PREVIEW, 0, video.top(0)),
+            ):
+                pairs[((p, ink[p]), group)] = (
+                    None,
+                    buildValue(
+                        {"XPlacement": left + x * pitch, "YPlacement": top - (y + 1) * pitch}
+                    ),
+                )
+        return buildLookup(
+            [buildPairPosClassesSubtable(pairs, font.getReverseGlyphMap())], table="GPOS"
+        )

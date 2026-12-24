@@ -149,7 +149,12 @@ states = {
     **{key: D for key in ("aux0", "aux1", "aux2", "aux3")},
 }
 reg = {k: field(k, r) for k, r in states.items()}
-draft = {"pen": field("pen", BYTES), **{f"n{i}": field(f"n{i}", range(16)) for i in range(16)}}
+draft = {
+    "pen": field("pen", BYTES),
+    **{f"{plane}{i}": field(f"{plane}{i}", range(16)) for plane in "nh" for i in range(16)},
+    **{f"p{i}": field(f"p{i}", range(16)) for i in range(6)},
+    "colored": field("colored", range(2)),
+}
 reg.update(draft)
 word = "azjk"
 private = "rhil"
@@ -613,18 +618,44 @@ def access_disk() -> dict[str, list[int]]:
         [chain([pc_all, B[i], vals(X)], [(2, address(slot, "x"))]) for i, slot in slots.items()],
         [B, X],
     )
-    # Short directory names and the start of a file dominate small-file workloads.
-    # Lookahead reads them in place, skipping two trips across the tape
-    # for each bus transaction. Use the bus for less frequent offsets.
+    # The name's first byte, its terminator and the directory flag are
+    # read for every entry by ls. Keep these accesses local to the CPU.
+    # Give the first two banks a short fast path for small file reads,
+    # then fall back to the shared bus for the rest of the pool.
     fast = []
     roots = []
-    offsets = [*range(4), 10, *range(BASE, BASE + 7)]
+    load = action([apply(pc_all, [load_byte(slot)], [B[i]]) for i, slot in slots.items()], [B])
     for i, slot in slots.items():
-        peek = peek_byte(slot, X, offsets)
+        first = table(
+            [a.rule(vals(A), put("a", n), ahead=[v]) for n, v in slot.items()],
+            vis(A, slot),
+        )
+        payload = []
+        if i <= 2:
+            offsets = range(BASE, BASE + 12)
+            payload.append(
+                apply(pc_all, [peek_byte(slot, X, offsets)], [vals(A), [X[j] for j in offsets]])
+            )
         decode = action(
-            [chain([pc_all, X[j]], [], ahead=[vals(slot)] * j + [slot[0]]) for j in (1, 10)]
-            + [apply(pc_all, [peek])],
-            [X, slot],
+            [
+                chain([pc_all, vals(A), X[0]], [(1, first)]),
+                *[
+                    chain(
+                        [pc_all, vals(A), X[j]],
+                        [(1, put("a", 0))],
+                        ahead=[vals(slot)] * j + [slot[0]],
+                    )
+                    for j in (1, 10)
+                ],
+                chain(
+                    [pc_all, vals(A), X[10]],
+                    [(1, put("a", ord("/")))],
+                    ahead=[vals(slot)] * 10 + [slot[ord("/")]],
+                ),
+                *payload,
+                apply(pc_all, [select, load]),
+            ],
+            [A, X, slot],
         )
         fast.append(apply(pc_all, [decode], [B[i]]))
         parent = action(
@@ -638,15 +669,7 @@ def access_disk() -> dict[str, list[int]]:
         )
         roots.append(apply(pc_all, [parent], [B[i]]))
     zero_parent = action(roots, [B])
-    read_direct = action(fast, [B])
-    load = action([apply(pc_all, [load_byte(slot)], [B[i]]) for i, slot in slots.items()], [B])
-    read = action(
-        [
-            apply(pc_all, [setreg("a", 0), read_direct], [[X[j] for j in offsets]]),
-            apply(pc_all, [select, load]),
-        ],
-        [X],
-    )
+    read = action(fast, [B])
     compare = action(
         [chain([pc_all, vals(F), A[n]], [(1, put("f", 1))], ahead=[v]) for n, v in bus.items()]
         + [
@@ -1070,8 +1093,8 @@ def fresh_terminal() -> list[str]:
     return [outmark] + [blank] * SCREEN_PAGE + [more_output] * (SCREEN // SCREEN_PAGE - 1) + [limit]
 
 
-def terminal_output(printed: GlyphField) -> list[str]:
-    return vis(shown, lf, hexout, printed, *shown_roles.values())
+def terminal_output(dma) -> list[str]:
+    return vis(shown, lf, hexout, dma.printed, dma.colored, *shown_roles.values())
 
 
 def boot(video: Framebuffer) -> None:
@@ -1175,14 +1198,11 @@ def spawn(clear_pc: int) -> int:
         ],
         vis(inactive, ram),
     )
+    # A zero pen marks the draft unavailable, whether or not it has a
+    # second plane. NEW or EDIT initializes all pixels before the next use.
     clear_draft = table(
-        [
-            chain(
-                [inactive, *map(vals, draft.values())],
-                [(1 + i, setv(d, 0)) for i, d in enumerate(draft.values())],
-            )
-        ],
-        vis(inactive, *draft.values(), ram),
+        [chain([inactive, vals(draft["pen"])], [(1, put("pen", 0))])],
+        vis(inactive, draft["pen"], ram),
     )
     start_child = table(
         [
@@ -1477,7 +1497,7 @@ def render(video: Framebuffer) -> None:
     # Before scanout, discard output from either process but leave the
     # prompt and input glyphs intact. Each deletion exposes the next cell.
     printed = video.dma.printed
-    visible = terminal_output(printed)
+    visible = terminal_output(video.dma)
     clear = vis(outmark, visible, record_start, video.margin, video.storage())
     drop = multi({v: [] for v in clear}, tag=None)
     a.add([a.rule(clear, drop, back=[powered_off])], vis(powered_off, clear))
@@ -1542,7 +1562,8 @@ def render(video: Framebuffer) -> None:
         vals(printed),
     )
     highlight_input(glyph, separator)
-    video.terminal.layout(output, separator)
+    video.glyphs.scanout(video)
+    video.terminal.layout(output, separator, video.glyphs)
 
 
 def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
@@ -1577,7 +1598,20 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "bye",
         "cls",
     )
-    numeric = ("add", "sub", "mul", "vga", "fill", "blit", "dma", "set", "clear", "shift", "row")
+    numeric = (
+        "pal",
+        "add",
+        "sub",
+        "mul",
+        "vga",
+        "fill",
+        "blit",
+        "dma",
+        "set",
+        "clear",
+        "shift",
+        "row",
+    )
     commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
     space = literal(" ")
     gap = glyph("input_gap", " ")
@@ -1843,11 +1877,11 @@ overlay = install_overlay()
 order = [
     *states,
     *draft,
-    *(k for k in reg if k.startswith(("col", "row", "byte"))),
+    *(f"{key}{i}" for i in range(2) for key in ("col", "row", "byte")),
     *"mnopuvwg",
     "mailbox",
 ]
-assert set(order) == set(reg)
+assert len(order) == len(reg) and set(order) == set(reg)
 
 
 def word_add() -> int:

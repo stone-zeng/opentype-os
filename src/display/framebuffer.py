@@ -18,6 +18,7 @@ from ..font.ot import ot, record
 from . import editor
 from .blitter import transfers
 from .dma import BitmapDMA
+from .paint import TRANSPARENT, ColorGlyphs
 from .qr import QRDisplay
 from .terminal import Terminal
 
@@ -55,6 +56,8 @@ class Framebuffer:
         self.advance = cpu.g("vstep", width=PITCH, internal=False)
         self.dma = BitmapDMA(cpu)
         self.qr = QRDisplay(cpu)
+        self.outlines = {}
+        self.glyphs = ColorGlyphs(cpu, self.dma.colored)
         self.editor = editor.instructions(cpu)
         self.base = cpu.g("vbase")
         self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
@@ -125,11 +128,11 @@ class Framebuffer:
         """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
         video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQ"]
-        # A pixel command starts fresh when replacing a QR image. Leave
-        # RESET after the new screen to discard the old payload at flush.
-        inactive = [self.off, self.qr.start]
+        # Replace a QR image or color preview with a blank screen on
+        # first pixel access. RESET discards the old payload at flush.
+        inactive = [self.off, self.qr.start, self.glyphs.start]
         power_on = c.multi(
-            {self.off: [self.base], self.qr.start: [self.base, self.reset]}, tag=None
+            {self.off: [self.base], **{v: [self.base, self.reset] for v in inactive[1:]}}, tag=None
         )
         c.a.add(
             [c.a.rule(inactive, power_on, back=[video_ops, c.pc_all, service])],
@@ -373,7 +376,7 @@ class Framebuffer:
         )
         # Erase both output devices at the same service boundary. A later
         # VRAM access will power up a fresh, zero-filled framebuffer.
-        screen = [self.off, self.margin, self.qr.start]
+        screen = [self.off, self.margin, self.qr.start, self.glyphs.start]
         erase = c.action(
             [
                 chain(
@@ -391,7 +394,7 @@ class Framebuffer:
             "G": [redraw],
             "J": [erase],
             "Q": self.qr.capture(self),
-            "W": [fetch, self.dma.transpose(), wallpaper],
+            "W": [self.glyphs.capture(self, [fetch, self.dma.transpose(), wallpaper])],
             "n": self.editor["n"],
             "e": self.editor["e"],
             "F": self.rectangle(begin, stop),
@@ -641,6 +644,7 @@ class Framebuffer:
         return self.cpu.vis(
             self.qr.start,
             self.qr.payload,
+            self.glyphs.preview,
             self.group,
             self.groups.keys(),
             self.column,
@@ -665,11 +669,11 @@ class Framebuffer:
 
         # Each deletion exposes the next cell to the same reset marker.
         # Rebuild the terminal from its boot layout, since one inline glyph
-        # may occupy 16 physical cells but only one logical character.
+        # may occupy 16 or 29 physical cells but only one logical character.
         reset = c.vis(self.reset, self.test, self.clear, self.off, c.display)
         old = c.vis(
             self.storage(),
-            c.terminal_output(self.dma.printed),
+            c.terminal_output(self.dma),
             c.record_start,
             c.blank,
             c.more_output,
@@ -678,7 +682,13 @@ class Framebuffer:
         drop = c.multi({g: [] for g in old}, tag=None)
         c.a.add([c.a.rule(old, drop, back=[reset])], c.vis(old, reset))
         c.multi(
-            {self.reset: [], c.display: c.fresh_terminal(), **self.screens, **self.qr.publish()}
+            {
+                self.reset: [],
+                c.display: c.fresh_terminal(),
+                **self.screens,
+                **self.qr.publish(),
+                **self.glyphs.publish(),
+            }
         )
         columns = c.vals(self.dma.columns)
         first = {k: [self.dma.scratch, self.margin, *v] for k, v in self.wall.items()}
@@ -727,7 +737,7 @@ class Framebuffer:
             builder,
             semantic,
             extra_colors=[rgb(i) for i in self.mem],
-            extra_layers=self.layers,
+            extra_layers=self.layers | self.glyphs.layers,
         )
 
     def position(self, font) -> None:
@@ -785,12 +795,16 @@ class Framebuffer:
         shift = record(
             ot.SinglePos,
             Format=1,
-            Coverage=record(ot.Coverage, glyphs=list(self.layers)),
+            Coverage=record(
+                ot.Coverage,
+                glyphs=sorted([*self.layers, self.glyphs.tiles[TRANSPARENT]], key=font.getGlyphID),
+            ),
             ValueFormat=2,
             Value=buildValue({"YPlacement": 650 - self.top(0)}),
         )
         lookup.append(buildLookup([shift], table="GPOS"))
         lookup.append(self.terminal.position(font))
+        lookup.append(self.glyphs.position(font, self))
         gpos: Any = newTable("GPOS")
         lang = record(ot.LangSys, LookupOrder=None, ReqFeatureIndex=65535, FeatureIndex=[0, 1])
         script = record(ot.Script, DefaultLangSys=lang, LangSysRecord=[])
@@ -812,8 +826,8 @@ class Framebuffer:
                         Feature=record(ot.Feature, FeatureParams=None, LookupListIndex=indices),
                     )
                     for tag, indices in (
-                        ("calt", [len(lookup) - 2]),
-                        ("mark", [0, 1, qr_position, len(lookup) - 1]),
+                        ("calt", [len(lookup) - 3]),
+                        ("mark", [0, 1, qr_position, len(lookup) - 2, len(lookup) - 1]),
                     )
                 ],
             ),

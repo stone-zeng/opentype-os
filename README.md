@@ -55,6 +55,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | `ABBA` in your own pixel lettering |
 | `$glyph A 183C66667E666600;show A;` | A full-screen preview of `A` |
 | `$new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
+| `$new A;pal 224 252 28;row 3 .111111.;row 4 .222222.;row 5 .333333.;save;type A\A;show A;` | Red, yellow and green stripes beside an original A, plus a large preview |
 | `$glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
 
 ## Debug views
@@ -84,9 +85,9 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 instructions per writable bytecode program. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` (2,565 bytes) and `bf` (302 bytes) share a 2,944-byte address space. |
+| ROM | `sh` (2,619 bytes) and `bf` (302 bytes) share a 2,944-byte address space. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
-| Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. A saved glyph uses 16, so the pool holds up to 16 glyphs. |
+| Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Glyphs use 16 bytes each in monochrome or 29 in color (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
 | Terminal | Up to 39 printable ASCII characters per command (81 for `qr`), including spaces and excluding the final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
 | Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
@@ -136,12 +137,13 @@ A glyph name is one character. Draft coordinates run from 1 to 8 from the top le
 | `type text` | Mix saved glyphs in the current directory with Geist Mono. Use `\A` to force the original A. |
 | `new A` | Start a blank draft named A. |
 | `edit A` | Load a saved glyph into the draft. |
-| `row n pattern` | Replace one row, for example `row 3 .##..##.`. |
-| `set x y`, `clear x y` | Turn a draft pixel on or off. |
+| `pal c1 c2 c3` | Set or replace three RGB332 colors (0–255). The monochrome font draws all three as solid ink. |
+| `row n pattern` | Replace eight pixels. Use `.` for transparent, `#` for ink, or `1`, `2`, `3` after `pal`. |
+| `set x y`, `clear x y` | Paint with the first color (`#`) or erase a pixel. |
 | `flip x`, `flip y` | Mirror left to right or top to bottom. |
 | `shift dx dy` | Move by −7 to 7 pixels on each axis, clipping at the edges. Positive values move right or down. |
 | `show [A]` | Enlarge the draft or a saved glyph. |
-| `dump [A]` | Print the hex digits of the draft or a saved glyph. |
+| `dump [A]` | Print the encoded draft or saved glyph. |
 | `save [B]` | Write the draft back to its file or save a copy under another name. |
 
 ## License

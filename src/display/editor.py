@@ -1,7 +1,9 @@
-"""GSUB operations on a process's 8 × 8 bitmap, held in 16 nibble registers."""
+"""GSUB operations on one or two bit planes of a process’s 8 × 8 draft."""
 
 from itertools import product
 from types import ModuleType
+
+from . import paint_codec, paint_dma
 
 
 def instructions(c: ModuleType) -> dict[str, list[int]]:
@@ -11,10 +13,25 @@ def instructions(c: ModuleType) -> dict[str, list[int]]:
     name = c.reg["pen"]
     # Allocate private registers immediately before this process's RAM.
     # Its first RAM byte also fences off the other process's draft.
-    prefix = [d[0] for d in c.draft.values()]
+    mode = c.reg["colored"]
+    prefix = [name[0], *[half[0] for half in halves], mode[0]]
     grow = c.multi({v: [*prefix, v] for v in c.ram.values()}, tag=None)
     allocate = c.action([c.chain([c.pc_all, c.vals(c.ram)], [(1, grow)])], [name, c.ram])
     pen = c.copy("a", "pen", lambda n: n if n in name else 0)
+    # Keep blank and imported monochrome drafts compact. Grow a second
+    # plane on first use by the palette or a two-plane editing operation.
+    high = [c.reg[f"h{i}"] for i in range(16)]
+    extra = [*high, *(c.reg[f"p{i}"] for i in range(6))]
+    grow_planes = c.multi({mode[0]: [*[d[0] for d in extra], mode[0]]}, tag=None)
+    expand = c.action([c.chain([c.pc_all, mode[0]], [(1, grow_planes)])], [high[0], mode, c.ram])
+    clear_high = c.action(
+        [
+            c.chain(
+                [c.pc_all, *map(c.vals, high)], [(i + 1, c.setv(d, 0)) for i, d in enumerate(high)]
+            )
+        ],
+        [*high, c.ram],
+    )
     reset = c.fixed(keys, [(k, c.put(k, 0)) for k in keys])
     digits = {ord(ch): int(ch, 16) for ch in "0123456789ABCDEFabcdef"}
     # Decode RAM[0:16] from a file transfer. When exporting, leave room
@@ -71,20 +88,42 @@ def instructions(c: ModuleType) -> dict[str, list[int]]:
             )
         ]
 
+    monochrome = [clear_high, c.setreg("colored", 0)]
+    choose_load = c.action(
+        [
+            c.apply(c.pc_all, [expand, *paint_codec.load(c)], paint_dma.pattern(c.ram)),
+            c.apply(c.pc_all, [*monochrome, load]),
+        ],
+        [c.ram],
+    )
+    choose_store = c.action(
+        [
+            c.apply(c.pc_all, [c.setreg("length", 29), *paint_codec.store(c)], [mode[1]]),
+            c.apply(c.pc_all, [c.setreg("length", 16), store]),
+        ],
+        [mode],
+    )
+    palette = [
+        c.copy(f"aux{i}", f"p{2 * i + part}", lambda n, part=part: n >> 4 if part == 0 else n & 15)
+        for i in range(3)
+        for part in range(2)
+    ]
+
     return {
         "p": active([c.copy("pen", "a"), c.zero_high(), c.setreg("f", 1)]),
-        "n": [allocate, pen, reset],
-        "e": [allocate, pen, load],
-        "w": active([store]),
+        "n": [allocate, pen, reset, *monochrome],
+        "e": [allocate, pen, choose_load],
+        "w": active([choose_store]),
+        "a": active([expand, *palette, c.setreg("colored", 1), c.setreg("f", 1)]),
         "i": [c.flag_if({"a": c.vals(c.A)[1:9], **{k: c.reg[k][0] for k in c.word[1:]}})],
         "j": [signed],
-        **{key: active(ops) for key, ops in transforms(c).items()},
+        **{key: active([expand, *ops]) for key, ops in transforms(c).items()},
     }
 
 
 def transforms(c: ModuleType) -> dict[str, list[int]]:
     pc, x, y = c.pc_all, c.reg["t"], c.A
-    halves = [c.reg[f"n{i}"] for i in range(16)]
+    halves = [c.reg[f"{plane}{i}"] for plane in "nh" for i in range(16)]
     frame = list(map(c.vals, halves))
     # Tag just the participating registers. The same two-nibble lookup
     # then works on adjacent halves of a row or on two distant rows.
@@ -104,17 +143,20 @@ def transforms(c: ModuleType) -> dict[str, list[int]]:
 
     def apply_pairs(op, pairs, clear=()):
         steps = []
-        for i, j in pairs:
-            steps.extend(
-                [
-                    (i + 1, take),
-                    (j + 1, take),
-                    (i + 1, op),
-                    (i + 1, put[i]),
-                    (j + 1, put[j]),
-                ]
-            )
-        steps.extend((i + 1, c.setv(halves[i], 0)) for i in clear)
+        pairs, clear = list(pairs), list(clear)
+        for plane in (0, 16):
+            for left, right in pairs:
+                i, j = left + plane, right + plane
+                steps.extend(
+                    [
+                        (i + 1, take),
+                        (j + 1, take),
+                        (i + 1, op),
+                        (i + 1, put[i]),
+                        (j + 1, put[j]),
+                    ]
+                )
+            steps.extend((i + plane + 1, c.setv(halves[i + plane], 0)) for i in clear)
         return [c.action([c.chain([pc, *frame], steps)], halves)]
 
     def point(on):
@@ -123,10 +165,18 @@ def transforms(c: ModuleType) -> dict[str, list[int]]:
             i = 2 * row + col // 4
             bit = 8 >> (col % 4)
             paint = c.move(temp, temp, lambda v, mask=bit: v | mask if on else v & ~mask)
+            clear = c.move(temp, temp, lambda v, mask=bit: v & ~mask)
             rules.append(
                 c.chain(
                     [pc, y[row + 1], x[col + 1], *frame],
-                    [(3 + i, take), (3 + i, paint), (3 + i, put[i])],
+                    [
+                        (3 + i, take),
+                        (3 + i, paint),
+                        (3 + i, put[i]),
+                        (19 + i, take),
+                        (19 + i, clear),
+                        (19 + i, put[16 + i]),
+                    ],
                 )
             )
         return [c.action(rules, [y, x, *halves])]
@@ -151,37 +201,52 @@ def transforms(c: ModuleType) -> dict[str, list[int]]:
 
 
 def _row(c, halves, temp, take, put):
-    """Replace row A only when RAM at Y contains exactly eight dots or hashes."""
+    """Replace row A with eight validated monochrome or color pixels."""
     pc = c.pc_all
-    pixels = [c.field(f"editPixels{i}", map(ord, ".#")) for i in range(2)]
+    pixels = [c.field(f"editPixels{i}", map(ord, ".#123")) for i in range(2)]
     cells = [pixels[i // 4] for i in range(8)]
-    valid = [c.ram[n] for n in pixels[0]]
+
+    def select_chars(chars):
+        valid = [c.ram[ord(ch)] for ch in chars]
+        return c.action(
+            [
+                c.chain(
+                    [pc, c.vals(c.F), c.vals(c.A)[1:9], c.Y[y]] + [c.vals(c.ram)] * y + [valid] * 8,
+                    [(1, c.put("f", 1))]
+                    + [(4 + y + i, c.move(c.ram, cell)) for i, cell in enumerate(cells)],
+                    ahead=[c.ram[0]],
+                )
+                for y in range(c.RAM - 8)
+            ]
+            + [c.chain([pc, c.vals(c.F)], [(1, c.put("f", 0))])],
+            [c.F, c.A, c.Y, c.ram],
+        )
+
     select = c.action(
         [
-            c.chain(
-                [pc, c.vals(c.F), c.vals(c.A)[1:9], c.Y[y]] + [c.vals(c.ram)] * y + [valid] * 8,
-                [(1, c.put("f", 1))]
-                + [(4 + y + i, c.move(c.ram, cell)) for i, cell in enumerate(cells)],
-                ahead=[c.ram[0]],
-            )
-            for y in range(c.RAM - 8)
-        ]
-        + [c.chain([pc, c.vals(c.F)], [(1, c.put("f", 0))])],
-        [c.F, c.A, c.Y, c.ram],
+            c.apply(pc, [select_chars(".#123")], [c.reg["colored"][1]]),
+            c.apply(pc, [select_chars(".#")]),
+        ],
+        [c.reg["colored"]],
     )
     # Each mark filter exposes one group of four bits to the target nibble.
     decode = []
-    for src in pixels:
-        rules = []
-        for n in temp:
-            bits = [src[ord("#" if n & mask else ".")] for mask in (8, 4, 2, 1)]
-            rules.append(c.a.rule(c.vals(temp), c.setv(temp, n), ahead=bits))
-        decode.append(c.table(rules, c.vis(temp, src)))
+    for plane in (0, 1):
+        for src in pixels:
+            rules = []
+            on = "#13" if plane == 0 else "23"
+            for n in temp:
+                bits = [
+                    [src[ord(ch)] for ch in ".#123" if bool(n & mask) == (ch in on)]
+                    for mask in (8, 4, 2, 1)
+                ]
+                rules.append(c.a.rule(c.vals(temp), c.setv(temp, n), ahead=bits))
+            decode.append(c.table(rules, c.vis(temp, src)))
     rules = []
     for row in range(8):
         steps = []
         for offset, op in enumerate(decode):
-            i = 2 * row + offset
+            i = 16 * (offset // 2) + 2 * row + offset % 2
             steps.extend([(3 + i, take), (3 + i, op), (3 + i, put[i])])
         rules.append(c.chain([pc, c.F[1], c.A[row + 1], *map(c.vals, halves)], steps))
     write = c.action(rules, [c.F, c.A, *halves])

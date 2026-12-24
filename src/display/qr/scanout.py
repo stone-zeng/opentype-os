@@ -23,7 +23,7 @@ def scanout(video, data: dict[int, str], start: str) -> None:
     c = video.cpu
     static, positions = layout()
     assert len(positions) == (DATA + ECC) * 8
-    outlines = video.qr_outlines = {}
+    outlines = video.outlines
     top = video.top(0)
 
     def origin(x, y):
