@@ -610,13 +610,9 @@ class Framebuffer:
         c.a.add(crop, vis(before, after, head, tail))
         c.multi({k: [] for k in vis(head, tail)})
 
-    def flush(self) -> None:
-        """Finish bulk updates before the other process can touch VRAM."""
-        c = self.cpu
-        # Discard the previous screen, including any opened pages. Each deletion
-        # leaves the same reset marker immediately before the next VRAM glyph.
-        reset = c.vis(self.reset, self.test, self.clear)
-        old = c.vis(
+    def storage(self) -> list[str]:
+        """All VRAM glyphs, from unopened groups down to individual pixels."""
+        return self.cpu.vis(
             self.group,
             self.groups.keys(),
             self.column,
@@ -626,6 +622,14 @@ class Framebuffer:
             self.span,
             self.mem,
         )
+
+    def flush(self) -> None:
+        """Finish bulk updates before the other process can touch VRAM."""
+        c = self.cpu
+        # Discard the previous screen, including any opened pages. Each deletion
+        # leaves the same reset marker immediately before the next VRAM glyph.
+        reset = c.vis(self.reset, self.test, self.clear)
+        old = self.storage()
         drop = c.multi({g: [] for g in old}, tag=None)
         c.a.add([c.a.rule(old, drop, back=[reset])], c.vis(old, reset))
         c.multi({self.reset: [], **self.screens})

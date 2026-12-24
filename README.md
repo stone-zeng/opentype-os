@@ -29,15 +29,16 @@ Apply either font to a text field. Start the line with `~` and end each command 
 | `~write f hi;cat f;` | `OK \| hi` |
 | `~mkdir d;cd d;pwd;` | `OK \| OK \| /d` |
 | `~write p -OH;run p;` | `OK \| FFFFFFFF` |
-| `~glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | ABBA in your own pixel lettering |
-| `~glyph A 183C66667E666600;show A;` | A full-screen preview of A |
-| `~new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
-| `~glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel A followed by the original Geist Mono A |
+| `~echo hello;bye;echo ignored;` | Only the typed input remains |
 | `~vga;` | `OK` and a 256 × 256 test chart |
 | `~vga 127 128 255;vga 127 128;` | `OK \| 255` and a white pixel near the center |
 | `~fill 0 0 255 255 3;` | A blue screen |
 | `~wall 3C42A581A599423C;` | A full-screen smiley |
 | `~dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` | Two small hearts |
+| `~glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | `ABBA` in your own pixel lettering |
+| `~glyph A 183C66667E666600;show A;` | A full-screen preview of `A` |
+| `~new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
+| `~glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
 
 ## System resources
 
@@ -46,7 +47,7 @@ Apply either font to a text field. Start the line with `~` and end each command 
 | CPU | 32-bit integer arithmetic with wraparound. Up to 13,824 scheduled steps per line and 64 instructions per user program. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| Shell | Bank 0 holds the 2,408-byte `sh` program and a 16-byte header in a 2,944-byte address space. |
+| Shell | Bank 0 holds the 2,441-byte `sh` program and a 16-byte header in a 2,944-byte address space. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. A saved glyph uses 16, so the pool holds up to 16 glyphs. |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -73,6 +74,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | `run name` | Start a bytecode file in the second process. |
 | `exec name` | Replace the current process with a bytecode file. |
 | `exit` | Stop the current shell. |
+| `bye` | Shut down both processes, clear the terminal and display, and ignore later commands. The typed input stays visible. |
 | `add a b`, `sub a b`, `mul a b` | Add, subtract or multiply signed decimal integers. |
 
 Display coordinates run from 0 to 255 from the top left. Colors include black (0), red (224), green (28), blue (3) and white (255). Each `hex` bitmap has 16 hex digits, two per row from top to bottom, with the high bit on the left.

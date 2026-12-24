@@ -164,6 +164,7 @@ def test_input_roles_and_outlines(
         "exec",
         "help",
         "exit",
+        "bye",
         "add",
         "sub",
         "mul",

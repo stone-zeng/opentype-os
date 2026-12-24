@@ -402,6 +402,11 @@ def assemble() -> ShellImage:
     jump("T", "root_end")
     jump("J", "dots")
     graphics(sh)
+    # Extend help at the end of the image to preserve ROM patch addresses.
+    label("help_end")
+    for c in " bye":
+        emit('"' + c + "E")
+    jump("J", "newline")
     return sh
 
 
@@ -471,7 +476,7 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "ok")
 
     label("blit")
-    suffix("lit")
+    suffix("lit", "check_bye")
     coordinates("XABCDY")
     jump("&", "require_end")
     emit(r"\L")
@@ -782,6 +787,13 @@ def graphics(sh: ShellImage) -> None:
     jump("T", "ok")
     jump("J", "copy_data")
 
+    label("check_bye")
+    emit("=y")
+    jump("|", "error")
+    suffix("e")
+    jump("&", "require_end")
+    emit("h")
+
 
 def image(sh: Image | None = None) -> dict[int, str]:
     return {0: "sh".ljust(BASE, "\0") + (sh or assemble()).link()}
@@ -887,4 +899,4 @@ def arithmetic(sh: ShellImage) -> None:
     label("more_help")
     for c in " add sub mul":
         emit('"' + c + "E")
-    jump("J", "newline")
+    jump("J", "help_end")

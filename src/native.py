@@ -82,6 +82,8 @@ rom_pc = field("pc", range(SIZE - BASE))
 fault = g("fault")
 end = g("idle")
 done = g("halt")
+# Unlike a halted process, a powered-off machine has no scheduler anchor.
+powered_off = g("powerOff")
 overflow = g("overflow")
 timeout = g("timeout")
 start = g("boot")
@@ -838,6 +840,7 @@ def assemble(video: Framebuffer) -> int:
     op("H", const(pc_all, done))
     op("\0", const(pc_all, done))
     # ROM bytecodes share encodings with direct jumps in short user programs.
+    op("h", shutdown(video))
     op("f", *probe(False))
     op("g", *probe(True))
     op(
@@ -873,7 +876,7 @@ def assemble(video: Framebuffer) -> int:
             rules.append(apply(sites, [setreg("im", byte), *handlers[instruction], inc]))
     for c, steps in handlers.items():
         if c != "\\" and group(c):
-            rules.append(apply(group(c), steps + ([] if c in "H\0X" else [inc])))
+            rules.append(apply(group(c), steps + ([] if c in "Hh\0X" else [inc])))
     rules.append(apply(pc_all, [inc]))
     standard = action(rules, [F])
     overrides = patch_router(standard, dynamic(handlers, True))
@@ -952,8 +955,25 @@ def run(video: Framebuffer) -> None:
     boot(video)
     cycle = assemble(video)
     schedule(cycle, video)
-    render(video.dma.printed)
+    render(video)
     video.scanout()
+
+
+def shutdown(video: Framebuffer) -> int:
+    """Stop the machine, including a child blocked on input, IPC or video."""
+    stop = const(pc_all, powered_off)
+    child = vis(otherpc, pendingB, video.park.values())
+    return table(
+        [
+            chain(
+                [pc_all, vals(sleep), child],
+                [(2, const(child, inactive)), (1, setv(sleep, 0)), (0, stop)],
+            ),
+            # The second shell can own the terminal after the first exits.
+            apply(pc_all, [stop]),
+        ],
+        vis(pc_all, sleep, child),
+    )
 
 
 def exec_bank() -> int:
@@ -1254,12 +1274,36 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
     return action(rules, [IR])
 
 
-def render(printed: GlyphField) -> None:
+def render(video: Framebuffer) -> None:
     def glyph(name: str, text: str) -> str:
         return g(name, text, len(text) * 600, internal=False)
 
-    # Keep separators between outputs, suppress the final line break.
+    # When the second shell owns the terminal, its shutdown also clears
+    # the first process's exit status, which precedes it in the buffer.
+    stopped = [done, end, fault, timeout, overflow]
+    a.add(
+        [
+            chain(
+                [stopped, vals(sleep), powered_off],
+                [
+                    (0, const(stopped, powered_off)),
+                    (1, setv(sleep, 0)),
+                    (2, const(powered_off, inactive)),
+                ],
+            )
+        ],
+        vis(stopped, sleep, powered_off),
+    )
+
+    # Before scanout, discard output from either process but leave the
+    # prompt and input glyphs intact. Each deletion exposes the next cell.
+    printed = video.dma.printed
     visible = vis(shown, lf, hexout, printed, *shown_roles.values())
+    clear = vis(g("outmark"), visible, video.margin, video.storage())
+    drop = multi({v: [] for v in clear}, tag=None)
+    a.add([a.rule(clear, drop, back=[powered_off])], vis(powered_off, clear))
+
+    # Keep separators between outputs, suppress the final line break.
     a.add(
         [
             chain([lf], [], ahead=[visible]),
@@ -1342,6 +1386,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "exec",
         "help",
         "exit",
+        "bye",
     )
     numeric = ("add", "sub", "mul", "vga", "fill", "blit", "dma", "set", "clear", "shift", "row")
     commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
