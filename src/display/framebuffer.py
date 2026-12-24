@@ -779,6 +779,9 @@ class Framebuffer:
         lookup.insert(0, buildLookup([context], table="GPOS"))
         # Align every pixel, bar and unopened column with the first prompt.
         # Keep the original centered scanout when calt is switched off.
+        # Place the QR marks before shifting all display ink together.
+        qr_position = len(lookup)
+        lookup.append(self.qr.position(font))
         shift = record(
             ot.SinglePos,
             Format=1,
@@ -810,7 +813,7 @@ class Framebuffer:
                     )
                     for tag, indices in (
                         ("calt", [len(lookup) - 2]),
-                        ("mark", [0, 1, len(lookup) - 1]),
+                        ("mark", [0, 1, qr_position, len(lookup) - 1]),
                     )
                 ],
             ),

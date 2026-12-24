@@ -19,39 +19,57 @@ REFERENCES = {
 }
 
 
+def squares(font, name):
+    """Read the outlines of one fixed pattern or positioned module."""
+    coordinates, ends, _ = font["glyf"][name].getCoordinates(font["glyf"])
+    start = 0
+    for i, end in enumerate(ends):
+        contour = coordinates[start : end + 1]
+        start = end + 1
+        if name == "qr.white" and i < 2:
+            # The quiet zone has a counter-wound hole covering the whole
+            # matrix. An opaque rectangle here hides the data in Chrome.
+            assert (
+                list(contour)
+                == [
+                    [(0, -6050), (0, 6750), (12800, 6750), (12800, -6050)],
+                    [(11515, -4765), (11515, 5465), (1285, 5465), (1285, -4765)],
+                ][i]
+            )
+            continue
+        xs, ys = {point[0] for point in contour}, {point[1] for point in contour}
+        assert len(xs) == len(ys) == 2
+        assert max(xs) - min(xs) == max(ys) - min(ys) == 310
+        yield min(xs), max(ys)
+
+
 def modules(machine, text, features=None):
-    """Read the actual square contours of the shaped fixed and data glyphs."""
-    font = machine[0]
+    """Each colored cell must be painted exactly once, in either paint order."""
+    mono, color, *_ = machine
     result = shape(machine, text, features)
-    ink = [
-        (name, x, y)
-        for name, x, y, *_ in result
-        if name == "qr.fixed" or name.startswith("qr.module_")
-    ]
+    ink = [(name, x, y) for name, x, y, *_ in result if name.startswith("qr.")]
     if not ink:
         return None
-    assert sum(name == "qr.fixed" for name, _, _ in ink) == 1
-    assert len({(x, y) for _, x, y in ink}) == 1
-    grid = bytearray(33 * 33)
-    for name, _, _ in ink:
-        glyph = font["glyf"][name]
-        coordinates, ends, _ = glyph.getCoordinates(font["glyf"])
-        start = 0
-        for end in ends:
-            contour = coordinates[start : end + 1]
-            start = end + 1
-            xs, ys = {point[0] for point in contour}, {point[1] for point in contour}
-            assert len(xs) == len(ys) == 2
-            x0, x1 = sorted(xs)
-            y0, y1 = sorted(ys)
-            assert x1 - x0 == y1 - y0 == 310
-            # The 33-module symbol is centered in a 12800-unit framebuffer.
-            x, dx = divmod(x0 - 1285, 310)
-            y, dy = divmod(6750 - 1285 - y1, 310)
-            assert dx == dy == 0 and 0 <= x < 33 and 0 <= y < 33
-            assert not grid[y * 33 + x], (name, x, y)
-            grid[y * 33 + x] = 1
-    return sha256(grid).hexdigest()
+    ((left, baseline),) = [(x, y) for name, x, y in ink if name == "qr.fixed"]
+    grid = {}
+    layers = color["COLR"].ColorLayers
+    for name, x, y in ink:
+        if name not in layers:
+            continue
+        (layer,) = layers[name]
+        assert layer.colorID in (7, 7 + 255)
+        black = layer.colorID == 7
+        cells = list(squares(color, layer.name))
+        assert cells
+        assert list(squares(mono, name)) == (cells if black else [])
+        for x0, y1 in cells:
+            col, dx = divmod(x + x0 - left - 1285, 310)
+            row, dy = divmod(baseline + 5465 - y - y1, 310)
+            assert dx == dy == 0 and 0 <= col < 33 and 0 <= row < 33
+            assert (row, col) not in grid, (name, row, col)
+            grid[row, col] = black
+    assert len(grid) == 33 * 33
+    return sha256(bytes(grid[key] for key in sorted(grid))).hexdigest()
 
 
 @pytest.mark.parametrize("text", list(REFERENCES))
@@ -65,7 +83,7 @@ def test_qr_color_background_and_advance(machine):
     shaped = shape(machine, "$qr Hi;")
     names = [name for name, *_ in shaped]
     assert names.count("qr.background") == names.count("qr.fixed") == 1
-    assert next(advance for name, _, _, advance, _ in shaped if name == "qr.advance") == 12800
+    assert sum(advance for name, _, _, advance, _ in shaped if name.startswith("qr.")) == 12800
     assert color["COLR"].ColorLayers["qr.background"][0].name == "qr.white"
     assert color["COLR"].ColorLayers["qr.background"][0].colorID == 7 + 255
     assert color["COLR"].ColorLayers["qr.fixed"][0].colorID == 7

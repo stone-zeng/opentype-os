@@ -88,3 +88,6 @@ class QRDisplay:
         encoding.pack(c, self.start, self.payload, data)
         encoding.encode(c, data)
         scanout.scanout(video, data, self.start)
+
+    def position(self, font):
+        return scanout.position(self, font)
