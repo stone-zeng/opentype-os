@@ -940,15 +940,7 @@ def terminal_output(printed: GlyphField) -> list[str]:
 
 
 def boot(video: Framebuffer) -> None:
-    # Permit leading ASCII spaces while keeping other prefixes as plain text.
-    nonspace = [value for key, value in raw.items() if key != 32]
-    a.add(
-        [
-            chain([raw[126]], [], back=[vis(nonspace, start, ".notdef")]),
-            apply(raw[126], [const(raw[126], start)]),
-        ],
-        vis(nonspace, start),
-    )
+    debugger.history.select_input(video.cpu)
     a.multi(
         {
             start: [

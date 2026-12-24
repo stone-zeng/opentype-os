@@ -57,7 +57,11 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 
 ## Debug views
 
-Enable one stylistic set to inspect the machine at the end of a run. Turn it off to return to the terminal. Changing views replays the same input.
+Use the `HIST` variation axis to replay the same line without editing it. Set it to `0` to boot, `1`–`32` to run through the corresponding semicolon, or `33` (default) to run the full input. If the selected semicolon is missing, the full input runs.
+
+Try `~new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;`. Move `HIST` from `1` to `5` to watch the draft change. Step `6` saves it to disk and step `7` displays the saved glyph.
+
+Enable one stylistic set to inspect the machine at the selected history position. Turn it off to return to the terminal.
 
 Try `~write p "A.S+!H;run p;` and switch between the five views.
 

@@ -8,6 +8,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 from . import ROOT
+from .debugger import history
 from .display.framebuffer import Framebuffer
 from .font import color, outlines
 from .machine import native
@@ -114,6 +115,7 @@ def build() -> None:
                 "version": "Version 0.1.0",
             }
         )
+        history.setup_axis(font)
 
     setup_names("OpenType OS", "OpenTypeOS-Regular")
     font.setupOS2(
@@ -126,6 +128,7 @@ def build() -> None:
     font.setupPost(isFixedPitch=1)
     font.setupMaxp()
     assembler.install(font.font)
+    history.install(font.font)
     video.position(font.font)
     if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
         raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
