@@ -77,12 +77,12 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2576
+    assert len(code) == 2653
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "e3fc3ddd2f17abc848f360787cad89444c1829f34c07756e134d9d01f8419207"
+        "77fd4afd72a80dabf7ae75b2bed00233c3428f395edb33bdb4a4bdf60a2753ca"
     )
-    assert len(shell.labels) == 211
-    assert len(shell.fixups) == 313
+    assert len(shell.labels) == 217
+    assert len(shell.fixups) == 324
     for offset, line in shell.lines.items():
         assert code.startswith(";" + line + "\0", offset)
     assert code[1088] == "*"
@@ -103,6 +103,8 @@ def test_resident_program_relocation() -> None:
     assert files[BF_BANK] == "bf".ljust(BASE, "\0") + bf.link(origin)
     for offset, label in bf.fixups:
         assert files[BF_BANK][BASE + offset : BASE + offset + 2] == addr(origin + bf.labels[label])
+    for offset, line in bf.lines.items():
+        assert files[BF_BANK].startswith(";" + line + "\0", BASE + offset)
     assert len(bf.code) > 31
     with pytest.raises(ValueError, match="Image is too large"):
         bf.link(SIZE - BASE - len(bf.code))

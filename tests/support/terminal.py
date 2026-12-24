@@ -64,6 +64,8 @@ def screen(machine, text):
             char = "$"
         elif source == "greater":
             char = ">"
+        elif source == "missingGlyph":
+            char = "□"
         elif source.startswith("dout"):
             char = chr(int(source.removeprefix("dout").split(".")[0]))
         elif source == "input_gap":
@@ -114,6 +116,10 @@ def terminal(machine, program):
                 parts.clear()
         elif name.startswith("dout"):
             text.append(chr(int(name[4:].split(".")[0])))
+        elif name.startswith("value"):
+            text.append(f"{int(name[5:]):02X}")
+        elif name == "missingGlyph":
+            text.append("□")
         elif name == "separator":
             text.append(" | ")
     assert not parts

@@ -36,6 +36,7 @@ class Image:
         self.labels: dict[str, int] = {}
         self.fixups: list[tuple[int, str]] = []
         self.switches: list[int] = []
+        self.lines: dict[int, str] = {}
 
     def mark(self, name: str) -> None:
         assert name not in self.labels
@@ -43,6 +44,11 @@ class Image:
 
     def emit(self, text: str) -> None:
         self.code += text
+
+    def puts(self, text: str) -> None:
+        """Emit one inline, NUL-terminated line of ROM text."""
+        self.lines[len(self.code)] = text
+        self.emit(";" + text + "\0")
 
     def branch(self, op: str, name: str) -> None:
         assert op in BRANCH

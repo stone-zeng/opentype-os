@@ -72,6 +72,11 @@ def build() -> None:
     for name, (text, width, x, y) in assembler.glyphs.items():
         if name in glyphs or name in ink_names:
             continue
+        if name == "missingGlyph":
+            # Use the .notdef outline at a nonzero GID to avoid font fallback.
+            glyphs[name] = glyphs[".notdef"]
+            metrics[name] = metrics[".notdef"]
+            continue
         if name in video.outlines:
             glyph = video.outlines[name]
             glyph.recalcBounds(glyphs)

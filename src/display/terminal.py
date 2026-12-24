@@ -113,7 +113,9 @@ class Terminal:
 
         # No payload glyph advances the pen. A bitmap is sixteen fragments
         # with a single slot; hex words use two slots per byte.
-        sources = {output[v] for v in c.vis(c.inp, c.shown, *c.shown_roles.values())}
+        sources = {
+            output[v] for v in c.vis(c.inp, c.shown, c.missing_char, *c.shown_roles.values())
+        }
         sources.update(c.input_colors)
         sources.add("input_gap")
         sources.difference_update([separator, dollar, greater])

@@ -40,7 +40,7 @@ def assemble() -> Image:
         jump("T", "limit")
 
     # Clear the private tape, leaving S untouched as the input cursor.
-    emit("{" + "}" * 24)
+    emit('"(r2')  # Set Y directly to '(' XOR 48 = 24.
     emit("p)")
     jump("J", "next")
     # Keep the frequent increment and the advance on the fall-through path.
@@ -71,7 +71,7 @@ def assemble() -> Image:
     charge()
     emit("d='")  # 39 is the final tape cell.
     jump("T", "error")
-    emit("C.},t")
+    emit("C.9t")
     jump("J", "advance")
     label("left")
     charge()
@@ -131,19 +131,16 @@ def assemble() -> Image:
     jump("J", "backward")
 
     label("missing")
-    for character in "ERR":
-        emit('"' + character + "E")
-    emit("#H")
+    bf.puts("ERR")
+    emit("H")
     label("done")
-    emit("C.")
+    emit("C.#")
     jump("J", "return")
     label("error")
-    for character in "ERR":
-        emit('"' + character + "E")
+    bf.puts("ERR")
     jump("J", "return")
     label("limit")
-    for character in "LIMIT":
-        emit('"' + character + "E")
+    bf.puts("LIMIT")
     label("return")
-    emit("#[oX")
+    emit("[oX")
     return bf

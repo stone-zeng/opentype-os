@@ -96,6 +96,11 @@ files = image(shell, resident[BF_BANK])
 # Both resident executables share the ROM PC space, but each file has its
 # own header and starts at logical disk offset BASE.
 origins = {0: 0, BF_BANK: len(files[0]) - BASE + 1}
+rom_lines = {
+    origins[bank] + pc: line
+    for bank, program in resident.items()
+    for pc, line in program.lines.items()
+}
 PROG = "\0".join(blob[BASE:] for blob in files.values()).ljust(SIZE - BASE + 2, "\0")
 rom_pc = field("pc", range(SIZE - BASE))
 fault = g("fault")
@@ -117,6 +122,7 @@ used = field("used", BYTES)
 blank = g("blank")
 record_start = g("recordStart")
 shown = field("print", BYTES)
+missing_char = g("missingChar")
 bitmap_parts = [
     {n: g(f"bitmap{i}_{n}", width=600 if i == 15 else 0, internal=False) for n in range(16)}
     for i in range(16)
@@ -228,8 +234,8 @@ for i, p in rom_pc.items():
         opcode[op].append(p)
     literal[op, ord(PROG[i + 1])].append(p)
     width = 3 if op in BRANCH + "^" else 2 if op in IMM + "0" else 1
-    if i in shell.lines:
-        width = len(shell.lines[i]) + 2
+    if i in rom_lines:
+        width = len(rom_lines[i]) + 2
     next_pc[p] = rom_pc.get(i + width, done)
     if op in BRANCH + "^":
         u, v = PROG[i + 1 : i + 3]
@@ -525,11 +531,17 @@ def load_byte(device: GlyphField) -> int:
     )
 
 
+@cache
+def peek_ram() -> int:
+    """Read RAM[Y] into the low byte without clearing the upper lanes."""
+    return peek_byte(ram, Y, range(RAM))
+
+
 def access_ram(op: str) -> list[int]:
     if op == ".":
         return [fixed("y", [("y", address(ram, "y", store=True))])]
     if op == ",":
-        return [peek_byte(ram, Y, range(RAM)), zero_high()]
+        return [peek_ram(), zero_high()]
     locate = fixed("y", [("y", address(ram, "y"))])
     restore = action([chain([pc_all, vals(ram_bus)], [(1, move(ram_bus, ram))])], [ram_bus])
     return [locate, value_test(ram_bus), restore]
@@ -1116,7 +1128,7 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     rules.append(apply(group("0"), [*handlers["9"], immediate("0", True), expect]))
     # PUTS expands one terminal cell, like a bitmap transfer. One write per
     # line avoids exhausting the shaper's work limit on short inputs.
-    for offset, text in shell.lines.items():
+    for offset, text in rom_lines.items():
         pc = rom_pc[offset]
         write = multi({blank: [*(shown[ord(ch)] for ch in text), lf]}, tag=None)
         send = action([chain([pc, blank], [(1, write)])], [blank])
@@ -1166,7 +1178,7 @@ def fresh_terminal() -> list[str]:
 
 
 def terminal_output(dma) -> list[str]:
-    return vis(shown, lf, hexout, dma.printed, dma.colored, *shown_roles.values())
+    return vis(shown, missing_char, lf, hexout, dma.printed, dma.colored, *shown_roles.values())
 
 
 def boot(video: Framebuffer) -> None:
@@ -1585,6 +1597,7 @@ def render(video: Framebuffer) -> None:
         visible,
     )
     output = {v: glyph("dout" + str(k), chr(k) if k else "") for k, v in shown.items()}
+    output[missing_char] = g("missingGlyph", width=600, internal=False)
     for role, field in shown_roles.items():
         for k, value in field.items():
             name = glyph(f"dout{k}.{role}", chr(k))
@@ -1687,7 +1700,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "shift",
         "row",
     )
-    commands += ("liga", "salt")
+    commands += ("liga", "salt", "ord", "chr")
     commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
     space = literal(" ")
     gap = glyph("input_gap", " ")
@@ -1747,6 +1760,8 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         text,
         [
             after("qr"),
+            after("ord"),
+            after("chr"),
             after("echo"),
             after("type"),
             after("flip"),

@@ -21,7 +21,6 @@ class ShellImage(Image):
     def __init__(self) -> None:
         super().__init__()
         self.output_roles: dict[int, OutputTag] = {}
-        self.lines: dict[int, str] = {}
         self.compact = False
 
     def branch(self, op: str, name: str) -> None:
@@ -29,11 +28,6 @@ class ShellImage(Image):
             self.emit(VECTORS[op, name])
         else:
             super().branch(op, name)
-
-    def puts(self, text: str) -> None:
-        """Emit one inline, NUL-terminated line of ROM text."""
-        self.lines[len(self.code)] = text
-        self.emit(";" + text + "\0")
 
     def emit_output(self, code: str, role: OutputRole, characters: str) -> None:
         """Record the final output instruction without changing the bytecode."""
@@ -518,6 +512,8 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "ok")
 
     label("draw")
+    emit("=o")
+    jump("T", "check_ord")
     for name in ("fill", "blit", "dma"):
         emit("=" + name[0])
         jump("T", name)
@@ -540,6 +536,40 @@ def graphics(sh: ShellImage) -> None:
             jump("&", "draw_number")
             emit("\\" + target + ",")
 
+    label("check_ord")
+    suffix("rd ")
+    emit("`")
+    jump("T", "error")
+    label("ord_emit")
+    emit(r"\O")
+    emit("9`")
+    jump("T", "newline")
+    emit('" E,')
+    jump("J", "ord_emit")
+
+    # Validate every scalar before emitting any. The saved cursor and T
+    # select the validation and output passes over the same input.
+    label("check_chr")
+    suffix("r ")
+    jump("&", "next_operand")
+    jump("T", "error")
+    emit("Y_t")
+    label("chr_next")
+    emit("}C`")
+    jump("T", "chr_validate")
+    emit(r"\U")
+    jump("J", "chr_done")
+    label("chr_validate")
+    emit(r"\V")
+    label("chr_done")
+    jump("|", "error")
+    jump("&", "next_operand")
+    jump("|", "chr_next")
+    emit("C`")
+    jump("|", "newline")
+    emit('"1ty')
+    jump("J", "chr_next")
+
     # Tail-call the decimal parser to keep the caller's return address.
     label("draw_number")
     emit("= ")
@@ -556,14 +586,14 @@ def graphics(sh: ShellImage) -> None:
     jump("|", "error")
     emit(r"\0")
     jump("|", "error")
-    jump("&", "axis_more")
+    jump("&", "next_operand")
     jump("T", "axis_reset")
     emit(",")
     jump("&", "draw_number")
     emit(r"\9")
     jump("|", "error")
     emit("w")
-    jump("&", "axis_more")
+    jump("&", "next_operand")
     jump("T", "axis_value")
     emit(r"v\1,")
     jump("&", "draw_number")
@@ -615,14 +645,14 @@ def graphics(sh: ShellImage) -> None:
     emit(r"\6")
     jump("J", "ok")
 
-    # Skip trailing spaces before deciding whether more operands follow.
-    # Leave Y on the delimiter consumed by the decimal parser.
-    label("axis_more")
+    # Skip spaces and return Y one byte before the next operand or NUL.
+    # Set the flag at end of input for both axis and chr.
+    label("next_operand")
     emit(",= ")
-    jump("|", "axis_end")
+    jump("|", "operand_ready")
     emit("}")
-    jump("J", "axis_more")
-    label("axis_end")
+    jump("J", "next_operand")
+    label("operand_ready")
     emit("'`~")
 
     # Dispatch reached the second letter after the common initial m.
@@ -987,6 +1017,8 @@ def graphics(sh: ShellImage) -> None:
 
     # Parse both coordinates before making any changes to the draft.
     label("check_clear")
+    emit("=h")
+    jump("T", "check_chr")
     emit("=l")
     jump("|", "error")
     suffix("ear", "check_cls")

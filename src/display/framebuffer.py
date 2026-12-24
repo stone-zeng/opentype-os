@@ -15,7 +15,7 @@ from fontTools.ttLib import newTable
 
 from ..font import color
 from ..font.ot import ot, record
-from . import editor
+from . import codepoints, editor
 from .axis import Axis
 from .blitter import transfers
 from .dma import BitmapDMA
@@ -178,6 +178,10 @@ class Framebuffer:
                 c.apply(c.pc_all, self.dma.load, [c.IM[ord("S")]]),
                 c.apply(c.pc_all, self.dma.store, [c.IM[ord("v")]]),
                 c.apply(c.pc_all, [ready], [c.IM[ord("?")]]),
+                *[
+                    c.apply(c.pc_all, ops, [c.IM[ord(op)]])
+                    for op, ops in codepoints.instructions(c).items()
+                ],
                 *[
                     c.apply(c.pc_all, ops, [c.IM[ord(op)]])
                     for op, ops in self.editor.items()

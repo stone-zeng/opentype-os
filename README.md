@@ -38,6 +38,8 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | Input | Output |
 |---|---|
 | `$echo hello;` | `hello` |
+| `$ord ABC;` | `U+0041 U+0042 U+0043` |
+| `$chr 41 U+0042 43 20 4E2D;` | `ABC □` |
 | `$add 3 2;` | `5` |
 | `$add 12 34;sub 3 8;mul 7 9;` | `46`<br>`-5`<br>`63` |
 | `$write f hi;cat f;` | `OK`<br>`hi` |
@@ -88,7 +90,7 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 instructions per writable bytecode program. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` (2,576 bytes) and `bf` (302 bytes) share a 2,944-byte address space. |
+| ROM | `sh` (2,653 bytes) and `bf` (263 bytes) share a 2,944-byte address space. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -105,6 +107,8 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 |---|---|
 | `help` | Show examples for files, arithmetic, graphics and glyph editing. |
 | `echo [text]` | Print text. |
+| `ord text` | Print the code points of the original ASCII text, including spaces. The command ends at `;`. |
+| `chr hex ...` | Print Unicode scalars (1–6 hex digits, optional `U+`). Missing glyphs use the `.notdef` box. An invalid token rejects the whole batch. |
 | `ls` | List the current directory. A trailing `/` marks a directory. |
 | `pwd` | Print the current path. |
 | `mkdir name` | Create a directory in the root. |
