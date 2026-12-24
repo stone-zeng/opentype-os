@@ -71,22 +71,23 @@ class BitmapDMA:
             read.append(c.table(rules, c.vis(cells[i], source)))
 
         select, restore = [], []
-        tags = [
+        self.tag_digits = [
             c.sub({slot[n]: src[n] for slot in c.slots.values() for n in src}) for src in sources
         ]
+        self.untag_digits = {}
         for bank, slot in c.slots.items():
             digits = [slot[n] for n in self.hex]
             mark = c.chain(
                 [pc, c.vals(c.F), c.B[bank]] + [c.vals(slot)] * c.BASE + [digits] * 16,
-                [(1, c.put("f", 1))] + [(3 + c.BASE + i, tag) for i, tag in enumerate(tags)],
+                [(1, c.put("f", 1)), *enumerate(self.tag_digits, 3 + c.BASE)],
                 ahead=[c.disk_end],
             )
             select.append(c.action([mark], [c.F, c.B, slot, c.disk_end]))
-            untag = c.sub({v: slot[n] for src in sources for n, v in src.items()})
+            self.untag_digits[bank] = c.sub({v: slot[n] for src in sources for n, v in src.items()})
             restore.append(
                 c.chain(
                     list(map(c.vals, sources)),
-                    [(i, untag) for i in cells],
+                    [(i, self.untag_digits[bank]) for i in cells],
                     back=[c.B[bank]],
                 )
             )

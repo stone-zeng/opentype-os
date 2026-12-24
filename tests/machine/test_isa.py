@@ -6,7 +6,8 @@ import pytest
 
 from src.machine import brainfuck
 from src.machine.guest import assemble, image
-from src.machine.isa import BASE, BF_BANK, SIZE, Image, addr
+from src.machine.isa import BASE, BF_BANK, HIABC, SIZE, Image, addr
+from tests.support.terminal import terminal
 
 
 @pytest.mark.parametrize(
@@ -46,6 +47,39 @@ def test_forward_and_backward_branches() -> None:
     assert program.link() == "J04+|00"
 
 
+def test_compact_branches_share_targets_per_opcode() -> None:
+    program = Image()
+    program.mark("start")
+    program.branch("J", "end")
+    program.compact_start = len(program.code)
+    program.branch("T", "end")
+    program.branch("T", "start")
+    program.branch("&", "start")
+    program.branch("T", "end")
+    program.mark("end")
+    assert program.link() == "J0BT0T1&0T0"
+    assert program.compact_targets["T"] == ["end", "start"]
+    assert program.compact_targets["&"] == ["start"]
+    assert not program.is_compact(2) and program.is_compact(3)
+    assert not program.is_compact(len(program.code))
+
+    program.branch("|", "unknown")
+    with pytest.raises(KeyError):
+        program.link()
+
+
+@pytest.mark.parametrize(
+    ("label", "opcode", "target", "expected"),
+    [("check_chr", "&", "next_operand", "AB"), ("chr_next", "|", "chr_missing", "□□")],
+)
+def test_patched_compact_branch(machine, label, opcode, target, expected):
+    shell = assemble()
+    operand = shell.code.index(opcode, shell.labels[label]) + 1
+    value = HIABC[shell.compact_targets[opcode].index(target)]
+    program = f'$write p [^{addr(BASE + operand)}"{value}$H;run p;chr 41 42;'
+    assert terminal(machine, program) == "OK | " + expected
+
+
 def test_invalid_programs() -> None:
     program = Image()
     program.mark("start")
@@ -77,12 +111,12 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2653
+    assert len(code) == 2582
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "77fd4afd72a80dabf7ae75b2bed00233c3428f395edb33bdb4a4bdf60a2753ca"
+        "85112a06b3d336e73eb432f3e11b35cd0dbd01b31ef7b4611f7bc6dfb10730e2"
     )
-    assert len(shell.labels) == 217
-    assert len(shell.fixups) == 324
+    assert len(shell.labels) == 223
+    assert len(shell.fixups) == 172
     for offset, line in shell.lines.items():
         assert code.startswith(";" + line + "\0", offset)
     assert code[1088] == "*"

@@ -180,7 +180,7 @@ class Framebuffer:
                 c.apply(c.pc_all, [ready], [c.IM[ord("?")]]),
                 *[
                     c.apply(c.pc_all, ops, [c.IM[ord(op)]])
-                    for op, ops in codepoints.instructions(c).items()
+                    for op, ops in codepoints.instructions(c, self.dma).items()
                 ],
                 *[
                     c.apply(c.pc_all, ops, [c.IM[ord(op)]])
@@ -236,23 +236,15 @@ class Framebuffer:
         )
         swap(parked, c.parked, c.reg)
         c.multi({self.park[v]: [service, k] for k, v in self.wait.items()})
-        parked_after = {
-            p: c.g("vioDone_" + p)
-            for p in [
-                *c.dyn.values(),
-                c.fault,
-                c.overflow,
-                c.done,
-                *(c.next_pc[k] for k in c.group("\\")),
-            ]
-        }
         c.a.repeat(start, end, 1)
+        # Only the background transfer still has a service marker. Use it
+        # to restore the registers before parking the PC, avoiding a second
+        # temporary glyph for each possible return address.
+        swap(service, c.reg, c.parked)
         c.a.add(
-            [c.chain([service, finished], [(1, next_ip), (1, c.sub(parked_after)), (0, remove)])],
+            [c.chain([service, finished], [(1, next_ip), (1, c.sub(c.otherpc)), (0, remove)])],
             c.vis(service, finished),
         )
-        swap(c.vals(parked_after), c.reg, c.parked)
-        c.sub({v: c.otherpc[k] for k, v in parked_after.items()}, tag="rlig")
 
     def instructions(self) -> tuple[dict[str, list[int]], Callable[[], None]]:
         c = self.cpu

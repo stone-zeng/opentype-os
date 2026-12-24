@@ -12,7 +12,9 @@ OpenType OS 运行在文本 shaper 内部。Python 代码仅用于生成字体�
 
 ## 程序与指令分派
 
-Shell 与 Brainfuck 解释器均为常驻字节码程序，分别由 [`guest.py`](../src/machine/guest.py) 和 [`brainfuck.py`](../src/machine/brainfuck.py) 构建。[`isa.py`](../src/machine/isa.py) 负责镜像构建：记录标签与分支回填点，随后将其解析为公共 ROM 地址空间中的两字符绝对地址。Shell 始于 ROM 偏移 0，Brainfuck 镜像链接于其后。每个常驻文件在代码前均带 16 字节逻辑文件头。ROM 中还包含紧凑分支编码、内联字符串以及供 shell 分派使用的跳转表。
+Shell 与 Brainfuck 解释器均为常驻字节码程序，分别由 [`guest.py`](../src/machine/guest.py) 和 [`brainfuck.py`](../src/machine/brainfuck.py) 构建。Shell 始于 ROM 偏移 0，Brainfuck 镜像链接于其后。每个常驻文件在代码前均带 16 字节逻辑文件头。ROM 中还包含内联字符串以及供 shell 分派使用的跳转表。
+
+[`isa.py`](../src/machine/isa.py) 中的镜像构建器通常将分支指令编码为操作码与双字节绝对地址。Shell 的紧凑编码区内，常用分支指令仅占 1 字节，其余分支指令的操作码与索引各占 1 字节，索引用于查找该操作码对应的跳转目标表。此前的代码段保留原有布局，程序仍可在原地址改写指令。
 
 对于常驻代码，生成器按操作码与已知立即数对程序计数器分组，分派时可直接依据 PC 选择处理逻辑，无需在运行时读取指令字节。该优化仅针对固定 ROM：比较、跳转、文件操作等客户程序逻辑仍在 shaping 期间实际执行。
 

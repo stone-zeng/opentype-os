@@ -226,18 +226,24 @@ for i, p in rom_pc.items():
     op = PROG[i]
     # Decode a compact ROM vector as the corresponding branch or call.
     # Preserve the encoded width for the fall-through and return PCs.
-    if op in ROM_BRANCHES:
+    compact = op in BRANCH and shell.is_compact(i)
+    if compact:
+        index = HIABC.find(PROG[i + 1])
+        targets = shell.compact_targets[op]
+        opcode[op].append(p)
+        jump_target[p] = shell.labels[targets[index]] if 0 <= index < len(targets) else -1
+    elif op in ROM_BRANCHES:
         branch, label = ROM_BRANCHES[op]
         opcode[branch].append(p)
         jump_target[p] = shell.labels[label]
     else:
         opcode[op].append(p)
     literal[op, ord(PROG[i + 1])].append(p)
-    width = 3 if op in BRANCH + "^" else 2 if op in IMM + "0" else 1
+    width = 2 if compact or op in IMM + "0" else 3 if op in BRANCH + "^" else 1
     if i in rom_lines:
         width = len(rom_lines[i]) + 2
     next_pc[p] = rom_pc.get(i + width, done)
-    if op in BRANCH + "^":
+    if not compact and op in BRANCH + "^":
         u, v = PROG[i + 1 : i + 3]
         if u in HIABC and v in ABC:
             jump_target[p] = 32 * HIABC.index(u) + ABC.index(v)
@@ -1122,6 +1128,12 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     ]
     for c, v in [("T", 1), ("|", 0)]:
         rules.append(apply(group(c), [jump], [F[v]]))
+    # Resolve the resident program's immediate SEEK addresses at build time.
+    seeks = defaultdict(list)
+    for p in group("^"):
+        seeks[jump_target.get(p, 0)].append(p)
+    for address, sites in seeks.items():
+        rules.append(apply(sites, [setreg("x", address), inc]))
     # EXPECT performs NEXT LOAD, CMP IMM and ERR IF CLEAR in one fetch.
     reject = const(pc_all, rom_pc[shell.labels["error"]])
     expect = action([apply(pc_all, [inc], [F[1]]), apply(pc_all, [reject])], [F])
@@ -1489,7 +1501,7 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
     handlers["&"] = [link_reg(target)]
     handlers["~"] = [return_pc(target)]
     nxt = {d: sub({v: target.get(k + d, done) for k, v in target.items()}) for d in [1, 2, 3]}
-    jump = target_address(target)
+    jump, select_target, prefix = target_address(target)
     sea = field("seek", range(len(HIABC)))
     seek = action(
         [
@@ -1512,6 +1524,35 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
     )
     handlers["^"] = [seek, count]
     rules = []
+    if patched and shell.compact_start is not None:
+        # A patched instruction in this section uses the same two-byte
+        # branch encoding as the ordinary ROM decoder. Targets are indexed
+        # by the possibly patched operand, not by the original PC.
+        compact_scope = vals(rom_pc)[shell.compact_start : len(shell.code)]
+        # The same alphabet encodes high address digits and vector indices.
+        for op, targets in shell.compact_targets.items():
+            resolve = sub(
+                {
+                    glyph: rom_pc[shell.labels[targets[i]]] if i < len(targets) else fault
+                    for i, glyph in prefix.items()
+                }
+            )
+            compact_jump = [select_target, resolve]
+            if op in "T|":
+                compact_branch = action(
+                    [
+                        apply(compact_scope, compact_jump, [F[int(op == "T")]]),
+                        apply(compact_scope, [nxt[2]]),
+                    ],
+                    [F],
+                )
+                steps = [compact_branch]
+            elif op == "&":
+                # Share the full-width link table and back up one byte.
+                steps = [*handlers["&"], mutate("ret", lambda n: n - 1), *compact_jump]
+            else:
+                steps = compact_jump
+            rules.append(apply(compact_scope, steps, [IR[ord(op)]]))
     for c in "T|":
         cond = action([apply(scope, [jump], [F[int(c == "T")]]), apply(scope, [nxt[3]])], [F])
         rules.append(apply(scope, [cond], [IR[ord(c)]]))
@@ -1700,7 +1741,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "shift",
         "row",
     )
-    commands += ("liga", "salt", "ord", "chr")
+    commands += ("liga", "salt", "ord", "chr", "map")
     commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
     space = literal(" ")
     gap = glyph("input_gap", " ")
@@ -1752,7 +1793,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
     rules += arguments(
         write_filename,
         [
-            *[after(word) for word in ("write", "glyph", "bf", "liga", "salt")],
+            *[after(word) for word in ("write", "glyph", "bf", "liga", "salt", "map")],
             [vals(write_filename)],
         ],
     )
@@ -1772,7 +1813,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
     a.add(rules, visible=[])
 
 
-def target_address(target: GlyphField) -> int:
+def target_address(target: GlyphField) -> tuple[int, int, GlyphField]:
     prefix = field("br" + str(len(target)), range(len(HIABC)))
     hi = action(
         [apply(vals(target), [const(target, prefix[i])], [IM[ord(c)]]) for i, c in enumerate(HIABC)]
@@ -1791,7 +1832,7 @@ def target_address(target: GlyphField) -> int:
         + [apply(vals(prefix), [const(prefix, fault)])],
         vis(prefix, HI),
     )
-    return action([apply(vals(target), [hi, lo])], [])
+    return action([apply(vals(target), [hi, lo])], []), hi, prefix
 
 
 def link_reg(target: GlyphField) -> int:
@@ -1952,7 +1993,13 @@ def patch_router(standard: int, replace: int) -> list[BaseTable]:
                     continue
                 cols[j % STRIDE].append(p)
                 high[j // STRIDE].append(p)
-                if not d or source[n + BASE] in (BRANCH + "^" + (IMM if d == 1 else "")):
+                op = source[n + BASE]
+                if (
+                    not d
+                    or op == "^"
+                    or (op in BRANCH and (d == 1 or not shell.is_compact(n)))
+                    or (d == 1 and op in IMM)
+                ):
                     first[j % STRIDE].append(p)
             exact = action([apply(ps, [prime, store], [r[v]]) for v, ps in high.items()], [r])
             low.extend(apply(ps, [exact], [c[v]]) for v, ps in cols.items())

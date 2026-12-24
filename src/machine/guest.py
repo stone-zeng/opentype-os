@@ -21,10 +21,9 @@ class ShellImage(Image):
     def __init__(self) -> None:
         super().__init__()
         self.output_roles: dict[int, OutputTag] = {}
-        self.compact = False
 
     def branch(self, op: str, name: str) -> None:
-        if self.compact and (op, name) in VECTORS:
+        if self.compact_start is not None and (op, name) in VECTORS:
             self.emit(VECTORS[op, name])
         else:
             super().branch(op, name)
@@ -547,28 +546,46 @@ def graphics(sh: ShellImage) -> None:
     emit('" E,')
     jump("J", "ord_emit")
 
-    # Validate every scalar before emitting any. The saved cursor and T
-    # select the validation and output passes over the same input.
+    # Validate every scalar before emitting any. Rewind to the saved
+    # cursor for the second pass so a late error leaves no partial output.
     label("check_chr")
     suffix("r ")
     jump("&", "next_operand")
     jump("T", "error")
-    emit("Y_t")
-    label("chr_next")
-    emit("}C`")
-    jump("T", "chr_validate")
-    emit(r"\U")
-    jump("J", "chr_done")
+    emit("Y")
     label("chr_validate")
-    emit(r"\V")
-    label("chr_done")
+    emit(r"}\V")
     jump("|", "error")
     jump("&", "next_operand")
+    jump("|", "chr_validate")
+    emit("y")
+    label("chr_next")
+    # Preserve the scalar while looking for its canonical name on disk.
+    emit(r"}\VW")
+    jump("&", "find_map")
+    jump("|", "chr_default")
+    # Only a regular file with exactly one payload byte is a mapping.
+    # Compare against zero before fetching the name of the target glyph.
+    emit(">_%")
+    jump("|", "chr_default")
+    emit(")%")
+    jump("T", "chr_default")
+    emit(">%")
+    jump("|", "chr_default")
+    emit("<@")
+    jump("&", "find_glyph")
+    jump("|", "chr_missing")
+    emit(r"\T")
+    jump("T", "chr_output_done")
+    label("chr_missing")
+    emit(r"\N")
+    jump("J", "chr_output_done")
+    label("chr_default")
+    emit(r"R\I")
+    label("chr_output_done")
+    jump("&", "next_operand")
     jump("|", "chr_next")
-    emit("C`")
-    jump("|", "newline")
-    emit('"1ty')
-    jump("J", "chr_next")
+    jump("J", "newline")
 
     # Tail-call the decimal parser to keep the caller's return address.
     label("draw_number")
@@ -646,12 +663,13 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "ok")
 
     # Skip spaces and return Y one byte before the next operand or NUL.
-    # Set the flag at end of input for both axis and chr.
+    # Set the flag at end of input for axis, map and chr.
     label("next_operand")
     emit(",= ")
     jump("|", "operand_ready")
-    emit("}")
-    jump("J", "next_operand")
+    label("operand_space")
+    emit("9= ")
+    jump("T", "operand_space")
     label("operand_ready")
     emit("'`~")
 
@@ -659,7 +677,7 @@ def graphics(sh: ShellImage) -> None:
     label("check_master")
     emit("=a")
     jump("|", "error")
-    suffix("ster")
+    suffix("ster", "check_map")
     jump("&", "draw_number")
     emit(r"\9")
     jump("|", "error")
@@ -668,6 +686,28 @@ def graphics(sh: ShellImage) -> None:
     emit(r"R\m")
     jump("|", "error")
     jump("J", "draft_changed")
+
+    label("check_map")
+    emit("=p")
+    jump("|", "error")
+    emit("9= ")
+    jump("|", "error")
+    jump("&", "next_operand")
+    jump("T", "error")
+    emit(r"}\V")
+    jump("|", "error")
+    emit("W")
+    jump("&", "next_operand")
+    jump("T", "error")
+    emit(",")
+    jump("&", "one_char")
+    # NAME NUL TARGET NUL starts at RAM[0] for the existing VFS writer.
+    emit(r"t\K")
+    emit("}C.}_.)>j''")
+    jump("&", "find_map")
+    emit('"wW')
+    jump("T", "found")
+    jump("J", "absent")
 
     # Dispatch has consumed the common prefix of pwd and pal.
     label("check_pal")
@@ -793,7 +833,7 @@ def graphics(sh: ShellImage) -> None:
     label("rule_matched")
     # Check the parent bank, file type and exact one-byte payload before
     # letting a longer alias displace an earlier match.
-    emit(")<<<<<<<Q%")
+    emit("^09Q%")
     jump("|", "rule_next")
     emit(">_%")
     jump("|", "rule_next")
@@ -1085,6 +1125,19 @@ def graphics(sh: ShellImage) -> None:
     emit(r"\w{}}\Z")
     jump("J", "ok")
 
+    # Probe canonical mapping names without disturbing the RAM input or the
+    # private scalar. A match leaves X on the parent byte for `found`.
+    label("find_map")
+    emit("[")
+    label("map_probe")
+    emit('"Uf')
+    jump("|", "return")
+    emit(r"\k")
+    jump("|", "map_probe")
+    emit("^09Q%")
+    jump("|", "map_probe")
+    emit("~")
+
     # Probe by first byte without splitting the string. Only single-byte
     # filenames in this directory can replace an ordinary terminal glyph.
     # Preserve the resolved character in T for retries and plain-text output.
@@ -1095,7 +1148,7 @@ def graphics(sh: ShellImage) -> None:
     jump("|", "return")
     emit("(>@`")
     jump("|", "glyph_retry")
-    emit(")<<<<<<<Q%")
+    emit("^09Q%")
     jump("|", "glyph_retry")
     emit(">@`")
     jump("T", "return")
@@ -1213,7 +1266,7 @@ def arithmetic(sh: ShellImage) -> None:
     jump("J", "newline")
 
     # Compact the rest of the image after the fixed arithmetic patch sites.
-    sh.compact = True
+    sh.compact_start = len(sh.code)
 
     # Consume at least one digit after an optional sign. The caller checks
     # the byte at Y when this routine returns. B holds the sign bit.

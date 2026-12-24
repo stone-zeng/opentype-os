@@ -334,7 +334,7 @@ class Assembler:
         """
         seen = set()
         for lookup in self.lookups:
-            if id(lookup) in seen or len(lookup.SubTable) < 4:
+            if id(lookup) in seen or len(lookup.SubTable) < 3:
                 continue
             seen.add(id(lookup))
             rules = [st.ExtSubTable for st in lookup.SubTable]
@@ -343,7 +343,7 @@ class Assembler:
             lookup.SubTable = self._pack_runs(lookup.SubTable)
 
     def _pack_runs(self, subtables):
-        if len(subtables) < 4:
+        if len(subtables) < 3:
             return subtables
         packed = self._classes([st.ExtSubTable for st in subtables])
         if packed:

@@ -24,6 +24,8 @@ At scanout, each column advances by one pixel pitch. GPOS positions packed bars 
 
 The on-disk monochrome form is 16 hexadecimal characters. `paint_codec.py` encodes a color or two-master draft in 29 bytes: a marker, six palette or mode characters, and two packed planes using a 64-character alphabet. `paint_dma.py` handles transfers between this representation, RAM and display output. Validation occurs before the encoded data is used; ordinary text files can therefore fall back to normal typesetting.
 
+`codepoints.py` parses Unicode scalars and formats filenames with a `U+` prefix and four to six uppercase hex digits. The shell uses the same formatter to write a mapping with `map` and to compare filenames with `chr`. A matching one-byte file names a glyph in the current directory. The shell reads that glyph through the same bitmap transfer as `type`, bypassing `liga` and `salt`. The font's `cmap` stays fixed, so `ord` continues to report the original ASCII input.
+
 The single guest-defined axis is session state maintained by `axis.py`, separate from the font's `HIST` and `STEP` debugging axes. For two-master glyphs, `paint.py` decodes the planes and uses the selected interpolation level to choose pixel outlines. Partial pixels can grow from a shared neighboring edge; isolated changing pixels grow from their centers. The chosen level is captured with output, so changing the session axis does not alter earlier output. The same data can be drawn inline or as a large preview.
 
 ## QR codes

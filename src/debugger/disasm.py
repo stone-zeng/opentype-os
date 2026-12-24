@@ -261,17 +261,20 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
         read_program(c, mode, process, dynamic, bank["code"], window)
         outputs.update({tag: (row + 3, n, "OP") for n, tag in opcode.items()})
         # Suppress the unused tail of the window before any marks become bases.
-        branch = [opcode[ord(ch)] for ch in BRANCH + "^"]
+        indexed = [opcode[ord(ch)] for ch in BRANCH]
+        compact = [p for p, n in rom.items() if c.shell.is_compact(n)]
+        branch = [*indexed, opcode[ord("^")]]
         immediate = [opcode[ord(ch)] for ch in IMM] + [aliases[ord("0")]]
         drop = c.multi({v: [] for v in c.vis(first, second)}, tag=None)
         a.add(
             [
                 c.chain([c.vals(first)], [], back=[branch + immediate]),
+                c.chain([c.vals(second)], [(0, drop)], back=[c.vals(first), indexed, compact]),
                 c.chain([c.vals(second)], [], back=[c.vals(first), branch]),
                 c.apply(c.vals(first), [drop]),
                 c.apply(c.vals(second), [drop]),
             ],
-            c.vis(*window, aliases),
+            c.vis(*window, aliases, compact),
             tag=TAG,
         )
         for label, operands in (("ARG1", first), ("ARG2", second)):

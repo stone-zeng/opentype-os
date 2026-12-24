@@ -33,6 +33,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$echo hello;` | `hello` |
 | `$ord ABC;` | `U+0041 U+0042 U+0043` |
 | `$chr 41 U+0042 43 20 4E2D;` | `ABC □` |
+| `$glyph H 0066FFFF7E3C1800;map 2665 H;chr 41 2665 42;` | `A♥B` with a custom heart |
 | `$add 3 2;` | `5` |
 | `$add 12 34;sub 3 8;mul 7 9;` | `46`<br>`-5`<br>`63` |
 | `$write f hi;cat f;` | `OK`<br>`hi` |
@@ -83,7 +84,7 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 writable-bytecode fetch attempts per process, including blocked retries. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` (2,653 bytes) and `bf` (263 bytes) share 2,928 addressable ROM positions, including a separator between them. |
+| ROM | `sh` (2,582 bytes) and `bf` (263 bytes) share 2,928 addressable ROM positions, including a separator between them. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -111,7 +112,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | `help` | Show examples for files, arithmetic, graphics and glyph editing. |
 | `echo [text]` | Print text. |
 | `ord text` | Print the code points of the original ASCII text, including spaces. The command ends at `;`. |
-| `chr hex ...` | Print Unicode scalars (1–6 hex digits, optional `U+`). Missing glyphs use the `.notdef` box. An invalid token rejects the whole batch. |
+| `chr hex ...` | Print Unicode scalars (1–6 hex digits, optional `U+`). Local mappings take precedence over built-in ASCII glyphs. Missing glyphs appear as `.notdef` boxes. An invalid token rejects the whole batch. |
 | `ls` | List the current directory. A trailing `/` marks a directory. |
 | `pwd` | Print the current path. |
 | `mkdir name` | Create a directory in the root. |
@@ -161,6 +162,8 @@ A glyph name is one character. Draft coordinates run from 1 to 8 from the top le
 
 `type` takes the longest match at each position and substitutes once. Rules are one-byte files in the current directory. Use `rm @fi` or `rm @a` to remove them.
 
+`map 2665 H` creates or replaces the file `U+2665` in the current directory. Its only byte is the glyph name `H`. Each `chr 2665` reads the latest saved version of `H`, showing a box if the file is missing or invalid. Use `cat U+2665` to check the mapping or `rm U+2665` to remove it. Mappings affect only `chr`.
+
 When one master contains the other, strokes thicken from adjacent pixels shared by both masters. Isolated pixels scale from their centers. If each master has pixels the other lacks, all changing pixels in that glyph scale from their centers.
 
 | Command | Action |
@@ -169,10 +172,11 @@ When one master contains the other, strokes thicken from adjacent pixels shared 
 | `type text` | Mix saved glyphs in the current directory with Geist Mono. Use `\A` to force the original A. |
 | `liga fi F` | Map 2–7 characters to a saved glyph or ordinary character. The sequence excludes spaces, `/` and `\`. |
 | `salt a A` | Map a single character to an alternate using the same rules. |
+| `map hex H` | Assign a code point to glyph `H` using the same hex notation as `chr`. Filenames use `U+` followed by 4–6 uppercase hex digits. |
 | `new A` | Start a blank draft named A. |
 | `edit A` | Load a saved glyph into the draft. |
 | `axis wght 100 900 400` | Define the session's single axis with a four-character tag (case-sensitive letters and digits), minimum, maximum and default. Values are signed 24-bit integers. |
-| `axis wght 700`, `axis wght` | Set the value for subsequent `type` and `show` commands, or reset to the default. Previous output keeps its value. |
+| `axis wght 700`, `axis wght` | Set the value for subsequent `type`, `chr` and `show` commands, or reset to the default. Previous output keeps its value. |
 | `master 1`, `master 2` | Edit the minimum or maximum drawing. The first switch copies the monochrome draft into both masters. Edits preview the selected master. |
 | `pal c1 c2 c3` | Set or replace three RGB332 colors (0–255). The monochrome font draws all three as solid ink. |
 | `row n pattern` | Replace eight pixels. Use `.` for transparent, `#` for ink, or `1`, `2`, `3` after `pal`. |

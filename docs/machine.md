@@ -12,7 +12,9 @@ Boot expands the initial marker into these fields, initializes the terminal and 
 
 ## Programs and instruction dispatch
 
-The shell and Brainfuck interpreter are resident bytecode programs built by [`guest.py`](../src/machine/guest.py) and [`brainfuck.py`](../src/machine/brainfuck.py). [`isa.py`](../src/machine/isa.py) provides the image builder: it records labels and branch fixups, then resolves them to two-character absolute addresses in a common ROM address space. The shell starts at ROM offset zero; the Brainfuck image is linked after it. Each resident file has a 16-byte logical header before its code. ROM also has compact branch encodings, inline strings, and a switch table for shell dispatch.
+The shell and Brainfuck interpreter are resident bytecode programs built by [`guest.py`](../src/machine/guest.py) and [`brainfuck.py`](../src/machine/brainfuck.py). The shell starts at ROM offset zero, followed by the Brainfuck image. Each resident file has a 16-byte logical header before its code. ROM also contains inline strings and a switch table for shell dispatch.
+
+The image builder in [`isa.py`](../src/machine/isa.py) normally encodes a branch as an opcode and a two-byte absolute address. In the compact section of the shell, frequent branches have one-byte encodings. Other branches use one byte for the opcode and one for an index into that opcode's target table. The earlier section retains its original layout so programs can still patch the same instruction addresses.
 
 For resident code, the generator groups program counters by opcode and known immediate operands. Dispatch can therefore select handlers from the PC without loading instruction bytes at runtime. This is an optimization of fixed ROM only: comparisons, branches, file operations, and other guest behavior still occur during shaping.
 
