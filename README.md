@@ -58,6 +58,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$new A;pal 224 252 28;row 3 .111111.;row 4 .222222.;row 5 .333333.;save;type A\A;show A;` | Red, yellow and green stripes beside an original A, plus a large preview |
 | `$glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
 | `$axis FLIP 0 100 0;glyph A 183C66667E666600;edit A;master 2;flip y;save;cls;type A;axis FLIP 50;type A;axis FLIP 100;type A;show A;` | The same glyph at three axis values, with the last one enlarged |
+| `$axis wght 0 100 50;new X;set 4 4;master 2;row 4 ..###...;set 4 3;set 4 5;save;cls;type X;show X;` | A cross growing from one pixel. Change `50` to adjust the length of its arms. |
 
 ## Debug views
 
@@ -131,6 +132,8 @@ Display coordinates run from 0 to 255 from the top left. Colors include black (0
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
 
 A glyph name is one character. Draft coordinates run from 1 to 8 from the top left. Ending a line with an edit previews the draft automatically.
+
+When one master contains the other, strokes thicken from adjacent pixels shared by both masters. Isolated pixels scale from their centers. If each master has pixels the other lacks, all changing pixels in that glyph scale from their centers.
 
 | Glyphs and typesetting | Action |
 |---|---|

@@ -4,15 +4,43 @@ from types import ModuleType
 
 from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, buildValue
 
-from ..font.morph import LEVELS, square
+from ..font.morph import LEVELS, pixel_outline
 from ..font.outlines import ADVANCE
 from .paint_codec import ALPHABET, HEX
 from .paint_dma import pattern
 
 TRANSPARENT = 256
 FULL = TRANSPARENT + LEVELS
+# Transparent and full pixels are shared by every direction. The remaining
+# slots hold the intermediate thicknesses, in neighbor preference order.
+EDGE_OFFSETS = {
+    edge: FULL + i * (LEVELS - 1) for i, edge in enumerate(("left", "right", "top", "bottom"))
+}
 INLINE = 70
 PREVIEW = 1600
+
+
+def align_pixels(c, pos, tint, markers, protected):
+    """Grow partial pixels from the first shared edge within the same bitmap."""
+    # Positions alternate with ink. Skip seven cells to reach the adjacent
+    # row. Headers stop vertical matches and column checks prevent wrapping.
+    positions = c.vals(pos)
+    pixels = c.vis(tint, protected)
+    full = tint[FULL]
+    vertical = [positions, pixels] * 7 + [positions, full]
+    contexts = {
+        "left": {"back": [[p for k, p in pos.items() if k % 8], full]},
+        "right": {"back": [[p for k, p in pos.items() if k % 8 != 7]], "ahead": [positions, full]},
+        "top": {"back": vertical},
+        "bottom": {"ahead": vertical},
+    }
+    partial = {n: tint[TRANSPARENT + n] for n in range(1, LEVELS)}
+    rules = []
+    for edge, offset in EDGE_OFFSETS.items():
+        aligned = c.sub({p: tint[offset + n] for n, p in partial.items()})
+        rules.append(c.a.rule(c.vals(partial), aligned, **contexts[edge]))
+    c.a.add(rules, c.vis(markers, positions, pixels))
+    c.sub({protected: full}, tag="rlig")
 
 
 class ColorGlyphs:
@@ -52,7 +80,11 @@ class ColorGlyphs:
             }
         )
         variable = c.g("paint.variable")
-        palette = [c.field(f"paint.palette{i}", range(17 if i == 1 else 16)) for i in range(6)]
+        # These DMA fields are no longer live once terminal scanout begins.
+        palette = [
+            dict(enumerate(c.vals(video.dma.lanes[i])[: LEVELS + 1 if i == 1 else 16]))
+            for i in range(6)
+        ]
         c.a.add(
             [
                 c.chain(
@@ -79,7 +111,7 @@ class ColorGlyphs:
         self.positions = {i: c.g(f"paint.pos{i}", internal=False) for i in range(64)}
         pos = {i: video.terminal.ink(v) for i, v in self.positions.items()}
         index = c.field("paint.slot", range(4))
-        high = c.field("paint.high", pos)
+        high = {i: video.dma.color.work[ord(ch)] for i, ch in enumerate(ALPHABET)}
         ends = c.field("paint.group", range(11))
         previous = markers
         groups = []
@@ -120,9 +152,30 @@ class ColorGlyphs:
         c.a.add(combine, c.vis(pos, low))
         c.sub({v: index[n] for n, v in selected.items()}, tag="rlig")
 
+        # A true mixture has pixels exclusive to each master. In that
+        # case shared pixels remain full, but do not attract their partial
+        # neighbors. Stop both probes at the next glyph header.
+        mixed = c.g("paint.mixed")
+        protected = c.g("paint.protected")
+        check_second = c.table(
+            [c.a.rule(variable, c.const(variable, mixed), ahead=[index[2]])],
+            c.vis(variable, palette[0], index[2]),
+        )
+        c.a.add(
+            [c.a.rule(variable, check_second, ahead=[index[1]])],
+            c.vis(variable, palette[0], index[1]),
+        )
+        c.a.add(
+            [c.a.rule(index[3], c.const(index[3], protected), back=[mixed])],
+            c.vis(mixed, variable, palette[0], index[3]),
+        )
+
         # Terminal ink is already a mark. Reuse it as the intermediate
         # color until we know which of the two output sizes to draw.
-        self.dots = {i: c.g(f"paint.dot{i}", internal=False) for i in range(FULL + 1)}
+        self.dots = {
+            i: c.g(f"paint.dot{i}", internal=False)
+            for i in range(FULL + len(EDGE_OFFSETS) * (LEVELS - 1) + 1)
+        }
         tint = {i: video.terminal.ink(v) for i, v in self.dots.items()}
         # A V header carries the snapshotted interpolation level in the
         # next byte. Each master-only pixel selects a centered square; a
@@ -135,8 +188,10 @@ class ColorGlyphs:
                 index[2]: tint[TRANSPARENT + level],
                 index[3]: tint[FULL],
             }
-            master_rules.append(c.a.rule(c.vals(index), c.sub(mapping), back=[marker, variable]))
-        c.a.add(master_rules, c.vis(variable, palette[0], palette[1], index))
+            master_rules.append(
+                c.a.rule(c.vals(index), c.sub(mapping), back=[marker, [mixed, variable]])
+            )
+        c.a.add(master_rules, c.vis(mixed, variable, palette[0], palette[1], index))
         upper = c.field("paint.upper", range(16))
         for i in range(3):
             hi, lo = palette[2 * i : 2 * i + 2]
@@ -158,6 +213,8 @@ class ColorGlyphs:
             c.a.add([c.apply(pixel, [first, second])], [pixel])
         c.sub({index[0]: tint[TRANSPARENT]}, tag="rlig")
 
+        align_pixels(c, pos, tint, markers, protected)
+
         self.advance = c.g("paint.advance", width=ADVANCE, internal=False)
         wide = c.g("paint.width", width=8 * PREVIEW, internal=False)
         self.tiles = {i: c.g(f"paint.tile{i}", internal=False) for i in tint}
@@ -165,12 +222,15 @@ class ColorGlyphs:
             (INLINE, self.dots, self.layers),
             (PREVIEW, self.tiles, video.layers),
         ):
-            outline = square(size)
+            outline = pixel_outline(size)
             for n in range(TRANSPARENT):
                 video.outlines[output[n]] = outline
                 layers[output[n]] = [(output[0], n)]
             for level in range(1, LEVELS + 1):
-                video.outlines[output[TRANSPARENT + level]] = square(size, level)
+                video.outlines[output[TRANSPARENT + level]] = pixel_outline(size, level)
+            for edge, offset in EDGE_OFFSETS.items():
+                for level in range(1, LEVELS):
+                    video.outlines[output[offset + level]] = pixel_outline(size, level, edge)
 
         c.a.add(
             [
@@ -181,7 +241,7 @@ class ColorGlyphs:
         )
         c.multi(
             {
-                **{v: [] for v in c.vis(markers, *palette, variable, high, ends)},
+                **{v: [] for v in c.vis(markers, *palette, variable, mixed, high, ends)},
                 **{v: [self.positions[k]] for k, v in pos.items()},
                 **{v: [self.dots[k]] for k, v in tint.items()},
                 ends[10]: [self.advance],

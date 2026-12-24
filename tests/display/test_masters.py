@@ -6,8 +6,9 @@ from tests.display.test_paint import encoded, rows
 from tests.support.terminal import shape, terminal
 
 
-def variable(first_row):
-    return "!V00000" + encoded((0, 0, 0), rows(first_row))[7:]
+def variable(*pattern):
+    grid = [*pattern, *(["........"] * (8 - len(pattern)))]
+    return "!V00000" + encoded((0, 0, 0), grid)[7:]
 
 
 def test_first_selection_clones_the_existing_bitmap(machine):
@@ -188,3 +189,71 @@ def test_axis_uses_its_full_signed_range_and_accepts_trailing_spaces(machine):
 def test_redefinition_replaces_the_only_axis(machine):
     text = "$axis size 1 9 3;axis MOOD -5 5 0;axis size 3;axis MOOD 5;"
     assert terminal(machine, text) == "OK | OK | ERR | OK"
+
+
+@pytest.mark.parametrize("changing", ["1", "2"])
+@pytest.mark.parametrize(
+    ("grid", "changed_index", "direction"),
+    [
+        (["3X......"], 1, 0),
+        (["X3......"], 0, 1),
+        (["3.......", "X......."], 8, 2),
+        (["X.......", "3......."], 0, 3),
+        (["3X3....."], 1, 0),  # left wins when both sides are shared
+        ([".3......", "3X3.....", ".3......"], 9, 0),
+    ],
+)
+def test_shared_neighbor_anchor_matches_inline_and_preview(
+    machine, changing, grid, changed_index, direction
+):
+    grid = [row.replace("X", changing) for row in grid] + ["........"] * (8 - len(grid))
+    payload = variable(*grid)
+    setup = f"$write A {payload};axis wght 0 16 8;"
+    expected = [272 if char == "3" else 256 for row in grid for char in row]
+    expected[changed_index] = 272 + direction * 15 + 8
+    assert pixel_ids(machine, setup + "cls;type A;") == expected
+    assert pixel_ids(machine, setup + "show A;", "paint.tile") == expected
+
+
+@pytest.mark.parametrize("changing", ["1", "2"])
+def test_row_boundary_does_not_wrap_for_neighbor_search(machine, changing):
+    payload = variable("......." + changing, "3.......")
+    expected = [256] * 64
+    expected[7], expected[8] = 264, 272
+    assert pixel_ids(machine, f"$write A {payload};axis wght 0 16 8;cls;type A;") == expected
+
+
+@pytest.mark.parametrize(("first", "last"), [("1", "2"), ("2", "1")])
+def test_entire_glyph_stays_centered_if_changes_are_mixed(machine, first, last):
+    payload = variable("3" + first + "......", *(["........"] * 6), "......3" + last)
+    expected = [272, 264] + [256] * 60 + [272, 264]
+    assert pixel_ids(machine, f"$write A {payload};axis wght 0 16 8;cls;type A;") == expected
+
+
+def test_anchor_decision_is_per_glyph_in_alternating_output(machine):
+    # A contains only a disappearing pixel, B only an appearing pixel.
+    # Their changes must not disable anchoring merely because they are adjacent.
+    a, b = variable("......31"), variable("23......")
+    a_pixels = [256] * 6 + [272, 280] + [256] * 56
+    b_pixels = [295, 272] + [256] * 62
+    program = f"$write A {a};write B {b};axis wght 0 16 8;cls;type ABBA;"
+    assert pixel_ids(machine, program) == a_pixels + b_pixels + b_pixels + a_pixels
+
+
+@pytest.mark.parametrize(("a_row", "b_row"), [("3.......", "2......."), ("1.......", "3.......")])
+def test_neighbor_search_stops_at_each_glyph(machine, a_row, b_row):
+    # Column 0 in the last row of A and the first row of B are eight
+    # cells apart in the stream but are never vertical neighbors.
+    a, b = variable(*(["........"] * 7), a_row), variable(b_row)
+    program = f"$write A {a};write B {b};axis wght 0 16 8;cls;type AB;"
+    pixels = pixel_ids(machine, program)
+    assert pixels[56] == (272 if a_row[0] == "3" else 264)
+    assert pixels[64] == (272 if b_row[0] == "3" else 264)
+
+
+@pytest.mark.parametrize("changing", ["1", "2"])
+def test_anchored_pixels_keep_exact_master_endpoints(machine, changing):
+    payload = variable("3" + changing + "......")
+    program = f"$write A {payload};axis wght 0 16 0;cls;type A;axis wght 16;type A;"
+    before, after = (272, 256) if changing == "1" else (256, 272)
+    assert pixel_ids(machine, program) == ([272, before] + [256] * 62 + [272, after] + [256] * 62)
