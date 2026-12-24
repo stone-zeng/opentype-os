@@ -2,6 +2,7 @@
 
 import pytest
 
+from src.display.radar_meter import METER_COLORS
 from src.machine.isa import addr
 from tests.support.framebuffer import (
     BITMAP,
@@ -49,7 +50,7 @@ def test_chart_and_color_capacity(machine):
             used.add(layer.colorID)
     assert used == set(range(PALETTE_START, PALETTE_START + COLORS))
     for palette in tt["CPAL"].palettes:
-        assert len(palette) == PALETTE_START + COLORS
+        assert len(palette) == PALETTE_START + COLORS + len(METER_COLORS)
         for code in range(COLORS):
             r, g, b = rgb332(code)
             color = palette[PALETTE_START + code]

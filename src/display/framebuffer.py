@@ -65,7 +65,7 @@ class Framebuffer:
         self.editor = editor.instructions(cpu) | self.axis.instructions()
         self.base = cpu.g("vbase")
         self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
-        self.screen = [self.off, self.margin, self.qr.start, self.glyphs.start, self.radar.start]
+        self.screen = [self.off, self.margin, self.qr.start, self.glyphs.start, *self.radar.starts]
         self.reset = cpu.g("vreset")
         self.test = cpu.g("vtest")
         self.clear = cpu.field("vclear", range(COLORS))
@@ -389,15 +389,26 @@ class Framebuffer:
         )
         fetch = self.dma.fetch()
         blit, flush = transfers(self, select_column, insert, fetch)
-        game_screen = c.multi({v: [self.radar.start, self.reset] for v in screen}, tag=None)
+        game_pending = c.g("radar.pending")
+        game_screen = c.multi({v: [game_pending, self.reset] for v in screen}, tag=None)
         start_game = c.action([chain([pc, screen], [(1, game_screen)])], [screen])
+        choose_game = c.action(
+            [
+                chain(
+                    [pc, c.vals(c.A)[index :: len(self.radar.starts)], game_pending],
+                    [(2, c.const(game_pending, start))],
+                )
+                for index, start in enumerate(self.radar.starts)
+            ],
+            [c.A, game_pending],
+        )
         instructions = {
             "P": [check(write)],
             "R": [check(read)],
             "G": [redraw],
             "J": [erase],
             "Q": self.qr.capture(self),
-            "b": [start_game],
+            "b": [start_game, choose_game],
             "W": [self.glyphs.capture(self, [fetch, self.dma.transpose(), wallpaper])],
             "n": self.editor["n"],
             "e": self.editor["e"],
@@ -661,7 +672,7 @@ class Framebuffer:
         """All VRAM glyphs, from unopened groups down to individual pixels."""
         return self.cpu.vis(
             self.qr.start,
-            self.radar.start,
+            self.radar.starts,
             self.qr.payload,
             self.glyphs.preview,
             self.group,
@@ -756,7 +767,7 @@ class Framebuffer:
         color.install(
             builder,
             semantic,
-            extra_colors=[rgb(i) for i in self.mem],
+            extra_colors=[rgb(i) for i in self.mem] + self.radar.meter_colors,
             extra_layers=self.layers | self.glyphs.layers,
         )
 
@@ -856,4 +867,3 @@ class Framebuffer:
             LookupList=record(ot.LookupList, Lookup=lookup),
         )
         font["GPOS"] = gpos
-        self.radar.install_position(font)

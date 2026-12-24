@@ -42,7 +42,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$write p ++++++++[>++++++++<-]>+.;bf p;` | `OK`<br>`A` |
 | `$write f hello;cls;cat f;` | `hello` |
 | `$echo hello;bye;echo ignored;` | Only the typed input remains |
-| `$game;` | A treasure radar with a hidden target |
+| `$game;` or `$game 42;` | A treasure radar with a hidden target |
 | `$vga;` | `OK` and a 256 × 256 test chart |
 | `$qr https://github.com/stone-zeng/opentype-os;` | A scannable QR code for the project URL |
 | `$vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
@@ -58,7 +58,9 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$axis FLIP 0 100 0;glyph A 183C66667E666600;edit A;master 2;flip y;save;cls;type A;axis FLIP 50;type A;axis FLIP 100;type A;show A;` | The same glyph at three axis values, with the last one enlarged |
 | `$axis wght 0 100 50;new X;set 4 4;master 2;row 4 ..###...;set 4 3;set 4 5;save;cls;type X;show X;` | A cross growing from one pixel. Change `50` to adjust the length of its arms. |
 
-To play `$game;`, use your application's font variation controls to move the crosshair. Increase `CURX` to move right and `CURY` to move down. Both axes range from 0 to 255 and start at 128. As you approach the hidden target, the `SIGNAL` marker moves to the right. Try adjusting one axis at a time until the marker reaches `LOCK`.
+Enter `$game 42;` to start a treasure hunt. The shell uses the nonnegative decimal seed to calculate the treasure's position. Seeds 0–63 give 64 different positions, which repeat every 64 seeds. Use the same seed to replay a round. Omitting the seed in `$game;` selects seed 0.
+
+Use your application's font variation controls to move the crosshair. Increase `CURX` to move right and `CURY` to move down. Both range from 0 to 255 and start at 128. As you approach the treasure, the `SIGNAL` bar fills from left to right. The color font uses a blue-to-orange gradient. When the bar fills completely, the rings and grid disappear, an open chest marks the treasure, and three fireworks burst across the display. Move away to restore the radar.
 
 ## Debugger views
 
@@ -87,7 +89,7 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 writable-bytecode fetch attempts per process, including blocked retries. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` (2,597 bytes) and `bf` (263 bytes) share 2,928 addressable ROM positions, including a separator between them. |
+| ROM | `sh` (2,625 bytes) and `bf` (263 bytes) share 2,928 addressable ROM positions, including a separator between them. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -149,7 +151,7 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 | `dma x y hex` | Draw an 8 × 8 bitmap. |
 | `wall hex` | Scale an 8 × 8 bitmap to fill the screen. |
 | `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
-| `game` | Display the treasure radar. Adjust the font’s `CURX` and `CURY` variation axes to play. |
+| `game [seed]` | Display the treasure radar with an optional nonnegative decimal seed. Adjust `CURX` and `CURY` to play. |
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
 
 ### Glyphs and typesetting

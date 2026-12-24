@@ -50,6 +50,7 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
         ),
         ("$  echo hi  ;", [("  ", None), ("echo", 1), (" ", None), ("hi  ", 4), (";", 0)]),
         ("$qr a b;", [("qr", 1), (" ", None), ("a b", 4), (";", 0)]),
+        ("$game 42;", [("game", 1), (" ", None), ("42", 2), (";", 0)]),
         (
             "$glyph A 183C66667E666600;type A!;show A;",
             [

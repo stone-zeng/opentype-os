@@ -30,7 +30,7 @@ CPU 通过共享服务分派显示指令。I/O 等待时会保留调用方状态
 
 ## 寻宝雷达
 
-[`src/display/radar.py`](../src/display/radar.py) 将雷达绘制为字符形轮廓。字体轴 `CURX` 和 `CURY` 通过 `gvar` 移动光标。GPOS FeatureVariations 根据固定目标周围的嵌套矩形区域选择信号标记位置。信号由当前轴值决定，光标移出目标区域后即解除锁定。
+[`src/display/radar.py`](../src/display/radar.py) 将雷达绘制为字符形轮廓。shell 使用客户机字节码混合十进制种子，显示模块根据结果的低六位选择对应的图层。[`gvar` 变形数据](../src/display/radar_ink.py)根据 `CURX` 和 `CURY` 移动光标。光标每进入一层距离范围，信号条就多填充五分之一。彩色版用一组共享的 COLR v0 图层绘制渐变，再用随轴值变化的底色遮住未填充的部分。命中时，光标、圆环与网格的轮廓收缩为点，[宝箱和烟花](../src/display/fireworks.py)的轮廓同时展开。移开光标后恢复原状。
 
 ## 二维码
 

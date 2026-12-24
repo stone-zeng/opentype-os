@@ -1720,7 +1720,6 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "exec",
         "bf",
         "qr",
-        "game",
         "help",
         "exit",
         "bye",
@@ -1734,6 +1733,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "sub",
         "mul",
         "vga",
+        "game",
         "fill",
         "blit",
         "dma",
@@ -2028,7 +2028,8 @@ assert len(order) == len(reg) and set(order) == set(reg)
 
 
 def word_add() -> int:
-    wide = field("sum9", range(512))
+    # Fixed arithmetic operations restore their lanes before another operation starts.
+    wide = field("arith", range(512))
     carry = table(
         [
             chain(
@@ -2062,7 +2063,7 @@ def word_add() -> int:
 def decimal_shift(divide: bool) -> int:
     # Long division goes from MSB to LSB. Scaling runs in the other
     # direction. A temporary glyph holds the byte and its carry together.
-    wide = field("radix10", range(2560))
+    wide = field("arith", range(2560))
     steps = []
     keys = word[::-1] if divide else word
     for i, key in enumerate(keys):

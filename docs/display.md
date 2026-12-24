@@ -30,7 +30,7 @@ The single guest-defined axis is session state maintained by `axis.py`, separate
 
 ## Treasure radar
 
-[`src/display/radar.py`](../src/display/radar.py) draws the radar as glyph outlines. The `CURX` and `CURY` font axes move the cursor through `gvar`. GPOS FeatureVariations select a signal position from nested rectangular bands around the fixed target. The current axis values determine the signal, so moving away releases the lock.
+[`src/display/radar.py`](../src/display/radar.py) draws the radar as glyph outlines. The shell mixes the decimal seed with guest bytecode, and the display uses the low six bits to select the corresponding layers. The [`gvar` data](../src/display/radar_ink.py) moves the crosshair with `CURX` and `CURY`. Each distance threshold the crosshair crosses on its way to the treasure adds one fifth to the signal bar. The color font draws the gradient with shared COLR v0 layers and covers the unfilled portion with a variable track. On a hit, the crosshair, rings and grid collapse to points as the [chest and fireworks](../src/display/fireworks.py) expand. Moving away restores the radar.
 
 ## QR codes
 
