@@ -53,6 +53,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$wall 3C42A581A599423C;` | A full-screen smiley |
 | `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` | Two small hearts |
 | `$glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | `ABBA` in your own pixel lettering |
+| `$glyph R 001008FC08100000;liga -> R;salt r R;type a->b r \r;` | `a→b → r` with a custom arrow and an escaped `r` |
 | `$glyph A 183C66667E666600;show A;` | A full-screen preview of `A` |
 | `$new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
 | `$new A;pal 224 252 28;row 3 .111111.;row 4 .222222.;row 5 .333333.;save;type A\A;show A;` | Red, yellow and green stripes beside an original A, plus a large preview |
@@ -87,7 +88,7 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 instructions per writable bytecode program. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` (2,617 bytes) and `bf` (302 bytes) share a 2,944-byte address space. |
+| ROM | `sh` (2,576 bytes) and `bf` (302 bytes) share a 2,944-byte address space. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -133,12 +134,16 @@ Display coordinates run from 0 to 255 from the top left. Colors include black (0
 
 A glyph name is one character. Draft coordinates run from 1 to 8 from the top left. Ending a line with an edit previews the draft automatically.
 
+`type` takes the longest match at each position and substitutes once. Rules are one-byte files in the current directory. Use `rm @fi` or `rm @a` to remove them.
+
 When one master contains the other, strokes thicken from adjacent pixels shared by both masters. Isolated pixels scale from their centers. If each master has pixels the other lacks, all changing pixels in that glyph scale from their centers.
 
 | Glyphs and typesetting | Action |
 |---|---|
 | `glyph A hex` | Save a bitmap directly to file `A`. |
 | `type text` | Mix saved glyphs in the current directory with Geist Mono. Use `\A` to force the original A. |
+| `liga fi F` | Map 2–7 characters to a saved glyph or ordinary character. The sequence excludes spaces, `/` and `\`. |
+| `salt a A` | Map a single character to an alternate using the same rules. |
 | `new A` | Start a blank draft named A. |
 | `edit A` | Load a saved glyph into the draft. |
 | `axis wght 100 900 400` | Define the session's single axis with a four-character tag (case-sensitive letters and digits), minimum, maximum and default. Values are signed 24-bit integers. |

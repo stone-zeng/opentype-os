@@ -3,7 +3,9 @@
 from typing import Literal, NamedTuple
 
 from . import brainfuck
-from .isa import BASE, BF_BANK, Image
+from .isa import BASE, BF_BANK, ROM_BRANCHES, Image
+
+VECTORS = {branch: byte for byte, branch in ROM_BRANCHES.items()}
 
 type OutputRole = Literal["success", "error", "number"]
 
@@ -20,6 +22,13 @@ class ShellImage(Image):
         super().__init__()
         self.output_roles: dict[int, OutputTag] = {}
         self.lines: dict[int, str] = {}
+        self.compact = False
+
+    def branch(self, op: str, name: str) -> None:
+        if self.compact and (op, name) in VECTORS:
+            self.emit(VECTORS[op, name])
+        else:
+            super().branch(op, name)
 
     def puts(self, text: str) -> None:
         """Emit one inline, NUL-terminated line of ROM text."""
@@ -121,6 +130,7 @@ def assemble() -> ShellImage:
         # Preserve the original ROM addresses while extending dispatch.
         fallback = {
             "": "video",
+            "l": "check_liga",
             "p": "check_pal",
             "m": "check_mul",
             "w": "check_wall",
@@ -421,8 +431,7 @@ def assemble() -> ShellImage:
     label("check_bf")
     emit("=f")
     jump("|", "error")
-    emit("},= ")
-    jump("|", "error")
+    emit("0 ")
     emit('"bW')
     jump("J", "arg")
 
@@ -478,22 +487,14 @@ def assemble() -> ShellImage:
 
 def graphics(sh: ShellImage) -> None:
     """Parse display commands and issue the corresponding GPU instructions."""
-    emit, label = sh.emit, sh.mark
-
-    def jump(op: str, target: str) -> None:
-        # ROM byte 8 branches to the shell's error vector on a clear flag.
-        if (op, target) == ("|", "error"):
-            emit("8")
-        else:
-            sh.branch(op, target)
+    emit, label, jump = sh.emit, sh.mark, sh.branch
 
     label("video")
     emit("=v")
     jump("|", "draw")
     for c in "ga":
-        emit("},=" + c)
-        jump("|", "error")
-    emit("},`")
+        emit("0" + c)
+    emit("9`")
     jump("|", "video_xy")
     emit(r"\G")
     jump("J", "ok")
@@ -523,10 +524,14 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "type_cmd")
 
     def suffix(text: str, fallback: str = "error") -> None:
-        # ROM opcode 9 advances Y and loads RAM[Y] in one byte.
-        for i, c in enumerate(text):
-            emit("9=" + c)
-            jump("|", fallback if i == 0 else "error")
+        # EXPECT advances to the next byte and rejects a mismatch. At a
+        # shared prefix the first mismatch selects a different command.
+        if fallback != "error":
+            emit("9=" + text[0])
+            jump("|", fallback)
+            text = text[1:]
+        for c in text:
+            emit("0" + c)
         emit("9")
 
     def coordinates(targets: str) -> None:
@@ -707,38 +712,143 @@ def graphics(sh: ShellImage) -> None:
     for invalid in " /":
         emit("=" + invalid)
         jump("T", "error")
-    emit("},= ")
-    jump("|", "error")
+    emit("0 ")
     emit(r"}\H")
     jump("|", "error")
     emit('y}_."wWk')  # Split the validated name and request a 16-byte body.
     jump("J", "lookup")
 
-    # Each source character stays in RAM until the terminal has taken
-    # its own copy of the bitmap. Unknown characters use ordinary output.
+    # Resolve a substitution once, then look up the resulting character
+    # as a saved glyph. Escapes bypass both steps.
     label("type")
     suffix("ype")
     emit("= ")
     jump("|", "error")
     label("type_next")
-    emit("},`")
+    emit("9`")
     jump("T", "newline")
     emit("=\\")
     jump("T", "type_escape")
+    jump("&", "find_rule")
     jump("&", "find_glyph")
     jump("|", "type_plain")
     emit(r"\T")
     jump("T", "type_next")
-    emit(",")
+    emit("C")
     label("type_plain")
     emit("E")
     jump("J", "type_next")
 
     label("type_escape")
-    emit("},`")
+    emit("9`")
     jump("|", "type_plain")
     emit('"\\E')
     jump("J", "newline")
+
+    # S holds the input start. R and T remember the furthest matching
+    # cursor and target. A one-letter name after @ is a stylistic alternate.
+    label("find_rule")
+    emit('Y["@f')
+    jump("|", "rule_none")
+    emit("_t")
+    label("rule_probe")
+    emit("(>y,")
+    label("rule_compare")
+    emit("%")
+    jump("|", "rule_next")
+    emit("=\\")
+    jump("T", "rule_next")
+    emit("}>_%,")
+    jump("|", "rule_compare")
+    label("rule_matched")
+    # Check the parent bank, file type and exact one-byte payload before
+    # letting a longer alias displace an earlier match.
+    emit(")<<<<<<<Q%")
+    jump("|", "rule_next")
+    emit(">_%")
+    jump("|", "rule_next")
+    emit(")%")
+    jump("T", "rule_next")
+    emit(">%")
+    jump("|", "rule_next")
+    emit("C`")
+    jump("T", "rule_better")
+    emit("dsM")
+    jump("T", "rule_next")
+    emit("`")
+    jump("T", "rule_next")
+    # Save the cursor only when there are more candidates to check.
+    label("rule_better")
+    emit(")@= ")
+    jump("T", "rule_next")
+    emit('t"@f')
+    jump("|", "rule_emit")
+    emit("dW")
+    jump("J", "rule_probe")
+    label("rule_next")
+    emit('"@f')
+    jump("T", "rule_probe")
+    emit("C`")
+    jump("T", "rule_none")
+    emit("R2")  # Restore Y to the byte after the winning sequence.
+    label("rule_emit")
+    emit("'C~")
+    label("rule_none")
+    emit("y,~")
+
+    # Store each substitution as a one-byte @SOURCE file. R is zero for
+    # salt and nonzero for liga. Validate both arguments before writing.
+    label("check_salt")
+    emit("=l")
+    jump("|", "error")
+    suffix("t")
+    emit("_W,")
+    jump("J", "rule_begin")
+
+    label("check_liga")
+    emit("=i")
+    jump("|", "error")
+    suffix("ga")
+    emit('"1W,')
+    label("rule_begin")
+    emit("= ")
+    jump("|", "error")
+    emit('"@.Y"0t9')
+    label("rule_source")
+    emit("= ")
+    jump("T", "rule_target")
+    emit("`")
+    jump("T", "error")
+    for invalid in "/\\":
+        emit("=" + invalid)
+        jump("T", "error")
+    emit("C=7")
+    jump("T", "error")
+    emit("+t9")
+    jump("J", "rule_source")
+    label("rule_target")
+    emit("C=0")
+    jump("T", "error")
+    emit("=1")
+    jump("T", "rule_single")
+    emit("R`")
+    jump("T", "error")
+    jump("J", "rule_target_valid")
+    label("rule_single")
+    emit("R`")
+    jump("|", "error")
+    label("rule_target_valid")
+    emit("_.9`")
+    jump("T", "error")
+    emit("= ")
+    jump("T", "error")
+    emit("}")
+    jump("&", "require_end")
+    label("rule_end")
+    emit("',= ")
+    jump("T", "rule_end")
+    emit('}_.)>j"wW')
+    jump("J", "lookup")
 
     # 's' was consumed while matching 'sub'. Keep the byte that selects
     # show, edit or dump in R while looking up the named glyph.
@@ -811,7 +921,7 @@ def graphics(sh: ShellImage) -> None:
         emit("=" + invalid)
         jump("T", "error")
     label("one_char_end")
-    emit("},= ")
+    emit("9= ")
     jump("T", "one_char_end")
     emit("`")
     jump("|", "error")
@@ -826,7 +936,7 @@ def graphics(sh: ShellImage) -> None:
     jump("J", "draft_changed")
 
     label("save")
-    suffix("ve")
+    suffix("ve", "check_salt")
     emit(r"\p")
     jump("|", "error")
     emit(",`")
@@ -849,9 +959,9 @@ def graphics(sh: ShellImage) -> None:
     jump("|", "error")
     emit(",= ")
     jump("|", "error")
-    emit(r"},r\i")
+    emit(r"9r\i")
     jump("|", "error")
-    emit("t},= ")
+    emit("t9= ")
     jump("|", "error")
     emit(r"}C\o")
     jump("|", "error")
@@ -945,8 +1055,9 @@ def graphics(sh: ShellImage) -> None:
 
     # Probe by first byte without splitting the string. Only single-byte
     # filenames in this directory can replace an ordinary terminal glyph.
+    # Preserve the resolved character in T for retries and plain-text output.
     label("find_glyph")
-    emit("[")
+    emit("[t")
     label("glyph_next")
     emit("f")
     jump("|", "return")
@@ -957,7 +1068,7 @@ def graphics(sh: ShellImage) -> None:
     emit(">@`")
     jump("T", "return")
     label("glyph_retry")
-    emit(",")
+    emit("C")
     jump("J", "glyph_next")
 
     # Preserve the original copy loop's address. A complete hex bitmap
@@ -984,7 +1095,7 @@ def graphics(sh: ShellImage) -> None:
     label("check_cls")
     emit("=s")
     jump("|", "error")
-    emit("},")
+    emit("9")
     jump("&", "require_end")
     emit(r"\J")
     jump("J", "input")
@@ -1069,23 +1180,26 @@ def arithmetic(sh: ShellImage) -> None:
     jump("|", "backwards")
     jump("J", "newline")
 
+    # Compact the rest of the image after the fixed arithmetic patch sites.
+    sh.compact = True
+
     # Consume at least one digit after an optional sign. The caller checks
     # the byte at Y when this routine returns. B holds the sign bit.
     label("number")
-    emit("[},=-")
+    emit("[9=-")
     jump("|", "positive")
-    emit("]},")
+    emit("]9")
     jump("J", "digit")
     label("positive")
     emit("=+")
     jump("|", "digit")
-    emit("},")
+    emit("9")
     label("digit")
     emit("rz")
     jump("|", "error")
     emit("W")
     label("next_digit")
-    emit("},rz")
+    emit("9rz")
     jump("|", "finish_number")
     # P = P * 10 + digit, modulo 2**32.
     emit("tRxWCuW")

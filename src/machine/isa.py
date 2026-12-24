@@ -12,6 +12,17 @@ HIABC += "@_[]{}<>|~'&^`=\""
 SIZE = 32 * len(HIABC)
 BYTES = (0, *range(32, 127))
 BRANCH = "JT|&"
+# In ROM, frequently used shell branches and calls have single-byte
+# encodings. Writable programs still use digits as short absolute jumps.
+ROM_BRANCHES = {
+    "8": ("|", "error"),
+    "7": ("&", "draw_number"),
+    "6": ("T", "error"),
+    "5": ("J", "ok"),
+    "4": ("&", "require_end"),
+    "3": ("J", "draft_changed"),
+    "1": ("&", "one_char"),
+}
 IMM = '="\\'
 
 

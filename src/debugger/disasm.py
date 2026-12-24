@@ -35,6 +35,14 @@ NAMES = {
     "{": "Y ZERO",
     "}": "Y NEXT",
     ",": "RAM LOAD",
+    "0": "EXPECT",
+    "1": "CALL ONE CHAR",
+    "2": "SET Y",
+    "3": "J DRAFT CHANGED",
+    "4": "CALL REQUIRE END",
+    "5": "JUMP OK",
+    "6": "ERR IF SET",
+    "7": "CALL DRAW NUMBER",
     "8": "ERR IF CLEAR",
     "9": "NEXT LOAD",
     ".": "RAM STORE",
@@ -254,7 +262,7 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
         outputs.update({tag: (row + 3, n, "OP") for n, tag in opcode.items()})
         # Suppress the unused tail of the window before any marks become bases.
         branch = [opcode[ord(ch)] for ch in BRANCH + "^"]
-        immediate = [opcode[ord(ch)] for ch in IMM]
+        immediate = [opcode[ord(ch)] for ch in IMM] + [aliases[ord("0")]]
         drop = c.multi({v: [] for v in c.vis(first, second)}, tag=None)
         a.add(
             [
@@ -263,7 +271,7 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
                 c.apply(c.vals(first), [drop]),
                 c.apply(c.vals(second), [drop]),
             ],
-            c.vis(*window),
+            c.vis(*window, aliases),
             tag=TAG,
         )
         for label, operands in (("ARG1", first), ("ARG2", second)):

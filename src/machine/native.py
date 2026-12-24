@@ -20,7 +20,20 @@ from ..font.ot import Assembler, GlyphSet
 from . import brainfuck
 from .guest import OutputRole, image
 from .guest import assemble as shell_image
-from .isa import ABC, BANKS, BASE, BF_BANK, BRANCH, BYTES, HIABC, IMM, POOL, PROMPT, SIZE
+from .isa import (
+    ABC,
+    BANKS,
+    BASE,
+    BF_BANK,
+    BRANCH,
+    BYTES,
+    HIABC,
+    IMM,
+    POOL,
+    PROMPT,
+    ROM_BRANCHES,
+    SIZE,
+)
 
 # A field maps a value to the glyph that stores it. Glyph inputs also
 # accept a single glyph or an iterable of glyph names.
@@ -205,9 +218,16 @@ jump_target = {}
 next_pc = {}
 for i, p in rom_pc.items():
     op = PROG[i]
-    opcode[op].append(p)
+    # Decode a compact ROM vector as the corresponding branch or call.
+    # Preserve the encoded width for the fall-through and return PCs.
+    if op in ROM_BRANCHES:
+        branch, label = ROM_BRANCHES[op]
+        opcode[branch].append(p)
+        jump_target[p] = shell.labels[label]
+    else:
+        opcode[op].append(p)
     literal[op, ord(PROG[i + 1])].append(p)
-    width = 3 if op in BRANCH + "^" else 2 if op in IMM else 1
+    width = 3 if op in BRANCH + "^" else 2 if op in IMM + "0" else 1
     if i in shell.lines:
         width = len(shell.lines[i]) + 2
     next_pc[p] = rom_pc.get(i + width, done)
@@ -384,8 +404,13 @@ def copy_word(src: Sequence[str], dst: Sequence[str]) -> int:
     return fixed([*src, *dst], effects)
 
 
+@cache
 def zero_high() -> int:
-    return fixed(word[1:], [(k, put(k, 0)) for k in word[1:]])
+    # Most byte loads follow another byte load. Avoid crossing all three
+    # upper registers when they already contain zero.
+    upper = [reg[k] for k in word[1:]]
+    clear = fixed(word[1:], [(k, put(k, 0)) for k in word[1:]])
+    return action([apply(pc_all, [], [d[0] for d in upper]), apply(pc_all, [clear])], upper)
 
 
 def read_byte(src: GlyphField, k: str = "a") -> int:
@@ -515,6 +540,7 @@ def probe(nonempty: bool) -> list[int]:
     hit = field("bankHit", [BF_BANK, *slots])
     match = const(B[0], hit[BF_BANK])
     steps = [fixed("ab", [("b", match)], {} if nonempty else {"a": A[ord(files[BF_BANK][0])]})]
+    scans = []
     for i, slot in slots.items():
         before = [B[BF_BANK], *vals(B)[:i]]
         mark = const(before, hit[i])
@@ -531,7 +557,11 @@ def probe(nonempty: bool) -> list[int]:
                 [chain([A[n], before], [(1, mark)], ahead=[value]) for n, value in slot.items()],
                 vis(A, B, hit, slot),
             )
-            steps.append(fixed("a", [("a", scan)]))
+            scans.append(("a", scan))
+    if scans:
+        # Keep the shaping cursor on ACC for all name probes. Each scan
+        # checks the live bank tag before looking ahead into its slot.
+        steps.append(fixed("a", scans))
     steps.append(
         action(
             [
@@ -613,6 +643,26 @@ def allocate() -> list[int]:
     return [open_bank(), prepare, setreg("f", 0), action(rules, [B])]
 
 
+def compare_name(slot: GlyphField, offsets: Sequence[int]) -> int:
+    """Compare ACC with a name byte without copying either onto the disk bus."""
+    # Test each possible bit difference in lookahead. The final presence
+    # check distinguishes unopened banks, whose headers read as zero.
+    rules = []
+    for shift in range(max(slot).bit_length()):
+        mask = 1 << shift
+        for bit in (0, mask):
+            acc = [v for n, v in A.items() if n & mask == bit]
+            data = [v for n, v in slot.items() if n & mask != bit]
+            for j in offsets:
+                ahead = [acc, X[j]] + [vals(slot)] * j + [data]
+                rules.append(chain([pc_all, vals(F)], [(1, put("f", 0))], ahead=ahead))
+    for j in offsets:
+        ahead = [[A[n] for n in slot], X[j]] + [vals(slot)] * (j + 1)
+        rules.append(chain([pc_all, vals(F)], [(1, put("f", 1))], ahead=ahead))
+    rules.append(chain([pc_all, vals(F)], [(1, put("f", 0))]))
+    return action(rules, [F, A, X, slot])
+
+
 def access_disk() -> dict[str, list[int]]:
     select = action(
         [chain([pc_all, B[i], vals(X)], [(2, address(slot, "x"))]) for i, slot in slots.items()],
@@ -620,10 +670,16 @@ def access_disk() -> dict[str, list[int]]:
     )
     # The name's first byte, its terminator and the directory flag are
     # read for every entry by ls. Keep these accesses local to the CPU.
-    # Give the first two banks a short fast path for small file reads,
-    # then fall back to the shared bus for the rest of the pool.
+    # Limit the lookahead tables to common short names and small reads.
+    # Other entries and offsets still use the shared bus.
+    prefix_offsets = (1, 2, 3)
+    fast_banks = 6
     fast = []
-    roots = []
+    # Header terminators, parent, file type and short payloads can be
+    # tested against NUL without moving a disk byte onto the shared bus.
+    zero_offsets = (*range(1, 11), BASE, BASE + 1)
+    zeros = []
+    names = []
     load = action([apply(pc_all, [load_byte(slot)], [B[i]]) for i, slot in slots.items()], [B])
     for i, slot in slots.items():
         first = table(
@@ -631,8 +687,10 @@ def access_disk() -> dict[str, list[int]]:
             vis(A, slot),
         )
         payload = []
-        if i <= 2:
-            offsets = range(BASE, BASE + 12)
+        if i <= fast_banks:
+            prefix = compare_name(slot, prefix_offsets)
+            names.append(apply(pc_all, [prefix], [B[i], [X[j] for j in prefix_offsets]]))
+            offsets = range(BASE, BASE + (12 if i <= 2 else 1))
             payload.append(
                 apply(pc_all, [peek_byte(slot, X, offsets)], [vals(A), [X[j] for j in offsets]])
             )
@@ -658,17 +716,20 @@ def access_disk() -> dict[str, list[int]]:
             [A, X, slot],
         )
         fast.append(apply(pc_all, [decode], [B[i]]))
-        parent = action(
+        zero = action(
             [
                 chain(
-                    [pc_all, vals(F)], [(1, put("f", 0))], ahead=[vals(slot)] * 9 + [vals(slot)[1:]]
-                ),
-                chain([pc_all, vals(F)], [(1, put("f", 1))]),
-            ],
-            [F, slot],
+                    [pc_all, vals(F)],
+                    [(1, put("f", 0))],
+                    ahead=[X[j]] + [vals(slot)] * j + [vals(slot)[1:]],
+                )
+                for j in zero_offsets
+            ]
+            + [chain([pc_all, vals(F)], [(1, put("f", 1))])],
+            [F, X, slot],
         )
-        roots.append(apply(pc_all, [parent], [B[i]]))
-    zero_parent = action(roots, [B])
+        zeros.append(apply(pc_all, [zero], [B[i]]))
+    zero_test = action(zeros, [B])
     read = action(fast, [B])
     compare = action(
         [chain([pc_all, vals(F), A[n]], [(1, put("f", 1))], ahead=[v]) for n, v in bus.items()]
@@ -683,8 +744,12 @@ def access_disk() -> dict[str, list[int]]:
         [chain([pc_all, B[i], vals(bus)], [(2, move(bus, slot))]) for i, slot in slots.items()],
         [B, bus],
     )
+    name_test = action([*names, apply(pc_all, [select, compare, restore])], [B, X])
     test = action(
-        [apply(pc_all, [zero_parent], [A[0], X[9]]), apply(pc_all, [select, compare, restore])],
+        [
+            apply(pc_all, [zero_test], [A[0], [X[j] for j in zero_offsets]]),
+            apply(pc_all, [name_test]),
+        ],
         [A, X],
     )
 
@@ -936,6 +1001,7 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     )
     op("i", fixed("y", [("y", move(Y, swap_y))]), swap)
     op("d", copy("y", "a"), zero_high())
+    op("2", copy("a", "y", lambda n: n % RAM))
     for c in ",.:":
         op(c, *access_ram(c))
     # ROM-only fused cursor advance and byte load for command parsing.
@@ -1030,7 +1096,7 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     inc = sub(next_pc)
     jump = sub({p: rom_pc.get(n, fault) for p, n in jump_target.items()})
     addr = {p: i for i, p in rom_pc.items()}
-    retaddr = {p: i + 3 for p, i in addr.items() if p in group("&")}
+    retaddr = {p: addr[next_pc[p]] for p in group("&") if next_pc[p] in addr}
     call = action(
         [chain([p, vals(reg["ret"])], [(1, put("ret", i))]) for p, i in retaddr.items()],
         [reg["ret"]],
@@ -1044,8 +1110,10 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     ]
     for c, v in [("T", 1), ("|", 0)]:
         rules.append(apply(group(c), [jump], [F[v]]))
-    # A common conditional branch has a one-byte encoding in ROM.
-    rules.append(apply(group("8"), [const(pc_all, rom_pc[shell.labels["error"]])], [F[0]]))
+    # EXPECT performs NEXT LOAD, CMP IMM and ERR IF CLEAR in one fetch.
+    reject = const(pc_all, rom_pc[shell.labels["error"]])
+    expect = action([apply(pc_all, [inc], [F[1]]), apply(pc_all, [reject])], [F])
+    rules.append(apply(group("0"), [*handlers["9"], immediate("0", True), expect]))
     # PUTS expands one terminal cell, like a bitmap transfer. One write per
     # line avoids exhausting the shaper's work limit on short inputs.
     for offset, text in shell.lines.items():
@@ -1619,6 +1687,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "shift",
         "row",
     )
+    commands += ("liga", "salt")
     commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
     space = literal(" ")
     gap = glyph("input_gap", " ")
@@ -1668,7 +1737,11 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
     files = ("mkdir", "cat", "cd", "rm", "run", "exec", "show", "new", "edit", "save", "dump")
     rules += arguments(filename, [*[after(word) for word in files], [vals(filename)]])
     rules += arguments(
-        write_filename, [after("write"), after("glyph"), after("bf"), [vals(write_filename)]]
+        write_filename,
+        [
+            *[after(word) for word in ("write", "glyph", "bf", "liga", "salt")],
+            [vals(write_filename)],
+        ],
     )
     rules += arguments(
         text,
