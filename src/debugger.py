@@ -1,0 +1,328 @@
+"""Display-only snapshots of the running OpenType machine."""
+
+from .color import Color
+from .framebuffer import Framebuffer
+from .outlines import ADVANCE
+
+CPU, RAM, IPC = VIEWS = ("ss01", "ss02", "ss05")
+
+
+def install(video: Framebuffer) -> None:
+    """Capture state after scheduling, before the terminal consumes it."""
+    c, tty = video.cpu, video.terminal
+    a = c.a
+    # The first enabled feature claims the boot marker. Even when multiple
+    # sets are enabled, only one view can replace the terminal.
+    modes = {tag: c.g(f"debug.{tag}") for tag in VIEWS}
+    for tag, marker in modes.items():
+        a.add(
+            [
+                c.chain([c.overrun], [], ahead=[c.powered_off]),
+                c.apply(c.overrun, [c.const(c.overrun, marker)]),
+            ],
+            [c.overrun, c.powered_off],
+            tag=tag,
+        )
+
+    # Mark data before removing the normal device and terminal display. Ink and
+    # placeholders are marks, so the snapshot can be assembled without changing
+    # the positions of the remaining state in the shaping buffer.
+    digits = {}
+    for ch in "0123456789ABCDEF":
+        name = c.g(f"debug.value.{ord(ch)}", ch, ADVANCE, internal=False)
+        c.output_colors[name] = Color.NUMBER
+        digits[ch] = tty.ink(name)
+    chars = {}
+    for n in range(32, 127):
+        name = c.g(f"debug.char.{n}", chr(n), ADVANCE, internal=False)
+        chars[n] = tty.ink(name)
+    zero_name = c.g("debug.zero.48", "0", ADVANCE, internal=False)
+    c.output_colors[zero_name] = Color.SEPARATOR
+    zero = tty.ink(zero_name)
+    hi, lo, asc = (c.g("debug.ram." + s) for s in ("hi", "lo", "ascii"))
+    payload = {
+        glyph: [
+            hi,
+            (zero if n == 0 else digits[f"{n:02X}"[0]]),
+            lo,
+            (zero if n == 0 else digits[f"{n:02X}"[1]]),
+            asc,
+            chars[n if 32 <= n < 127 else 46],
+        ]
+        for n, glyph in c.ram.items()
+    }
+
+    # Each numeric byte is converted to ink before the CPU registers are
+    # discarded. Distinct placeholders give every digit a fixed coordinate.
+    digit_positions = {}
+
+    def register(field, tag, row, col, name, width=2):
+        places = [c.g(f"debug.{name}.{i}") for i in range(width)]
+        digit_positions.update({place: tty.cells[row, col + i] for i, place in enumerate(places)})
+        mapping = {}
+        for value, glyph in field.items():
+            word = f"{value:0{width}X}"
+            mapping[glyph] = [
+                part
+                for place, ch in zip(places, word, strict=True)
+                for part in (place, zero if value == 0 else digits[ch])
+            ]
+        mode = modes[tag]
+        a.add(
+            [a.rule(field.values(), c.multi(mapping, tag=None), back=[mode])],
+            c.vis(field, mode),
+            tag=tag,
+        )
+
+    registers = (
+        ("ACC", c.word[::-1]),
+        ("PRIV", c.private[::-1]),
+        ("X", ("x",)),
+        ("Y", ("y",)),
+        ("FLAG", ("f",)),
+        ("CODE", ("code",)),
+        ("IR", ("ir",)),
+        ("FUEL", ("fuel",)),
+        ("BANK", ("b",)),
+        ("T", ("t",)),
+        ("Q", ("q",)),
+        ("RET", ("ret",)),
+    )
+    for process, bank in enumerate((c.reg, c.parked)):
+        column = 6 + process * 24
+        for row, (_, keys) in enumerate(registers, 1):
+            for index, key in enumerate(keys):
+                register(
+                    bank[key],
+                    CPU,
+                    row,
+                    column + index * 2,
+                    f"cpu{process}.{key}",
+                    4 if key in ("x", "ret") else 2,
+                )
+    for row, keys in ((5, "ponm"), (6, "gwvu")):
+        for index, key in enumerate(keys):
+            register(c.reg[key], IPC, row, 12 + index * 2, f"ipc.{key}")
+    mailbox_tags = {n: c.g(f"debug.mailbox.{n}") for n in range(2)}
+    a.add(
+        [
+            a.rule(
+                c.reg["mailbox"].values(),
+                c.move(c.reg["mailbox"], mailbox_tags),
+                back=[modes[IPC]],
+            )
+        ],
+        c.vis(c.reg["mailbox"], modes[IPC]),
+        tag=IPC,
+    )
+
+    status_tags = capture_status(video, modes[IPC])
+    hide_display(video, modes)
+    action = c.multi(payload, tag=None)
+    a.add(
+        [a.rule(c.ram.values(), action, back=[[modes[RAM], asc]])],
+        c.vis(c.ram, modes[RAM], asc),
+        tag=RAM,
+    )
+
+    # Reserve the screen width after both RAM banks have been emitted.
+    a.add(
+        [
+            a.rule(
+                video.dma.scratch,
+                c.multi({video.dma.scratch: [video.dma.scratch, tty.width]}, tag=None),
+                back=[list(modes.values())],
+            )
+        ],
+        c.vis(video.dma.scratch, modes),
+        tag=VIEWS,
+    )
+
+    # A byte contributes three marks; number them in stream order while the
+    # previous base selects its coordinate. This also handles repeated bytes.
+    positions = []
+    for process in range(2):
+        for address in range(c.RAM):
+            row = process * 7 + 1 + address // 8
+            col = address % 8
+            positions += [
+                (hi, tty.cells[row, 4 + col * 3]),
+                (lo, tty.cells[row, 5 + col * 3]),
+                (asc, tty.cells[row, 30 + col]),
+            ]
+    rules = []
+    for i in range(1, len(positions)):
+        mark, cell = positions[i]
+        rules.append(a.rule(mark, c.const(mark, cell), back=[positions[i - 1][1]]))
+    rules.append(a.rule(positions[0][0], c.const(positions[0][0], positions[0][1])))
+    a.add(rules, [hi, lo, asc], tag=RAM)
+
+    def text(row: int, col: int, value: str, role=None) -> list[str]:
+        result = []
+        for offset, ch in enumerate(value):
+            if role is None:
+                ink = chars[ord(ch)]
+            else:
+                name = c.g(f"debug.role{int(role)}.{ord(ch)}", ch, ADVANCE, internal=False)
+                c.output_colors[name] = role
+                ink = tty.ink(name)
+            result.extend((tty.cells[row, col + offset], ink))
+        return result
+
+    labels = text(0, 0, "PROCESS A RAM", Color.COMMAND) + text(7, 0, "PROCESS B RAM", Color.COMMAND)
+    for process in range(2):
+        for line in range(5):
+            labels += text(process * 7 + 1 + line, 0, f"{line * 8:02X}", Color.SEPARATOR)
+
+    def cpu_panel(col: int, prefix: str) -> list[str]:
+        cpu_labels = text(0, col, f"PROCESS {prefix}", Color.COMMAND)
+        for row, (label, _) in enumerate(registers, 1):
+            cpu_labels += text(row, col, label)
+        return cpu_labels
+
+    first_cpu = cpu_panel(0, "A")
+    cpu_labels = first_cpu + cpu_panel(24, "B")
+    ipc_labels = (
+        text(0, 0, "PROCESSES AND IPC", Color.COMMAND)
+        + text(5, 0, "SHARED")
+        + text(6, 0, "MAILBOX")
+        + text(8, 0, "QUANTUM")
+        + text(8, 12, f"{c.QUANTUM} STEPS")
+    )
+    # The scheduler allocates the second register bank on the first spawn.
+    # An unallocated bank has no values, so omit its register labels as well.
+    alloc = c.g("allocChild")
+    missing = text(0, 24, "PROCESS B", Color.COMMAND) + text(0, 34, "NOT CREATED", Color.SEPARATOR)
+    empty_cpu = c.multi({modes[CPU]: first_cpu + missing}, tag=None)
+    a.add([a.rule(modes[CPU], empty_cpu, ahead=[alloc])], [modes[CPU], alloc], tag=CPU)
+    c.sub(digit_positions, tag=(CPU, IPC))
+    ipc_labels += text(2, 0, "PROCESS A") + text(3, 0, "PROCESS B")
+    c.multi(
+        {
+            tag: text(
+                6, 22, "EMPTY" if n == 0 else "FULL", Color.SEPARATOR if n == 0 else Color.SUCCESS
+            )
+            for n, tag in mailbox_tags.items()
+        },
+        tag=IPC,
+    )
+    c.multi(
+        {
+            tag: text(
+                2 + process,
+                12,
+                label,
+                Color.ERROR if label in ("FAULT", "TIMEOUT", "OUTPUT LIMIT") else Color.SEPARATOR,
+            )
+            for (process, label), tag in status_tags.items()
+        },
+        tag=IPC,
+    )
+    c.multi({modes[CPU]: cpu_labels, modes[RAM]: labels, modes[IPC]: ipc_labels}, tag=VIEWS)
+
+
+def capture_status(video: Framebuffer, mode: str) -> dict[tuple[int, str], str]:
+    """Map the active and parked PCs, including wait reasons, to status markers."""
+    c = video.cpu
+    a = c.a
+    status_tags = {}
+
+    def status_tag(process, label):
+        key = (process, label)
+        if key not in status_tags:
+            status_tags[key] = c.g(f"debug.status.{process}.{label}")
+        return status_tags[key]
+
+    astates = [
+        (c.vis(c.pendingPC, c.end), "WAIT INPUT"),
+        (c.vals(video.wait), "WAIT VIDEO"),
+        ([c.done], "HALT"),
+        ([c.fault], "FAULT"),
+        ([c.overflow], "OUTPUT LIMIT"),
+        ([c.timeout], "TIMEOUT"),
+        (c.pc_all, "RUNNING"),
+    ]
+    apcs = c.vis(c.anchor, c.pendingPC, video.wait)
+    arules = [
+        a.rule(
+            c.pc_all,
+            c.const(c.pc_all, status_tag(0, label)),
+            back=[mode],
+            ahead=[c.reg["blocked"][n]],
+        )
+        for n, label in ((1, "WAIT SEND"), (2, "WAIT RECV"))
+    ]
+    arules += [
+        a.rule(values, c.const(values, status_tag(0, label)), back=[mode])
+        for values, label in astates
+    ]
+    a.add(arules, c.vis(apcs, mode, c.reg["blocked"]), tag=IPC)
+
+    bpcs = c.vis(c.otherpc, c.pendingB, video.park)
+    alloc = c.g("allocChild")
+    brules = [
+        a.rule(
+            c.inactive,
+            c.const(c.inactive, status_tag(1, "NOT CREATED")),
+            back=[c.vals(c.sleep), mode],
+            ahead=[alloc],
+        ),
+        *[
+            a.rule(bpcs, c.const(bpcs, status_tag(1, label)), back=[c.sleep[n], mode])
+            for n, label in ((3, "WAIT SEND"), (4, "WAIT RECV"))
+        ],
+        a.rule(
+            c.vals(c.pendingB),
+            c.const(c.pendingB, status_tag(1, "WAIT INPUT")),
+            back=[c.vals(c.sleep), mode],
+        ),
+    ]
+    bstates = [
+        ([c.inactive], "HALT"),
+        ([c.otherpc[c.end]], "WAIT INPUT"),
+        (c.vals(video.park), "WAIT VIDEO"),
+        ([c.otherpc[c.fault]], "FAULT"),
+        ([c.otherpc[c.timeout]], "TIMEOUT"),
+        ([c.otherpc[c.overflow]], "OUTPUT LIMIT"),
+        ([c.otherpc[p] for p in c.pc_all], "RUNNING"),
+    ]
+    brules += [
+        a.rule(values, c.const(values, status_tag(1, label)), back=[c.vals(c.sleep), mode])
+        for values, label in bstates
+    ]
+    a.add(brules, c.vis(bpcs, mode, alloc, c.sleep), tag=IPC)
+    return status_tags
+
+
+def hide_display(video: Framebuffer, modes: dict[str, str]) -> None:
+    c = video.cpu
+    a = c.a
+    # Remove the original display only for an enabled snapshot. Everything
+    # emitted above is deliberately excluded from this set.
+    original = c.vis(
+        c.lit,
+        c.inp,
+        c.used,
+        c.raw,
+        c.outmark,
+        c.terminal_output(video.dma.printed),
+        c.record_start,
+        c.anchor,
+        c.otherpc,
+        c.sleep,
+        video.margin,
+        video.storage(),
+        c.limit,
+        c.more_output,
+    )
+    hidden = c.g("debug.hidden")
+    for start in range(0, len(original), 5000):
+        chunk = original[start : start + 5000]
+        erase = c.const(chunk, hidden)
+        a.add(
+            [
+                a.rule(chunk, erase, back=[[*modes.values(), hidden]]),
+            ],
+            c.vis(chunk, modes, hidden),
+            tag=VIEWS,
+        )

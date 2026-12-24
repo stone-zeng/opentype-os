@@ -18,6 +18,7 @@ from fontTools.ttLib.tables.otBase import BaseTable, CountReference, OTTableWrit
 # fontTools creates most otTables classes dynamically.
 ot = cast(Any, _ot)
 GlyphSet = str | Iterable[str]
+FeatureTags = str | tuple[str, ...] | None
 
 
 def record[T](cls: type[T], **fields: object) -> T:
@@ -128,7 +129,7 @@ class Assembler:
         self.marks: set[str] = set()
         self.glyphs: dict[str, tuple[str, int, int, int]] = {".notdef": ("", 600, 0, 0)}
         self.lookups: list[Any] = []
-        self.features: dict[str, list[int]] = {"rlig": [], "calt": [], "ss01": []}
+        self.features: dict[str, list[int]] = {"rlig": [], "calt": []}
         self.coverages: dict[tuple[str, ...], SharedCoverage] = {}
         self.filters: list[frozenset[str]] = []
         self.filter_ids: dict[frozenset[str], int] = {}
@@ -158,7 +159,7 @@ class Assembler:
         self,
         tables: Sequence[BaseTable | None],
         visible: Iterable[str] | None = None,
-        tag: str | None = "rlig",
+        tag: FeatureTags = "rlig",
     ) -> int:
         filt = None
         if visible is not None:
@@ -171,7 +172,8 @@ class Assembler:
         assert lookup
         self.lookups.append(lookup)
         if tag:
-            self.features[tag].append(idx)
+            for name in (tag,) if isinstance(tag, str) else tag:
+                self.features.setdefault(name, []).append(idx)
         return idx
 
     def replay(self, index: int) -> None:
@@ -185,13 +187,13 @@ class Assembler:
         for index in entries[start:end] * times:
             self.replay(index)
 
-    def single(self, mapping: dict[str, str], tag: str | None = None) -> int:
+    def single(self, mapping: dict[str, str], tag: FeatureTags = None) -> int:
         key = tuple(mapping.items())
         if tag or key not in self.actions:
             self.actions[key] = self.add([buildSingleSubstSubtable(mapping)], tag=tag)
         return self.actions[key]
 
-    def multi(self, mapping: dict[str, list[str]], tag: str | None = "rlig") -> int:
+    def multi(self, mapping: dict[str, list[str]], tag: FeatureTags = "rlig") -> int:
         return self.add([buildMultipleSubstSubtable(mapping)], tag=tag)
 
     def chain(

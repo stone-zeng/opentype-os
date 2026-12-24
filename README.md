@@ -55,6 +55,18 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `~new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
 | `~glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
 
+## Debug views
+
+Enable one stylistic set to inspect the machine at the end of a run. Turn it off to return to the terminal. Changing views replays the same input.
+
+Try `~write p "A.S+!H;run p;` and switch between the three views.
+
+| Feature | View | What to look for |
+|---|---|---|
+| `ss01` | CPU registers | Process B finishes with `00000042` in its accumulator. |
+| `ss02` | RAM in hex and ASCII | The first byte of process B's RAM is `41` (`A`). |
+| `ss05` | Processes and IPC | The shared word is `00000041` and the full mailbox holds `00000042`. |
+
 ## System resources
 
 | Resource | Capacity |

@@ -13,6 +13,7 @@ from typing import Any
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
+from . import debugger
 from .color import Color
 from .framebuffer import Framebuffer
 from .guest import OutputRole, image
@@ -986,6 +987,7 @@ def run(video: Framebuffer) -> None:
     boot(video)
     cycle = assemble(video)
     schedule(cycle, video)
+    debugger.install(video)
     render(video)
     video.scanout()
 
