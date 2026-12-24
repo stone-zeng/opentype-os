@@ -1,5 +1,7 @@
 """Exercise debugger views through both compiled fonts and a real shaper."""
 
+from itertools import combinations
+
 import pytest
 import test_terminal as tty
 
@@ -8,7 +10,7 @@ from src.isa import addr
 machine = tty.machine
 shape = tty.shape
 
-VIEWS = ("ss01", "ss02", "ss05")
+VIEWS = ("ss01", "ss02", "ss03", "ss04", "ss05")
 
 
 def layout(machine, text, view):
@@ -112,7 +114,7 @@ def test_simultaneously_enabled_views_do_not_overlap(machine):
         for view in VIEWS
     ]
     assert combined_ink == single_inks[0] and combined_ink
-    for higher, lower in (("ss01", "ss02"), ("ss01", "ss05"), ("ss02", "ss05")):
+    for higher, lower in combinations(VIEWS, 2):
         pair = shape(machine, text, {higher: True, lower: True})
         pair_ink = [(name, x, y) for name, x, y, *_ in pair if name.startswith("tty.ink.")]
         assert pair_ink == single_inks[VIEWS.index(higher)]

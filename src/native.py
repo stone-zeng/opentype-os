@@ -13,7 +13,7 @@ from typing import Any
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from . import debugger
+from . import debug_disasm, debugger
 from .color import Color
 from .framebuffer import Framebuffer
 from .guest import OutputRole, image
@@ -379,7 +379,7 @@ def read_byte(src: GlyphField, k: str = "a") -> int:
     return fixed([k], [(k, load)])
 
 
-def io_input() -> list[int]:
+def io_input(save_pc: int) -> list[int]:
     # A consumed command terminator starts an output record, even for a
     # silent program. Keep the marker outside the guest's cell budget.
     free = [blank, more_output, limit]
@@ -401,7 +401,7 @@ def io_input() -> list[int]:
         [
             chain(
                 [pc_all, g("noInput")],
-                [(0, const(pc_all, end)), (1, const(g("noInput"), A[0]))],
+                [(0, save_pc), (0, const(pc_all, end)), (1, const(g("noInput"), A[0]))],
             )
         ],
         [g("noInput"), A],
@@ -751,7 +751,7 @@ def advance(d: GlyphField, delta: int, *stops: int) -> int:
     )
 
 
-def assemble(video: Framebuffer) -> int:
+def assemble(video: Framebuffer, stops: debug_disasm.StopAddresses) -> int:
     handlers = {}
 
     def op(ch: str, *steps: int) -> None:
@@ -764,7 +764,7 @@ def assemble(video: Framebuffer) -> int:
     op('"', immediate('"'), zero_high())
     op("=", immediate("=", True))
     op("`", flag_if({k: reg[k][0] for k in word}))
-    op("I", *io_input())
+    op("I", *io_input(stops.save))
     screen_guard = output_guard()
     generic_emit = emit_byte("a", shown)
     tagged_sites: dict[tuple[OutputRole, str], list[str]] = defaultdict(list)
@@ -865,10 +865,10 @@ def assemble(video: Framebuffer) -> int:
         vis(pc_all, sleep, F, B, parked["code"]),
     )
     op("K", flag_if({"b": B[0]}), held)
-    op("P", spawn())
+    op("P", spawn(stops.clear))
     op("X", copy("b", "code"), exec_bank())
-    op("H", const(pc_all, done))
-    op("\0", const(pc_all, done))
+    op("H", stops.save, const(pc_all, done))
+    op("\0", stops.save, const(pc_all, done))
     # ROM bytecodes share encodings with direct jumps in short user programs.
     op("h", shutdown(video))
     op("f", *probe(False))
@@ -985,9 +985,10 @@ def boot(video: Framebuffer) -> None:
 
 def run(video: Framebuffer) -> None:
     boot(video)
-    cycle = assemble(video)
+    stops = debug_disasm.StopAddresses(video.cpu)
+    cycle = assemble(video, stops)
     schedule(cycle, video)
-    debugger.install(video)
+    debugger.install(video, stops)
     render(video)
     video.scanout()
 
@@ -1019,7 +1020,7 @@ def exec_bank() -> int:
     )
 
 
-def spawn() -> int:
+def spawn(clear_pc: int) -> int:
     # The other context is dormant while its PC is 'done'. Its registers
     # have different glyph names, so that it cannot shadow the active set.
     # Delay the second register bank until the first spawn. Otherwise every
@@ -1061,6 +1062,7 @@ def spawn() -> int:
             chain(
                 [pc_all, sleep[0], vals(F), B[n], inactive, vals(parked_code)],
                 [
+                    (4, clear_pc),
                     (4, clear),
                     (4, scrub),
                     (4, clear_draft),

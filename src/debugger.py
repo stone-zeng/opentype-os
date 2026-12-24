@@ -1,13 +1,14 @@
 """Display-only snapshots of the running OpenType machine."""
 
+from . import debug_disasm, debug_disk
 from .color import Color
 from .framebuffer import Framebuffer
 from .outlines import ADVANCE
 
-CPU, RAM, IPC = VIEWS = ("ss01", "ss02", "ss05")
+CPU, RAM, DISK, DISASM, IPC = VIEWS = ("ss01", "ss02", "ss03", "ss04", "ss05")
 
 
-def install(video: Framebuffer) -> None:
+def install(video: Framebuffer, stops: debug_disasm.StopAddresses) -> None:
     """Capture state after scheduling, before the terminal consumes it."""
     c, tty = video.cpu, video.terminal
     a = c.a
@@ -116,7 +117,11 @@ def install(video: Framebuffer) -> None:
         tag=IPC,
     )
 
-    status_tags = capture_status(video, modes[IPC])
+    disk = debug_disk.capture(video, modes[DISK], chars, digits)
+    disasm = debug_disasm.capture(video, modes[DISASM], stops, digits)
+    # Status tags replace the PCs, so read the instruction bytes first.
+    instruction_status = capture_status(video, modes[DISASM], DISASM)
+    status_tags = capture_status(video, modes[IPC], IPC)
     hide_display(video, modes)
     action = c.multi(payload, tag=None)
     a.add(
@@ -218,10 +223,17 @@ def install(video: Framebuffer) -> None:
         },
         tag=IPC,
     )
-    c.multi({modes[CPU]: cpu_labels, modes[RAM]: labels, modes[IPC]: ipc_labels}, tag=VIEWS)
+    panels = {
+        modes[CPU]: cpu_labels,
+        modes[RAM]: labels,
+        modes[DISK]: debug_disk.render(video, disk, text),
+        modes[DISASM]: debug_disasm.render(video, disasm, text, instruction_status),
+        modes[IPC]: ipc_labels,
+    }
+    c.multi(panels, tag=VIEWS)
 
 
-def capture_status(video: Framebuffer, mode: str) -> dict[tuple[int, str], str]:
+def capture_status(video: Framebuffer, mode: str, tag: str) -> dict[tuple[int, str], str]:
     """Map the active and parked PCs, including wait reasons, to status markers."""
     c = video.cpu
     a = c.a
@@ -230,7 +242,7 @@ def capture_status(video: Framebuffer, mode: str) -> dict[tuple[int, str], str]:
     def status_tag(process, label):
         key = (process, label)
         if key not in status_tags:
-            status_tags[key] = c.g(f"debug.status.{process}.{label}")
+            status_tags[key] = c.g(f"debug.{tag}.status.{process}.{label}")
         return status_tags[key]
 
     astates = [
@@ -256,7 +268,7 @@ def capture_status(video: Framebuffer, mode: str) -> dict[tuple[int, str], str]:
         a.rule(values, c.const(values, status_tag(0, label)), back=[mode])
         for values, label in astates
     ]
-    a.add(arules, c.vis(apcs, mode, c.reg["blocked"]), tag=IPC)
+    a.add(arules, c.vis(apcs, mode, c.reg["blocked"]), tag=tag)
 
     bpcs = c.vis(c.otherpc, c.pendingB, video.park)
     alloc = c.g("allocChild")
@@ -290,7 +302,7 @@ def capture_status(video: Framebuffer, mode: str) -> dict[tuple[int, str], str]:
         a.rule(values, c.const(values, status_tag(1, label)), back=[c.vals(c.sleep), mode])
         for values, label in bstates
     ]
-    a.add(brules, c.vis(bpcs, mode, alloc, c.sleep), tag=IPC)
+    a.add(brules, c.vis(bpcs, mode, alloc, c.sleep), tag=tag)
     return status_tags
 
 

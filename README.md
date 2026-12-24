@@ -59,13 +59,17 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 
 Enable one stylistic set to inspect the machine at the end of a run. Turn it off to return to the terminal. Changing views replays the same input.
 
-Try `~write p "A.S+!H;run p;` and switch between the three views.
+Try `~write p "A.S+!H;run p;` and switch between the five views.
 
 | Feature | View | What to look for |
 |---|---|---|
 | `ss01` | CPU registers | Process B finishes with `00000042` in its accumulator. |
 | `ss02` | RAM in hex and ASCII | The first byte of process B's RAM is `41` (`A`). |
+| `ss03` | Virtual disk | Bank `01` contains file `p`. Each entry shows the name, parent bank, type (`F` or `D`) and first seven bytes. |
+| `ss04` | Disassembly | Process B halts at offset `0006` on `48 HALT`. Try `~write p ++?H;run p;` to see it wait at `0002` on `3F RECV`. |
 | `ss05` | Processes and IPC | The shared word is `00000041` and the full mailbox holds `00000042`. |
+
+`PC` is the hexadecimal offset in the code bank. `OP` decodes the bytes currently at that offset. `LAST` shows the last opcode fetched by a user program. Rewrite its file after it halts to see the difference with `~write p H;run p;write p JAB;`.
 
 ## System resources
 
