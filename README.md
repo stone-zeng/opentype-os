@@ -29,6 +29,7 @@ Apply either font to a text field. Start the line with `~` and end each command 
 | `~write f hi;cat f;` | `OK \| hi` |
 | `~mkdir d;cd d;pwd;` | `OK \| OK \| /d` |
 | `~write p -OH;run p;` | `OK \| FFFFFFFF` |
+| `~write f hello;cls;cat f;` | `hello` |
 | `~echo hello;bye;echo ignored;` | Only the typed input remains |
 | `~vga;` | `OK` and a 256 × 256 test chart |
 | `~vga 127 128 255;vga 127 128;` | `OK \| 255` and a white pixel near the center |
@@ -47,7 +48,7 @@ Apply either font to a text field. Start the line with `~` and end each command 
 | CPU | 32-bit integer arithmetic with wraparound. Up to 13,824 scheduled steps per line and 64 instructions per user program. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| Shell | Bank 0 holds the 2,441-byte `sh` program and a 16-byte header in a 2,944-byte address space. |
+| Shell | Bank 0 holds the 2,468-byte `sh` program and a 16-byte header in a 2,944-byte address space. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. A saved glyph uses 16, so the pool holds up to 16 glyphs. |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -74,6 +75,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | `run name` | Start a bytecode file in the second process. |
 | `exec name` | Replace the current process with a bytecode file. |
 | `exit` | Stop the current shell. |
+| `cls` | Clear the terminal and display, then continue in the same directory with files, drafts and processes intact. |
 | `bye` | Shut down both processes, clear the terminal and display, and ignore later commands. The typed input stays visible. |
 | `add a b`, `sub a b`, `mul a b` | Add, subtract or multiply signed decimal integers. |
 

@@ -404,7 +404,7 @@ def assemble() -> ShellImage:
     graphics(sh)
     # Extend help at the end of the image to preserve ROM patch addresses.
     label("help_end")
-    for c in " bye":
+    for c in " bye cls":
         emit('"' + c + "E")
     jump("J", "newline")
     return sh
@@ -694,7 +694,7 @@ def graphics(sh: ShellImage) -> None:
     label("check_clear")
     emit("=l")
     jump("|", "error")
-    suffix("ear")
+    suffix("ear", "check_cls")
     jump("J", "point")
     label("set")
     suffix("t")
@@ -793,6 +793,16 @@ def graphics(sh: ShellImage) -> None:
     suffix("e")
     jump("&", "require_end")
     emit("h")
+
+    # The clear command has already consumed "cl". Resume input without
+    # printing a status line on the fresh screen.
+    label("check_cls")
+    emit("=s")
+    jump("|", "error")
+    emit("},")
+    jump("&", "require_end")
+    emit(r"\J")
+    jump("J", "input")
 
 
 def image(sh: Image | None = None) -> dict[int, str]:

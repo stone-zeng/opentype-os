@@ -119,7 +119,7 @@ class Framebuffer:
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
-        video_ops = [v for n, v in c.IM.items() if chr(n) not in "Tne"]
+        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTne"]
         c.a.add(
             [c.a.rule(self.off, c.const(self.off, self.base), back=[video_ops, c.pc_all, service])],
             c.vis(service, c.pc_all, c.IM, self.off),
@@ -359,12 +359,25 @@ class Framebuffer:
         wallpaper = c.action(
             [chain([pc, self.margin], [(1, c.const(self.margin, self.reset))])], [self.margin]
         )
+        # Erase both output devices at the same service boundary. A later
+        # VRAM access will power up a fresh, zero-filled framebuffer.
+        screen = [self.off, self.margin]
+        erase = c.action(
+            [
+                chain(
+                    [pc, c.outmark, screen],
+                    [(1, c.const(c.outmark, c.display)), (2, c.const(screen, self.off))],
+                )
+            ],
+            [c.outmark, screen],
+        )
         fetch = self.dma.fetch()
         blit, flush = transfers(self, select_column, insert, fetch)
         instructions = {
             "P": [check(write)],
             "R": [check(read)],
             "G": [redraw],
+            "J": [erase],
             "W": [fetch, self.dma.transpose(), wallpaper],
             "n": self.editor["n"],
             "e": self.editor["e"],
@@ -626,13 +639,25 @@ class Framebuffer:
     def flush(self) -> None:
         """Finish bulk updates before the other process can touch VRAM."""
         c = self.cpu
-        # Discard the previous screen, including any opened pages. Each deletion
-        # leaves the same reset marker immediately before the next VRAM glyph.
-        reset = c.vis(self.reset, self.test, self.clear)
-        old = self.storage()
+        # Exit diagnostics live in the other process's PC until render.
+        # A clear acknowledges those errors without touching a live PC.
+        errors = (c.fault, c.timeout, c.overflow)
+        dismiss = {v: c.done for v in errors} | {c.otherpc[v]: c.inactive for v in errors}
+        c.a.add(
+            [c.a.rule(dismiss.keys(), c.sub(dismiss), ahead=[c.display])],
+            c.vis(dismiss.keys(), c.display, c.outmark),
+        )
+
+        # Each deletion exposes the next cell to the same reset marker.
+        # Rebuild the terminal from its boot layout, since one inline glyph
+        # may occupy 16 physical cells but only one logical character.
+        reset = c.vis(self.reset, self.test, self.clear, self.off, c.display)
+        old = c.vis(
+            self.storage(), c.terminal_output(self.dma.printed), c.blank, c.more_output, c.limit
+        )
         drop = c.multi({g: [] for g in old}, tag=None)
         c.a.add([c.a.rule(old, drop, back=[reset])], c.vis(old, reset))
-        c.multi({self.reset: [], **self.screens})
+        c.multi({self.reset: [], c.display: c.fresh_terminal(), **self.screens})
         columns = c.vals(self.dma.columns)
         first = {k: [self.dma.scratch, self.margin, *v] for k, v in self.wall.items()}
         c.a.add(

@@ -206,6 +206,8 @@ overrun = g("overrun", "[SHAPING LIMIT]", 9000, internal=False)
 limit = g("lastcell")
 more_output = g("moreOutput")
 SCREEN_PAGE = 32
+display = g("display")
+outmark = g("outmark")
 sleep = field("sleep", range(5))
 parked = {k: field("other" + k, domain) for k, domain in states.items()}
 otherpc = {v: g("bpc" + str(i)) for i, v in enumerate(anchor)}
@@ -901,6 +903,14 @@ def assemble(video: Framebuffer) -> int:
     )
 
 
+def fresh_terminal() -> list[str]:
+    return [outmark] + [blank] * SCREEN_PAGE + [more_output] * (SCREEN // SCREEN_PAGE - 1) + [limit]
+
+
+def terminal_output(printed: GlyphField) -> list[str]:
+    return vis(shown, lf, hexout, printed, *shown_roles.values())
+
+
 def boot(video: Framebuffer) -> None:
     # Permit leading ASCII spaces while keeping other prefixes as plain text.
     nonspace = [value for key, value in raw.items() if key != 32]
@@ -928,7 +938,7 @@ def boot(video: Framebuffer) -> None:
     )
     a.multi({g("allocRAM"): [ram[0]] * RAM})
     # Allocate storage only after boot, keeping ordinary text unchanged.
-    rhs = [g("display"), *[slot[0] for slot in slots.values()]]
+    rhs = [display, *[slot[0] for slot in slots.values()]]
     rhs += [g("init" + str(i)) for i in slots]
     rhs += [page] * (POOL // PAGE_SIZE) + [disk_end] * 3
     rhs.extend([*[reg[k][0] for k in "mnopuvwg"], reg["mailbox"][0], g("allocB")])
@@ -939,14 +949,7 @@ def boot(video: Framebuffer) -> None:
     init_devices = a.multi({input_end: rhs}, tag=None)
     a.add([chain([input_end], [(0, init_devices)], back=[overrun])], vis(overrun, input_end))
 
-    a.multi(
-        {
-            g("display"): [g("outmark")]
-            + [blank] * SCREEN_PAGE
-            + [more_output] * (SCREEN // SCREEN_PAGE - 1)
-            + [limit]
-        }
-    )
+    a.multi({display: fresh_terminal()})
     a.multi({g("allocB"): [ram[0]] * RAM})
     sub({v: inp[0 if k == 59 else k] for k, v in raw.items()}, tag="rlig")
 
@@ -1298,8 +1301,8 @@ def render(video: Framebuffer) -> None:
     # Before scanout, discard output from either process but leave the
     # prompt and input glyphs intact. Each deletion exposes the next cell.
     printed = video.dma.printed
-    visible = vis(shown, lf, hexout, printed, *shown_roles.values())
-    clear = vis(g("outmark"), visible, video.margin, video.storage())
+    visible = terminal_output(printed)
+    clear = vis(outmark, visible, video.margin, video.storage())
     drop = multi({v: [] for v in clear}, tag=None)
     a.add([a.rule(clear, drop, back=[powered_off])], vis(powered_off, clear))
 
@@ -1329,7 +1332,7 @@ def render(video: Framebuffer) -> None:
     output[timeout] = output[otherpc[timeout]] = glyph("watchdog", "[CPU LIMIT] ")
     output[otherpc[fault]] = glyph("errorB", "[RANGE] ")
     output[lit] = glyph("prompt", "~")
-    output[g("outmark")] = glyph("divider", "  >  ")
+    output[outmark] = glyph("divider", "  >  ")
     output[fault] = glyph("invalid", "[RANGE] ")
     output[done] = glyph("halted", "")
     output.update(
@@ -1387,6 +1390,7 @@ def highlight_input(glyph: Callable[[str, str], str], separator: str) -> None:
         "help",
         "exit",
         "bye",
+        "cls",
     )
     numeric = ("add", "sub", "mul", "vga", "fill", "blit", "dma", "set", "clear", "shift", "row")
     commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
