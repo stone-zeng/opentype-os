@@ -59,25 +59,25 @@ def install(font: TTFont) -> None:
 def select_input(c: ModuleType) -> None:
     """Recognize the boot marker and remove everything past the selected ';'."""
     a, raw = c.a, c.raw
-    tilde, separator = raw[ord("~")], raw[ord(";")]
+    prompt, separator = raw[ord(c.PROMPT)], raw[ord(";")]
     remaining = c.field("history", range(ALL))
     counts = c.vals(remaining)
     choices = c.field("stepChoice", c.budget)
     for count in counts:
-        a.single({tilde: count}, tag="rvrn")
+        a.single({prompt: count}, tag="rvrn")
     # Independent single substitutions let the two selections coexist.
     # No user program can start without at least one command terminator.
     for choice in choices.values():
         a.single({separator: choice}, tag="rvrn")
 
-    # Only the first non-space character can boot. Undo rvrn on literal tildes.
+    # Only the first non-space character can boot. Undo rvrn on literal dollar signs.
     nonspace = [v for k, v in raw.items() if k != 32]
-    triggers = [tilde, *counts]
+    triggers = [prompt, *counts]
     visible = c.vis(nonspace, counts, c.start, choices)
     a.add(
         [
-            a.rule(triggers, c.const(triggers, tilde), back=[[*visible, ".notdef"]]),
-            a.rule(tilde, c.const(tilde, c.start)),
+            a.rule(triggers, c.const(triggers, prompt), back=[[*visible, ".notdef"]]),
+            a.rule(prompt, c.const(prompt, c.start)),
         ],
         visible,
     )

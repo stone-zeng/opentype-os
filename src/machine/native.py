@@ -19,7 +19,7 @@ from ..font.color import Color
 from ..font.ot import Assembler, GlyphSet
 from .guest import OutputRole, image
 from .guest import assemble as shell_image
-from .isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, POOL, SIZE
+from .isa import ABC, BANKS, BASE, BRANCH, BYTES, HIABC, IMM, POOL, PROMPT, SIZE
 
 # A field maps a value to the glyph that stores it. Glyph inputs also
 # accept a single glyph or an iterable of glyph names.
@@ -197,6 +197,8 @@ for i, p in rom_pc.items():
     opcode[op].append(p)
     literal[op, ord(PROG[i + 1])].append(p)
     width = 3 if op in BRANCH + "^" else 2 if op in IMM else 1
+    if i in shell.lines:
+        width = len(shell.lines[i]) + 2
     next_pc[p] = rom_pc.get(i + width, done)
     if op in BRANCH + "^":
         u, v = PROG[i + 1 : i + 3]
@@ -905,6 +907,13 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     ]
     for c, v in [("T", 1), ("|", 0)]:
         rules.append(apply(group(c), [jump], [F[v]]))
+    # PUTS expands one terminal cell, like a bitmap transfer. One write per
+    # line avoids exhausting the shaper's work limit on short inputs.
+    for offset, text in shell.lines.items():
+        pc = rom_pc[offset]
+        write = multi({blank: [*(shown[ord(ch)] for ch in text), lf]}, tag=None)
+        send = action([chain([pc, blank], [(1, write)])], [blank])
+        rules.append(apply(pc, [screen_guard, send, inc]))
     for (instruction, byte), sites in literal.items():
         if instruction == "\\":
             rules.append(apply(sites, [setreg("im", byte), *handlers[instruction], inc]))
@@ -1392,7 +1401,7 @@ def render(video: Framebuffer) -> None:
     output[overflow] = output[otherpc[overflow]] = glyph("full", "[OUTPUT LIMIT] ")
     output[timeout] = output[otherpc[timeout]] = glyph("watchdog", "[CPU LIMIT] ")
     output[otherpc[fault]] = glyph("errorB", "[RANGE] ")
-    output[lit] = glyph("prompt", "~")
+    output[lit] = glyph("prompt", PROMPT)
     output[outmark] = glyph("divider", "  >  ")
     output[fault] = glyph("invalid", "[RANGE] ")
     output[done] = glyph("halted", "")

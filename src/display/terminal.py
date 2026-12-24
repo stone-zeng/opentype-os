@@ -93,7 +93,7 @@ class Terminal:
         c = self.cpu
         a = c.a
         hidden, slot = c.g("tty.hidden"), c.g("tty.slot")
-        dollar = c.g("dollar", "$", ADVANCE, internal=False)
+        dollar = c.g("dollar", c.PROMPT, ADVANCE, internal=False)
         greater = c.g("greater", ">", ADVANCE, internal=False)
         c.input_colors[dollar] = Color.SUCCESS
         c.input_colors[greater] = Color.SEPARATOR

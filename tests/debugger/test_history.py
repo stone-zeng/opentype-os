@@ -30,7 +30,7 @@ def test_replay_axes(fonts):
 
 def test_history_restores_draft_previews(machine):
     # Later input suppresses automatic previews unless cut before the CPU sees it.
-    text = "~new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;"
+    text = "$new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;"
     ends = [1] + [i + 1 for i, char in enumerate(text) if char == ";"]
     for position, end in enumerate(ends):
         assert replay(machine, text, position) == shape(machine, text[:end]), position
@@ -38,14 +38,14 @@ def test_history_restores_draft_previews(machine):
 
 @pytest.mark.parametrize("view", ["ss01", "ss02", "ss03", "ss04", "ss05"])
 def test_history_restores_debugger_before_next_command(machine, view):
-    prefix = "~write p ++?H;run p;"
+    prefix = "$write p ++?H;run p;"
     features = {view: True}
     assert replay(machine, prefix + "ls;", 2, features) == shape(machine, prefix, features)
 
 
 @pytest.mark.parametrize("view", [None, "ss01", "ss02", "ss03", "ss04", "ss05"])
 def test_shutdown_cannot_be_rewound(machine, view):
-    text = "~write p ++?H;run p;  bye  ;echo ignored;"
+    text = "$write p ++?H;run p;  bye  ;echo ignored;"
     expected = shape(machine, text)
     assert any(name == "powerOff" for name, *_ in expected)
     for hist, step in [(0, 0), (1, 65), (2, 1), (33, 0), (33, 65)]:
@@ -55,21 +55,21 @@ def test_shutdown_cannot_be_rewound(machine, view):
 @pytest.mark.parametrize(
     ("text", "position", "expected"),
     [
-        ("plain ~echo hi;bye;", 0, "plain ~echo hi;bye;"),
-        ("  ~echo hi;", 0, "  ~"),
-        ("~echo ~;echo more;", 1, "~echo ~;"),
-        ("~echo one;echo two;", 1.49, "~echo one;"),
-        ("~echo one;echo two;", 1.5, "~echo one;echo two;"),
-        ("~;bad;echo more;", 2, "~;bad;"),
-        ("~echo hi;incomplete", 1, "~echo hi;"),
-        ("~echo hi;incomplete", 2, "~echo hi;incomplete"),
-        ("~echo hi;bye;ls;", 1, "~echo hi;bye;ls;"),
-        ("~bye;ls;", 0, "~bye;ls;"),
-        ("~echo hi;echo bye;byes;bye now;b y e;bye", 1, "~echo hi;"),
-        ("~echo before;exit;bye;", 0, "~echo before;exit;bye;"),
-        ("~" + ";" * 32 + "ls;", 32, "~" + ";" * 32),
-        ("~" + ";" * 32 + "ls;", 32.5, "~" + ";" * 32 + "ls;"),
-        ("~" + ";" * 33 + "ls;", 33, "~" + ";" * 33 + "ls;"),
+        ("plain $echo hi;bye;", 0, "plain $echo hi;bye;"),
+        ("  $echo hi;", 0, "  $"),
+        ("$echo $~;echo more;", 1, "$echo $~;"),
+        ("$echo one;echo two;", 1.49, "$echo one;"),
+        ("$echo one;echo two;", 1.5, "$echo one;echo two;"),
+        ("$;bad;echo more;", 2, "$;bad;"),
+        ("$echo hi;incomplete", 1, "$echo hi;"),
+        ("$echo hi;incomplete", 2, "$echo hi;incomplete"),
+        ("$echo hi;bye;ls;", 1, "$echo hi;bye;ls;"),
+        ("$bye;ls;", 0, "$bye;ls;"),
+        ("$echo hi;echo bye;byes;bye now;b y e;bye", 1, "$echo hi;"),
+        ("$echo before;exit;bye;", 0, "$echo before;exit;bye;"),
+        ("$" + ";" * 32 + "ls;", 32, "$" + ";" * 32),
+        ("$" + ";" * 32 + "ls;", 32.5, "$" + ";" * 32 + "ls;"),
+        ("$" + ";" * 33 + "ls;", 33, "$" + ";" * 33 + "ls;"),
     ],
 )
 def test_history_input_boundaries(machine, text, position, expected):

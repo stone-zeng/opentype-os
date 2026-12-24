@@ -5,7 +5,7 @@ import uharfbuzz as hb
 
 from tests.support.terminal import debug_rows, shape
 
-PROGRAM = '~write p "A.S+!H;'
+PROGRAM = '$write p "A.S+!H;'
 
 
 def stepped(machine, step, hist=33):
@@ -48,7 +48,7 @@ def test_step_exposes_register_ram_and_ipc_writes(machine):
 
 
 def test_step_counts_blocked_receive_and_retry_across_processes(machine):
-    text = "~write p ++?H;run p;write q -!H;exec q;"
+    text = "$write p ++?H;run p;write q -!H;exec q;"
     blocked = debug_rows(stepped(machine, 3), text, "ss04")
     assert blocked[7] == "PROCESS B   WAIT RECV"
     assert blocked[9] == "PC    0002"
@@ -79,10 +79,18 @@ def test_history_limits_input_before_stepping(machine):
     assert shape(stepped(machine, 1, 2), text) == shape(stepped(machine, 1), PROGRAM + "run p;")
 
 
+def test_replay_preserves_literal_dollar_and_return_opcode(machine):
+    text = '$write p &05EH"$~;run p;echo later;'
+    paused = stepped(machine, 2, 2)
+    assert debug_rows(paused, text, "ss01")[1][30:38] == "00000024"
+    assert debug_rows(paused, text, "ss04")[10] == "OP    7E RETURN"
+    assert debug_rows(stepped(machine, 3, 2), text, "ss04")[9] == "PC    0003"
+
+
 def test_step_64_pauses_before_the_watchdog(machine):
     # HarfBuzz sets its work limit from the input length. HIST excludes the
     # padding so the child runs alone after the shell waits for input.
-    text = "~write p +0;run p;".ljust(128)
+    text = "$write p +0;run p;".ljust(128)
     paused = stepped(machine, 64, 2)
     rows = debug_rows(paused, text, "ss01")
     assert rows[1][30:38] == "00000020"  # 32 increments and 32 jumps to offset zero.
@@ -93,7 +101,7 @@ def test_step_64_pauses_before_the_watchdog(machine):
 
 @pytest.mark.parametrize(("command", "row"), [("exec", 1), ("run", 7)])
 def test_step_freezes_pending_video_request(machine, command, row):
-    text = rf"~write p \GH;{command} p;"
+    text = rf"$write p \GH;{command} p;"
     before = debug_rows(stepped(machine, 1), text, "ss04")
     assert before[row].endswith("WAIT VIDEO")
     assert before[row + 2] == "PC    0000"
@@ -103,6 +111,6 @@ def test_step_freezes_pending_video_request(machine, command, row):
     assert after[row + 2] == "PC    0002"
 
 
-@pytest.mark.parametrize("text", ["text; ~run p;", "~echo hello;add 3 4;"])
+@pytest.mark.parametrize("text", ["text; $run p;", "$echo hello;add 3 4;"])
 def test_step_ignores_plain_text_and_shell_instructions(machine, text):
     assert shape(stepped(machine, 0), text) == shape(machine, text)

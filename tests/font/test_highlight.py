@@ -23,13 +23,13 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
 @pytest.mark.parametrize(
     ("text", "runs"),
     [
-        ("~add 3 -2;", [("add", 1), (" ", None), ("3", 2), (" ", None), ("-2", 2), (";", 0)]),
-        ("~add", [("add", 1)]),
-        ("~  add", [("  ", None), ("add", 1)]),
-        ("~addx 3 4;", [("addx 3 4", None), (";", 0)]),
-        ("~add 1 x;", [("add", 1), (" ", None), ("1", 2), (" x", None), (";", 0)]),
+        ("$add 3 -2;", [("add", 1), (" ", None), ("3", 2), (" ", None), ("-2", 2), (";", 0)]),
+        ("$add", [("add", 1)]),
+        ("$  add", [("  ", None), ("add", 1)]),
+        ("$addx 3 4;", [("addx 3 4", None), (";", 0)]),
+        ("$add 1 x;", [("add", 1), (" ", None), ("1", 2), (" x", None), (";", 0)]),
         (
-            "  ~  add 3 2 ;  sub 8 5;",
+            "  $  add 3 2 ;  sub 8 5;",
             [
                 ("  ", None),
                 ("add", 1),
@@ -48,9 +48,9 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
                 (";", 0),
             ],
         ),
-        ("~  echo hi  ;", [("  ", None), ("echo", 1), (" ", None), ("hi  ", 4), (";", 0)]),
+        ("$  echo hi  ;", [("  ", None), ("echo", 1), (" ", None), ("hi  ", 4), (";", 0)]),
         (
-            "~glyph A 183C66667E666600;type A!;show A;",
+            "$glyph A 183C66667E666600;type A!;show A;",
             [
                 ("glyph", 1),
                 (" ", None),
@@ -69,7 +69,7 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
             ],
         ),
         (
-            "~echo 12;add 3 4;",
+            "$echo 12;add 3 4;",
             [
                 ("echo", 1),
                 (" ", None),
@@ -84,7 +84,7 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
             ],
         ),
         (
-            "~write f hi there;cat f;",
+            "$write f hi there;cat f;",
             [
                 ("write", 1),
                 (" ", None),
@@ -99,7 +99,7 @@ def shaped(text: str, color_font: TTFont) -> list[tuple[str, int]]:
             ],
         ),
         (
-            '~write e [^YG"u$H;run e;mul 13 12;',
+            '$write e [^YG"u$H;run e;mul 13 12;',
             [
                 ("write", 1),
                 (" ", None),
@@ -164,13 +164,13 @@ def test_input_roles_and_outlines(
     ],
 )
 def test_command_names_are_highlighted(command: str, color_font: TTFont) -> None:
-    names = [name for name, advance in shaped(f"~{command};", color_font) if advance]
+    names = [name for name, advance in shaped(f"${command};", color_font) if advance]
     start, end = names.index("prompt") + 1, names.index("input_separator")
     assert len(names[start:end]) == len(command)
     assert all(color_font["COLR"].ColorLayers[name][0].colorID == 1 for name in names[start:end])
 
 
-@pytest.mark.parametrize("text", ["add 3 4;", "x~echo 12;", "  x~add 3 4;", "plain;echo hi;"])
+@pytest.mark.parametrize("text", ["add 3 4;", "x$echo 12;", "  x$add 3 4;", "plain;echo hi;"])
 def test_plain_text_has_no_highlight(text: str, color_font: TTFont) -> None:
     glyphs = shaped(text, color_font)
     names = [name for name, _ in glyphs]
@@ -180,7 +180,7 @@ def test_plain_text_has_no_highlight(text: str, color_font: TTFont) -> None:
 
 
 def test_leading_spaces_before_prompt_are_preserved(color_font: TTFont) -> None:
-    glyphs = shaped("  ~ echo hi;", color_font)
+    glyphs = shaped("  $ echo hi;", color_font)
     visible = [(name, advance) for name, advance in glyphs if advance]
     assert visible[:3] == [("literal32", 600), ("literal32", 600), ("prompt", 600)]
 
@@ -218,35 +218,35 @@ def output_glyphs(text: str, color_font: TTFont) -> list[tuple[str, int | None]]
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("~echo ERR;add 1 x;", [("ERR", None), (" | ", 0), ("ERR", 6)]),
-        ("~echo 5;add 2 3;", [("5", None), (" | ", 0), ("5", 2)]),
+        ("$echo ERR;add 1 x;", [("ERR", None), (" | ", 0), ("ERR", 6)]),
+        ("$echo 5;add 2 3;", [("5", None), (" | ", 0), ("5", 2)]),
         (
-            "~echo OK;write f OK;cat f;",
+            "$echo OK;write f OK;cat f;",
             [("OK", None), (" | ", 0), ("OK", 5), (" | ", 0), ("OK", None)],
         ),
-        ("~cat missing;", [("NOT FOUND", 6)]),
+        ("$cat missing;", [("NOT FOUND", 6)]),
         (
-            "~" + "".join(f"glyph {name} 183C66667E666600;" for name in "ABCDEFGHIJKLMNOPQ"),
+            "$" + "".join(f"glyph {name} 183C66667E666600;" for name in "ABCDEFGHIJKLMNOPQ"),
             [("OK", 5), (" | ", 0)] * 16 + [("FULL", 6)],
         ),
-        ("~run sh;rm sh;", [("BUSY", 6)]),
-        ("~sub 3 8;", [("-5", 2)]),
-        ("~add 2147483647 1;", [("-2147483648", 2)]),
+        ("$run sh;rm sh;", [("BUSY", 6)]),
+        ("$sub 3 8;", [("-5", 2)]),
+        ("$add 2147483647 1;", [("-2147483648", 2)]),
         (
-            "~echo 00000001;write p +OH;run p;",
+            "$echo 00000001;write p +OH;run p;",
             [("00000001", None), (" | ", 0), ("OK", 5), (" | ", 0), ("00000001", 2)],
         ),
-        ('~write p "5EH;run p;', [("OK", 5), (" | ", 0), ("5", None)]),
-        ('~write p -E"AEH;run p;', [("OK", 5), (" | ", 0), ("A", None)]),
+        ('$write p "5EH;run p;', [("OK", 5), (" | ", 0), ("5", None)]),
+        ('$write p -E"AEH;run p;', [("OK", 5), (" | ", 0), ("A", None)]),
         (
-            '~write p -E"AE#H;run p;echo q;',
+            '$write p -E"AE#H;run p;echo q;',
             [("OK", 5), (" | ", 0), ("A", None), (" | ", 0), ("q", None)],
         ),
-        ('~write e [^YG"u$H;run e;mul 13 12;', [("OK", 5), (" | ", 0), ("25", 2)]),
-        ('~write e [^T1"E$H;run e;mkdir d;', [("OK", 5), (" | ", 0), ("OK", 5)]),
-        ('~write e [^T1"H$H;run e;mkdir d;', [("OK", 5)]),
-        ("~add 1 2;echo;", [("3", 2), (" | ", 0)]),
-        ("~echo;", []),
+        ('$write e [^YG"u$H;run e;mul 13 12;', [("OK", 5), (" | ", 0), ("25", 2)]),
+        ('$write e [^T1"E$H;run e;mkdir d;', [("OK", 5), (" | ", 0), ("OK", 5)]),
+        ('$write e [^T1"H$H;run e;mkdir d;', [("OK", 5)]),
+        ("$add 1 2;echo;", [("3", 2), (" | ", 0)]),
+        ("$echo;", []),
     ],
 )
 def test_output_colors(

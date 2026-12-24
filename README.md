@@ -19,9 +19,9 @@ The build produces `build/opentype-os.ttf` (monochrome) and `build/opentype-os-c
 
 ## Examples
 
-Apply either font to a text area with wrapping off. Type `~` to start and `;` to run each command. Keep the input on one line. The font draws `$` for input and `>` for output. The caret and copied text still follow the original line. Each edit replays it from the initial state.
+Apply either font to a text area with wrapping off. Type `$` once to start and `;` to run each command. Keep the input on one line. The font draws `$` for input and `>` for output. The caret and copied text still follow the original line. Each edit replays it from the initial state.
 
-For example, type `~mkdir d;cd d;pwd;` to see
+For example, type `$mkdir d;cd d;pwd;` to see
 
 ```sh
 $ mkdir d
@@ -37,43 +37,43 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 
 | Input | Output |
 |---|---|
-| `~echo hello;` | `hello` |
-| `~add 3 2;` | `5` |
-| `~add 12 34;sub 3 8;mul 7 9;` | `46`<br>`-5`<br>`63` |
-| `~write f hi;cat f;` | `OK`<br>`hi` |
-| `~mkdir d;cd d;pwd;` | `OK`<br>`OK`<br>`/d` |
-| `~write p -OH;run p;` | `OK`<br>`FFFFFFFF` |
-| `~write f hello;cls;cat f;` | `hello` |
-| `~echo hello;bye;echo ignored;` | Only the typed input remains |
-| `~vga;` | `OK` and a 256 × 256 test chart |
-| `~vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
-| `~fill 0 0 255 255 3;` | A blue screen |
-| `~wall 3C42A581A599423C;` | A full-screen smiley |
-| `~dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` | Two small hearts |
-| `~glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | `ABBA` in your own pixel lettering |
-| `~glyph A 183C66667E666600;show A;` | A full-screen preview of `A` |
-| `~new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
-| `~glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
+| `$echo hello;` | `hello` |
+| `$add 3 2;` | `5` |
+| `$add 12 34;sub 3 8;mul 7 9;` | `46`<br>`-5`<br>`63` |
+| `$write f hi;cat f;` | `OK`<br>`hi` |
+| `$mkdir d;cd d;pwd;` | `OK`<br>`OK`<br>`/d` |
+| `$write p -OH;run p;` | `OK`<br>`FFFFFFFF` |
+| `$write f hello;cls;cat f;` | `hello` |
+| `$echo hello;bye;echo ignored;` | Only the typed input remains |
+| `$vga;` | `OK` and a 256 × 256 test chart |
+| `$vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
+| `$fill 0 0 255 255 3;` | A blue screen |
+| `$wall 3C42A581A599423C;` | A full-screen smiley |
+| `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` | Two small hearts |
+| `$glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | `ABBA` in your own pixel lettering |
+| `$glyph A 183C66667E666600;show A;` | A full-screen preview of `A` |
+| `$new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
+| `$glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
 
 ## Debug views
 
 Use the `HIST` variation axis to replay the same line without editing it. Set it to `0` to boot, `1`–`32` to run through the corresponding semicolon, or `33` (default) to run the full input. If the selected semicolon is missing, the full input runs.
 
-Try `~new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;`. Move `HIST` from `1` to `5` to watch the draft change. Position `6` saves it to disk and `7` displays the saved glyph.
+Try `$new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;`. Move `HIST` from `1` to `5` to watch the draft change. Position `6` saves it to disk and `7` displays the saved glyph.
 
 Within that input, `STEP` pauses both processes before the first user bytecode fetch (`0`) or after `1`–`64` fetches. It counts across both processes, including retries on blocked instructions. Shell instructions do not count. Set `STEP` to `65` (default) to run normally. If the requested step is never reached, the machine shows its final state.
 
-Try `~write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see the shell before launch, then `2` and move `STEP` from `0` to `6` to follow process B. Set `STEP` to `65` and `HIST` to `3` to finish the line. The views below describe the completed program.
+Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see the shell before launch, then `2` and move `STEP` from `0` to `6` to follow process B. Set `STEP` to `65` and `HIST` to `3` to finish the line. The views below describe the completed program.
 
 | Feature | View | What to look for |
 |---|---|---|
 | `ss01` | CPU registers | Process B finishes with `00000042` in its accumulator. |
 | `ss02` | RAM in hex and ASCII | The first byte of process B's RAM is `41` (`A`). |
 | `ss03` | Virtual disk | Bank `01` contains file `p`. Each entry shows the name, parent bank, type (`F` or `D`) and first seven bytes. |
-| `ss04` | Disassembly | Process B halts at offset `0006` on `48 HALT`. Try `~write p ++?H;run p;` to see it wait at `0002` on `3F RECV`. |
+| `ss04` | Disassembly | Process B halts at offset `0006` on `48 HALT`. Try `$write p ++?H;run p;` to see it wait at `0002` on `3F RECV`. |
 | `ss05` | Processes and IPC | The shared word is `00000041` and the full mailbox holds `00000042`. |
 
-`PC` is the hexadecimal offset in the code bank. `OP` decodes the bytes currently at that offset. `LAST` shows the last opcode fetched by a user program. Rewrite its file after it halts to see the difference with `~write p H;run p;write p JAB;`.
+`PC` is the hexadecimal offset in the code bank. `OP` decodes the bytes currently at that offset. `LAST` shows the last opcode fetched by a user program. Rewrite its file after it halts to see the difference with `$write p H;run p;write p JAB;`.
 
 ## System resources
 
@@ -82,7 +82,7 @@ Try `~write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 13,824 scheduled steps per line and 64 instructions per user program. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| Shell | Bank 0 holds the 2,468-byte `sh` program and a 16-byte header in a 2,944-byte address space. |
+| Shell | Bank 0 holds the 2,441-byte `sh` program and a 16-byte header in a 2,944-byte address space. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. A saved glyph uses 16, so the pool holds up to 16 glyphs. |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
@@ -97,7 +97,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 
 | Shell and files | Action |
 |---|---|
-| `help` | List the basic shell and arithmetic commands. |
+| `help` | Show examples for files, arithmetic, graphics and glyph editing. |
 | `echo [text]` | Print text. |
 | `ls` | List the current directory. A trailing `/` marks a directory. |
 | `pwd` | Print the current path. |

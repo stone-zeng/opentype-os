@@ -9,12 +9,12 @@ from tests.support.terminal import A, B, terminal
 
 NAMES = ascii_letters[: BANKS - 1]
 GLYPHS = ascii_letters[: POOL // 16]
-FULL_POOL = "~" + "".join(f"glyph {name} {A};" for name in GLYPHS)
+FULL_POOL = "$" + "".join(f"glyph {name} {A};" for name in GLYPHS)
 
 
 @pytest.mark.parametrize("command", ["write {}", "write {} x", "mkdir {}"])
 def test_list_full_directory(machine, command):
-    program = "~" + "".join(command.format(n) + ";" for n in NAMES)
+    program = "$" + "".join(command.format(n) + ";" for n in NAMES)
     suffix = "/ " if command.startswith("mkdir") else " "
     listing = "sh " + "".join(n + suffix for n in NAMES)
     assert terminal(machine, program + "ls;") == "OK | " * len(NAMES) + listing
@@ -22,13 +22,13 @@ def test_list_full_directory(machine, command):
 
 
 def test_reuse_directory_entry(machine):
-    program = "~" + "".join(f"write {n} x;" for n in NAMES)
+    program = "$" + "".join(f"write {n} x;" for n in NAMES)
     program += f"rm a;write Z y;cat {NAMES[-1]};cat Z;"
     assert terminal(machine, program) == "OK | " * (len(NAMES) + 2) + "x | y"
 
 
 def test_execute_last_bank(machine):
-    program = "~" + "".join(f"write {n} x;" for n in NAMES[:-1])
+    program = "$" + "".join(f"write {n} x;" for n in NAMES[:-1])
     # Implicit EOF after a two-byte immediate and a one-byte output instruction.
     program += 'write Z "XE;run Z;'
     assert terminal(machine, program) == "OK | " * len(NAMES) + "X"
@@ -41,7 +41,7 @@ def test_full_pool_inline_bitmaps(machine):
 
 
 def test_fill_pool_with_saved_copies(machine):
-    program = "~new a;save;" + "".join(f"save {n};" for n in GLYPHS[1:])
+    program = "$new a;save;" + "".join(f"save {n};" for n in GLYPHS[1:])
     assert terminal(machine, program) == "OK | " * len(GLYPHS) + "OK"
 
 
@@ -66,11 +66,11 @@ def test_truncate_releases_bytes(machine):
 
 
 def test_name_collisions_and_holes(machine):
-    program = "~write a 1;write abc 3;write ab 2;rm a;cat ab;cat abc;ls;"
+    program = "$write a 1;write abc 3;write ab 2;rm a;cat ab;cat abc;ls;"
     assert terminal(machine, program) == "OK | " * 4 + "2 | 3 | sh abc ab "
 
 
 def test_payload_length_boundary(machine):
     text = "z" * 31
-    assert terminal(machine, f"~write a {text};cat a;") == f"OK | {text}"
-    assert terminal(machine, f"~write a 1;write a {text}z;cat a;") == "OK | ERR | 1"
+    assert terminal(machine, f"$write a {text};cat a;") == f"OK | {text}"
+    assert terminal(machine, f"$write a 1;write a {text}z;cat a;") == "OK | ERR | 1"

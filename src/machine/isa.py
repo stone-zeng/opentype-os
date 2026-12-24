@@ -1,5 +1,6 @@
 """Shared physical geometry and a tiny, build-time two-pass assembler."""
 
+PROMPT = "$"
 BASE = 16
 BANKS = 32
 POOL = 256

@@ -42,6 +42,8 @@ def test_visible_ascii_uses_geist_mono_outlines(fonts: tuple[TTFont, TTFont]) ->
             expected = outline(source, source_name)
             assert source["hmtx"][source_name][0] == 600
             names = [f"literal{codepoint}"]
+            if codepoint == ord("$"):
+                names.append("prompt")
             if codepoint == ord(";"):
                 names.extend(["literal0", "input_separator"])
             for font in fonts:
@@ -129,14 +131,14 @@ def shape(path: Path, font: TTFont, text: str) -> list[tuple[str, int, int, int,
     "text",
     [
         "ordinary text;",
-        "~echo hello;",
-        "~add 12 34;sub 3 8;mul 7 9;",
-        "~write f hi;cat f;",
-        "~echo hello",
-        "~add 3 2;echo hello",
-        "  ~  add 3 2 ;  sub 8 5 ;",
-        "~ write f hi  there  ; cat f ;",
-        '~write e [^YG"u$H;run e;mul 13 12;',
+        "$echo hello;",
+        "$add 12 34;sub 3 8;mul 7 9;",
+        "$write f hi;cat f;",
+        "$echo hello",
+        "$add 3 2;echo hello",
+        "  $  add 3 2 ;  sub 8 5 ;",
+        "$ write f hi  there  ; cat f ;",
+        '$write e [^YG"u$H;run e;mul 13 12;',
     ],
 )
 def test_font_variants_shape_identically(text: str, fonts: tuple[TTFont, TTFont]) -> None:

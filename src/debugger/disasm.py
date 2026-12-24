@@ -20,6 +20,7 @@ NAMES = {
     "`": "TEST ZERO",
     "I": "INPUT",
     "E": "EMIT",
+    ";": "PUTS",
     "#": "NEWLINE",
     "O": "OUTPUT HEX",
     "[": "BANK ZERO",

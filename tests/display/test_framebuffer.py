@@ -34,7 +34,7 @@ def test_matching_layout(machine):
 
 def test_chart_and_color_capacity(machine):
     _, tt, *_ = machine
-    text, pixels, columns = run(machine, "~vga;")
+    text, pixels, columns = run(machine, "$vga;")
     assert text == "OK" and not pixels
     assert columns == [f"chart{x // TILE}" for x in range(WIDTH)]
     used = set()
@@ -76,7 +76,7 @@ def test_pixel_outlines(machine):
 
 def test_chart_and_page_outlines(machine):
     mono, color, *_ = machine
-    _, _, columns = run(machine, "~vga;")
+    _, _, columns = run(machine, "$vga;")
     layers = color["COLR"].ColorLayers
     pages = {f"vspan_{i}" for i in range(COLORS)}
     for i in range(COLORS):
@@ -94,33 +94,33 @@ def test_chart_and_page_outlines(machine):
 
 @pytest.mark.parametrize("launch", ["exec", "run"])
 def test_last_address(machine, launch):
-    program = rf"~write p ^{addr(WIDTH - 1)}-t\P_\ROH;{launch} p;"
+    program = rf"$write p ^{addr(WIDTH - 1)}-t\P_\ROH;{launch} p;"
     text, pixels, _ = run(machine, program)
     assert text == "OK | 000000FF"
     assert pixels == {(WIDTH - 1, y): 255 if y == 255 else 0 for y in range(240, 256)}
-    assert run(machine, f"~vga {WIDTH - 1} 255;")[0] == "0"
+    assert run(machine, f"$vga {WIDTH - 1} 255;")[0] == "0"
 
 
 def test_math_and_shared_memory(machine):
     # The child computes 122 * 122 after setting X=3, T=7, then stores ACC.
-    program = r'~write p ^03"7rt"zW*\PH;run p;vga 3 7;'
+    program = r'$write p ^03"7rt"zW*\PH;run p;vga 3 7;'
     text, pixels, _ = run(machine, program)
     assert text == "OK | 36"
     assert pixels[3, 7] == 122**2 % 256
     # Load over 0xFFFFFFFF to verify that reads clear all three upper bytes.
-    assert run(machine, r'~vga 3 7 201;write p ^03"7rt_-\ROH;run p;')[0] == "OK | OK | 000000C9"
+    assert run(machine, r'$vga 3 7 201;write p ^03"7rt_-\ROH;run p;')[0] == "OK | OK | 000000C9"
 
 
 def test_chart_copy_on_write(machine):
     last = WIDTH - 1
-    program = f"~vga;vga {last} 255 5;vga {last} 254;vga {last} 255;vga {last - 1} 255;"
+    program = f"$vga;vga {last} 255 5;vga {last} 254;vga {last} 255;vga {last - 1} 255;"
     text, pixels, _ = run(machine, program)
     assert text == "OK | OK | 255 | 5 | 255"
     assert pixels[last, 255] == 5 and pixels[last, 254] == 255
     # The last two columns share a chart sample. Opening their final pages
     # must preserve all original rows except for the one overwritten pixel.
     _, color, *_ = machine
-    columns = run(machine, "~vga;")[2]
+    columns = run(machine, "$vga;")[2]
     original = color["COLR"].ColorLayers[columns[last]]
     for x in (last - 1, last):
         for y in range(240, 256):
@@ -129,32 +129,32 @@ def test_chart_copy_on_write(machine):
 
 
 def test_overwrite_and_boundaries(machine):
-    text, pixels, _ = run(machine, "~vga 15 15 73;vga 16 16 511;vga 15 15 65545;vga 15 15;")
+    text, pixels, _ = run(machine, "$vga 15 15 73;vga 16 16 511;vga 15 15 65545;vga 15 15;")
     assert text == "OK | OK | OK | 9"
     assert pixels[15, 15] == 9 and pixels[16, 16] == 255
-    assert run(machine, "~vga 255 255 255;vga 255 255;")[0] == "OK | 255"
-    assert run(machine, "~vga 0 0 255;vga 0 0 256;vga 0 0;")[0] == "OK | OK | 0"
+    assert run(machine, "$vga 255 255 255;vga 255 255;")[0] == "OK | 255"
+    assert run(machine, "$vga 0 0 255;vga 0 0 256;vga 0 0;")[0] == "OK | OK | 0"
     for x, y in [(-1, 0), (WIDTH, 0), (0, HEIGHT), (0, -1)]:
-        assert run(machine, f"~vga {x} {y} 9;") == ("[RANGE]", {}, [])
-    assert run(machine, "~vga 1 2 red;") == ("ERR", {}, [])
+        assert run(machine, f"$vga {x} {y} 9;") == ("[RANGE]", {}, [])
+    assert run(machine, "$vga 1 2 red;") == ("ERR", {}, [])
 
 
 def test_terminal_is_unchanged_until_power_on(machine):
-    assert run(machine, "~mkdir d;cd d;pwd;mul 13 12;") == ("OK | OK | /d | 156", {}, [])
-    assert run(machine, r"~echo \P;") == (r"\P", {}, [])
+    assert run(machine, "$mkdir d;cd d;pwd;mul 13 12;") == ("OK | OK | /d | 156", {}, [])
+    assert run(machine, r"$echo \P;") == (r"\P", {}, [])
 
 
 def test_full_file_of_horizontal_writes(machine):
     code = "-" + ">".join([r"\P"] * 10) + "H"
     assert len(code) == 31
-    text, pixels, _ = run(machine, f"~write p {code};run p;")
+    text, pixels, _ = run(machine, f"$write p {code};run p;")
     assert text == "OK"
     assert {k for k, v in pixels.items() if v} == {(x, 0) for x in range(10)}
     assert all(pixels[x, 0] == 255 for x in range(10))
 
 
 def test_full_redraw(machine):
-    start = "~vga;vga 17 18 99;"
+    start = "$vga;vga 17 18 99;"
     wall = start + f"wall {BITMAP.hex().upper()};vga 17 18;"
     text, *_ = run(machine, wall, expected_frame=lambda x, y: bit(x // 32, y // 32))
     assert text == "OK | OK | OK | 255"
@@ -163,7 +163,7 @@ def test_full_redraw(machine):
 
 
 def test_overlapping_fills(machine):
-    program = "~vga 4 12 81;fill 4 13 251 133 17;fill 63 64 98 143 223;fill 64 60 64 144 124;"
+    program = "$vga 4 12 81;fill 4 13 251 133 17;fill 63 64 98 143 223;fill 64 60 64 144 124;"
 
     def expected(x, y):
         if x == 64 and 60 <= y <= 144:
@@ -178,12 +178,12 @@ def test_overlapping_fills(machine):
 
 
 def test_full_width_fill_on_colored_background(machine):
-    program = "~fill 0 0 255 255 3;fill 0 0 255 127 224;"
+    program = "$fill 0 0 255 255 3;fill 0 0 255 127 224;"
     assert run(machine, program, expected_frame=lambda x, y: 224 if y < 128 else 3)[0] == "OK | OK"
 
 
 def test_dma_and_overlapping_blit(machine):
-    program = f"~fill 0 0 255 255 73;dma 13 14 {BITMAP.hex()};"
+    program = f"$fill 0 0 255 255 73;dma 13 14 {BITMAP.hex()};"
 
     def original(x, y):
         return bit(x - 13, y - 14) if 13 <= x < 21 and 14 <= y < 22 else 73
@@ -200,21 +200,21 @@ def test_dma_and_overlapping_blit(machine):
 
 def test_child_process_graphics(machine):
     # A user program fills the inclusive square (48, 48)..(64, 64).
-    fill = r'~write p "0\X\A"@\B\C_-\FH;run p;vga 48 48;vga 64 64;vga 65 65;'
+    fill = r'$write p "0\X\A"@\B\C_-\FH;run p;vga 48 48;vga 64 64;vga 65 65;'
     assert run(machine, fill)[0] == "OK | 255 | 255 | 0"
     # Copy from the child's lower-right corner towards the top left.
-    blit = r'~write p "B\X\A"2\B\C"8r\D\Y\LH;vga 66 66 45;run p;vga 50 50;'
+    blit = r'$write p "B\X\A"2\B\C"8r\D\Y\LH;vga 66 66 45;run p;vga 50 50;'
     assert run(machine, blit)[0] == "OK | OK | 45"
 
 
 def test_repaint_after_bitmap_transfer(machine):
-    program = f"~dma 0 0 {BITMAP.hex()};blit 0 0 248 248 8 8;wall ffffffffffffffff;vga 255 255;"
+    program = f"$dma 0 0 {BITMAP.hex()};blit 0 0 248 248 8 8;wall ffffffffffffffff;vga 255 255;"
     assert run(machine, program, expected_frame=lambda x, y: 255)[0] == "OK | OK | OK | 255"
 
 
 def test_graphics_errors(machine):
     for cmd in ("wall 0123", "dma 1 2 0123456789abcdef0", "fill 0 1 2 3", "blit 1 2 3 4 x 6"):
-        assert run(machine, f"~{cmd};")[0] == "ERR"
+        assert run(machine, f"${cmd};")[0] == "ERR"
     for cmd in (
         "wall 0123456789abcdeZ",
         "dma 249 0 0123456789abcdef",
@@ -225,4 +225,4 @@ def test_graphics_errors(machine):
         "blit 250 0 0 0 8 1",
         "blit 0 0 0 250 1 8",
     ):
-        assert run(machine, f"~{cmd};")[0] == "[RANGE]"
+        assert run(machine, f"${cmd};")[0] == "[RANGE]"

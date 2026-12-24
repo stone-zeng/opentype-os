@@ -45,7 +45,7 @@ def test_color_glyphs_are_selected_by_shaping(color_font: TTFont) -> None:
     data = font_data(FONT)
     font = hb.Font(hb.Face(data))  # type: ignore
     buffer = hb.Buffer()  # type: ignore
-    buffer.add_str("~write p -OH;run p;")
+    buffer.add_str("$write p -OH;run p;")
     buffer.guess_segment_properties()
     hb.shape(font, buffer, {"calt": False})  # type: ignore
     selected = [color_font.getGlyphName(info.codepoint) for info in buffer.glyph_infos]

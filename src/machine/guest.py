@@ -18,6 +18,12 @@ class ShellImage(Image):
     def __init__(self) -> None:
         super().__init__()
         self.output_roles: dict[int, OutputTag] = {}
+        self.lines: dict[int, str] = {}
+
+    def puts(self, text: str) -> None:
+        """Emit one inline, NUL-terminated line of ROM text."""
+        self.lines[len(self.code)] = text
+        self.emit(";" + text + "\0")
 
     def emit_output(self, code: str, role: OutputRole, characters: str) -> None:
         """Record the final output instruction without changing the bytecode."""
@@ -31,7 +37,6 @@ def assemble() -> ShellImage:
     sh = ShellImage()
     emit, label, jump = sh.emit, sh.mark, sh.branch
 
-    # Skip an inline help string. Its first character is at file offset BASE+3.
     commands = (
         "ls",
         "pwd",
@@ -47,7 +52,12 @@ def assemble() -> ShellImage:
         "exit",
     )
     jump("J", "input")
-    emit(" ".join(commands) + "|")
+    # Use the three existing help blocks so programs that patch the shell
+    # still find its input loop and arithmetic instructions at the same PCs.
+    label("help")
+    sh.puts("Files   ls;write f hi;cat f;")
+    sh.puts("Math    mul 13 12;")
+    jump("J", "help_video")
 
     # Read one whole line. NUL separates the filename and payload, so keep a
     # second NUL after short lines, including an argument-less "write name".
@@ -123,13 +133,9 @@ def assemble() -> ShellImage:
     label("exit")
     emit("H")
 
-    label("help")
-    emit("GB)>>>")
-    label("help_byte")
-    emit("@=|")
-    jump("T", "more_help")
-    emit("E>")
-    jump("J", "help_byte")
+    label("help_video")
+    sh.puts("Video   vga;")
+    jump("J", "help_glyph")
 
     label("echo")
     emit("`")
@@ -402,11 +408,6 @@ def assemble() -> ShellImage:
     jump("T", "root_end")
     jump("J", "dots")
     graphics(sh)
-    # Extend help at the end of the image to preserve ROM patch addresses.
-    label("help_end")
-    for c in " bye cls":
-        emit('"' + c + "E")
-    jump("J", "newline")
     return sh
 
 
@@ -906,7 +907,6 @@ def arithmetic(sh: ShellImage) -> None:
     label("number_return")
     emit("~")
 
-    label("more_help")
-    for c in " add sub mul":
-        emit('"' + c + "E")
-    jump("J", "help_end")
+    label("help_glyph")
+    sh.puts("Glyph   new A;row 4 .######.;show;")
+    jump("J", "input")
