@@ -40,7 +40,7 @@ def test_woff2_matches_ttf(source) -> None:
         for name in (
             "radar.cursor0",
             "radar.signal0",
-            "video.pixel.ui.white",
+            "video.pixel.ui.mint",
             "video.vector.ui.mint",
         ):
             expected = original["gvar"].variations[name]

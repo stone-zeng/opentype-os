@@ -2,12 +2,15 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
+from ... import ROOT
 from ...font.color import rgba
-from . import controls, patterns
-from .codec import TIME_MAX, encode_layer, pixel_layers
+from . import controls, patterns, trace
+from .codec import outline, pixel_layers, select_frames
 
 
 @dataclass(frozen=True)
@@ -20,13 +23,15 @@ class Clip:
 
     mode: str
     palette: Mapping[str, str]
-    ink: str
+    ink: str | tuple[str, ...]
     frame: Callable[[int], dict[str, list]]
     count: int = 48
     fps: int = 12
+    title: str = ""
+    source: Path | None = None
 
     def __post_init__(self):
-        if not 1 <= self.count <= TIME_MAX + 1 or self.fps <= 0:
+        if not 1 <= self.count <= (1 << 14) or self.fps <= 0:
             raise ValueError("a clip needs a positive frame rate and a valid TIME range")
 
     @classmethod
@@ -35,10 +40,35 @@ class Clip:
         return cls("pixel", palette, ink, lambda i: pixel_layers(rows(i)), count, fps)
 
 
-CLIPS = {
-    "p": Clip.pixels(patterns.PIXEL_PALETTE, patterns.PIXEL_INK, patterns.pixel_frame),
-    "v": Clip("vector", patterns.VECTOR_PALETTE, patterns.VECTOR_INK, patterns.vector_frame),
-}
+def load_clips(assets: Path):
+    clips = {
+        "p": Clip.pixels(patterns.PIXEL_PALETTE, patterns.PIXEL_INK, patterns.pixel_frame, count=1),
+        "v": Clip(
+            "vector", patterns.VECTOR_PALETTE, patterns.VECTOR_INK, patterns.vector_frame, count=1
+        ),
+    }
+    for key, file, title, palette, ink in (
+        ("p", "bad-apple.mp4", "Bad Apple!!", {"black": "000000"}, ("black",)),
+        ("v", "naiwa.mp4", "奶蛙大笑", trace.PALETTE, trace.INK),
+    ):
+        path = assets / file
+        if path.is_file():
+            mode = clips[key].mode
+            movie = trace.Movie(path, mode)
+            clips[key] = Clip(
+                mode,
+                {"paper": "ffffff", **palette},
+                ink,
+                movie,
+                movie.count,
+                movie.fps,
+                title,
+                path,
+            )
+    return clips
+
+
+CLIPS = load_clips(ROOT / "assets")
 
 
 class Player:
@@ -57,41 +87,84 @@ class Player:
         return [c.action(rules, [c.A, screen])]
 
     def scanout(self, video):
-        screens = {}
+        screens, timelines = {}, {}
         for key, clip in CLIPS.items():
-            board = self._install(video, clip)
-            screens[self.starts[ord(key)]] = [video.margin, board]
+            ui = self._controls(video, clip)
+            marker = video.cpu.g("video.select." + clip.mode)
+            screens[self.starts[ord(key)]] = [video.margin, ui, marker]
+            timelines[clip.mode] = self._install(video, clip)
         video.cpu.multi(screens)
+        self.selections = select_frames(video.cpu, timelines)
 
-    def _install(self, video, clip):
-        """Paint all moving layers in one COLR glyph with a composite fallback."""
-        name = "video." + clip.mode
+    def _controls(self, video, clip):
+        name = f"video.{clip.mode}.ui"
         mono = TTGlyphPen(video.outlines)
         layers = []
+        start = controls.layers(clip.mode, clip.fps, 0)
+        end = controls.layers(clip.mode, clip.fps, 1)
+        for key, color in controls.PALETTE.items():
+            layer = video.cpu.g(f"{name}.{key}", internal=False)
+            glyph = outline(start[key], video.top(0))
+            video.outlines[layer] = glyph
+            if start[key] != end[key]:
+                final = outline(end[key], video.top(0))
+                deltas = list(final.coordinates - glyph.coordinates) + [(0, 0)] * 4
+                self.variations[layer] = [TupleVariation({"TIME": (0, 1, 1)}, deltas)]
+            if key in controls.INK:
+                mono.addComponent(layer, (1, 0, 0, 1, 0, 0))
+            layers.append((layer, len(video.colors)))
+            video.colors.append(rgba(color))
+        video.cpu.g(name, internal=False)
+        video.outlines[name] = mono.glyph()
+        video.layers[name] = layers
+        return name
 
-        def paint(group, frames, palette, ink, top):
-            for key, value in palette.items():
-                paths = [frame.get(key, ()) for frame in frames]
-                if not any(paths):
+    def _install(self, video, clip):
+        """Store each distinct drawing once, sharing the pixel ink with COLR."""
+        top = video.top(0) - 1400
+        palette = {}
+        for key, color in clip.palette.items():
+            palette[key] = len(video.colors)
+            video.colors.append(rgba(color))
+        background = []
+        if "paper" in palette and clip.source is not None:
+            paper = video.cpu.g("video.paper", internal=False)
+            video.outlines[paper] = outline([[(0, 0), (128, 0), (128, 96), (0, 96)]], top)
+            background.append((paper, palette["paper"]))
+
+        seen, timeline = {}, []
+        for i in range(clip.count):
+            paths = clip.frame(i)
+            drawing = {
+                key: outline(contours, top)
+                for key, contours in paths.items()
+                if key in palette or key == "mono"
+            }
+            signature = tuple((key, glyph.compile(None)) for key, glyph in drawing.items())
+            if signature in seen:
+                timeline.append(seen[signature])
+                continue
+            name = video.cpu.g(f"video.{clip.mode}.frame{i}", width=12800, internal=False)
+            seen[signature] = name
+            timeline.append(name)
+            ink = [key for key in palette if key in clip.ink and key in drawing]
+            if "mono" in drawing:
+                video.outlines[name] = drawing["mono"]
+            elif len(ink) == 1:
+                video.outlines[name] = drawing[ink[0]]
+            else:
+                video.outlines[name] = outline([path for key in ink for path in paths[key]], top)
+            layers = background.copy()
+            for key, index in palette.items():
+                if key not in drawing:
                     continue
-                glyph = video.cpu.g(f"{name}.{group}.{key}", internal=False)
-                outline, motion = encode_layer(paths, top)
-                video.outlines[glyph] = outline
-                if motion:
-                    self.variations[glyph] = motion
-                if key in ink:
-                    mono.addComponent(glyph, (1, 0, 0, 1, 0, 0))
-                layers.append((glyph, len(video.colors)))
-                video.colors.append(rgba(value))
-
-        frames = [clip.frame(i) for i in range(clip.count)]
-        paint("image", frames, clip.palette, clip.ink, video.top(0) - 1400)
-        bars = [
-            controls.layers_for_frame(clip.mode.upper(), i, clip.count, clip.fps)
-            for i in range(clip.count)
-        ]
-        paint("ui", bars, controls.PALETTE, controls.INK, video.top(0))
-        board = video.cpu.g(name, width=12800, internal=False)
-        video.outlines[board] = mono.glyph()
-        video.layers[board] = layers
-        return board
+                if drawing[key] is video.outlines[name]:
+                    layer = name
+                elif paths[key]:
+                    layer = video.cpu.g(f"{name}.{key}", internal=False)
+                    video.outlines[layer] = drawing[key]
+                else:
+                    continue
+                layers.append((layer, index))
+            video.layers[name] = layers
+        return timeline

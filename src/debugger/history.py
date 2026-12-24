@@ -9,7 +9,7 @@ from fontTools.varLib import featureVars
 ALL = 33
 
 
-def install(font: TTFont) -> None:
+def install(font: TTFont, extra=()) -> None:
     """Select one or both rvrn lookups, sharing the entire machine across axes."""
     gsub = font["GSUB"].table
     features = gsub.FeatureList.FeatureRecord
@@ -44,6 +44,7 @@ def install(font: TTFont) -> None:
     for s, budget in steps:
         select([s], [budget])
     feature.LookupListIndex = []
+    selections.extend(extra)
     gsub.Version = 0x00010001
     gsub.FeatureVariations = featureVars.buildFeatureVariations(selections)
 

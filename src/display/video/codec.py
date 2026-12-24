@@ -1,10 +1,11 @@
 """Convert video frames to layered TrueType outlines and TIME variations."""
 
 from collections import defaultdict
-from itertools import groupby
+from itertools import groupby, pairwise
+from math import isqrt
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib.tables.TupleVariation import TupleVariation
+from fontTools.varLib import featureVars
 
 TIME_MAX = 1000
 _F2DOT14 = 1 << 14
@@ -35,8 +36,8 @@ def pixel_layers(rows):
 
 def time_windows(samples):
     """Map frames or VM replay checkpoints to inclusive normalized TIME ranges."""
-    if not 1 <= len(samples) <= TIME_MAX + 1:
-        raise ValueError("timeline must fit the integer TIME axis")
+    if not 1 <= len(samples) <= _F2DOT14:
+        raise ValueError("timeline must fit the normalized TIME axis")
     start = 0
     for sample, run in groupby(samples):
         end = start + sum(1 for _ in run)
@@ -46,74 +47,89 @@ def time_windows(samples):
         start = end
 
 
-def encode_layer(frames, top):
-    """Encode contours as a glyph and stepwise TIME variations.
+def select_frames(cpu, timelines: dict[str, list[str]]) -> dict[int, tuple[int, ...]]:
+    """Register frame lookups and return their relative feature indices by time.
 
-    Slots are grouped by segment type, so missing or changed contours can be
-    collapsed to a point without changing TrueType point topology. Boundaries
-    transition in one F2Dot14 unit, the narrowest representable axis interval.
+    Create cpu.g("video.select." + mode) markers first and call after the rlig
+    scanout that emits them. Feature indices survive assembler lookup remapping.
     """
-    if not frames:
-        raise ValueError("at least one frame is required")
+    if set(timelines) != {"pixel", "vector"}:
+        raise ValueError("expected pixel and vector timelines")
+    if any(not 1 <= len(frames) <= _F2DOT14 for frames in timelines.values()):
+        raise ValueError("timeline must fit the normalized TIME axis")
+    a = cpu.a
+    base = len(a.features.get("rclt", ()))
+    events = defaultdict(dict)
+    for mode in ("pixel", "vector"):
+        frames = timelines[mode]
+        indices = {name: i for i, name in enumerate(dict.fromkeys(frames))}
+        radix = isqrt(len(indices) - 1) + 1
+        marker = cpu.g("video.select." + mode)
+        groups = [
+            cpu.g(f"video.select.{mode}.{i}") for i in range((len(indices) + radix - 1) // radix)
+        ]
+        offset = len(a.features.get("rclt", ()))
+        for group in groups:
+            a.single({marker: group}, tag="rclt")
+        for slot in range(radix):
+            mapping = {
+                groups[index // radix]: frame
+                for frame, index in indices.items()
+                if index % radix == slot
+            }
+            a.single(mapping, tag="rclt")
+        for left, _, frame in time_windows(frames):
+            index = indices[frame]
+            events[left][mode] = (offset + index // radix, offset + len(groups) + index % radix)
+    current = {}
+    selections = {}
+    for left, changes in sorted(events.items()):
+        current.update(changes)
+        selections[left] = (*range(base), *current["pixel"], *current["vector"])
+    return selections
 
-    grouped = []
-    counts = defaultdict(int)
-    for frame in frames:
-        groups = defaultdict(list)
-        for contour in frame:
-            if len(contour) < 2 or len(contour[0]) != 2:
-                raise ValueError("contours need a starting point and at least one segment")
-            signature = tuple(len(segment) for segment in contour[1:])
-            if any(length not in (2, 4) for length in signature):
-                raise ValueError("segments must be lines or quadratic curves")
-            groups[signature].append(contour)
-        for signature, contours in groups.items():
-            counts[signature] = max(counts[signature], len(contours))
-        grouped.append(groups)
 
-    slots = [
-        (signature, index) for signature in sorted(counts) for index in range(counts[signature])
-    ]
-
-    def coordinates(groups):
-        result = []
-        for signature, index in slots:
-            contours = groups.get(signature, ())
-            if index < len(contours):
-                for segment in contours[index]:
-                    result.extend(
-                        (round(segment[j] * 100), round(top - segment[j + 1] * 100))
-                        for j in range(0, len(segment), 2)
-                    )
-            else:
-                result.extend([(0, top)] * (1 + sum(length // 2 for length in signature)))
-        return result
-
-    masters = [coordinates(groups) for groups in grouped]
-    base = masters[0]
-    # Preserve each slot's closing point even when the first frame is blank.
-    pen = TTGlyphPen(None, outputImpliedClosingLine=True)
-    points = iter(base)
-    for signature, _ in slots:
-        pen.moveTo(next(points))
-        for length in signature:
-            if length == 2:
-                pen.lineTo(next(points))
-            else:
-                pen.qCurveTo(next(points), next(points))
-        pen.closePath()
-    glyph = pen.glyph()
-
-    variations = []
-    for left, last, master in time_windows(masters):
-        if master == base:
+def playback_variations(font, selections: dict[int, tuple[int, ...]]):
+    """Build TIME variations after assembler lookup indices have been remapped."""
+    features = font["GSUB"].table.FeatureList.FeatureRecord
+    index = next(i for i, record in enumerate(features) if record.FeatureTag == "rclt")
+    feature = features[index].Feature
+    lookups = feature.LookupListIndex
+    feature.LookupListIndex = [lookups[i] for i in selections[0]]
+    axis = next(i for i, entry in enumerate(font["fvar"].axes) if entry.axisTag == "TIME")
+    boundaries = [*sorted(selections), _F2DOT14]
+    records = []
+    for left, end in pairwise(boundaries):
+        # Leave the default selection in FeatureList. Sharing it with a
+        # variation would put its Offset16 target beyond the packed LookupList.
+        if selections[left] == selections[0]:
             continue
-        deltas = [(x - bx, y - by) for (x, y), (bx, by) in zip(master, base, strict=True)]
-        deltas += [(0, 0)] * 4
-        # Two complementary tents add to a plateau over the frame interval.
-        start, end = left / _F2DOT14, last / _F2DOT14
-        rise = ((left - 1) / _F2DOT14, start, end)
-        fall = (start, end, min(1, (last + 1) / _F2DOT14))
-        variations.append(TupleVariation({"TIME": rise}, deltas))
-        variations.append(TupleVariation({"TIME": fall}, deltas))
-    return glyph, variations
+        high = end - 1 if end < _F2DOT14 else end
+        condition = featureVars.buildConditionTable(axis, left / _F2DOT14, high / _F2DOT14)
+        substitute = featureVars.buildFeatureTableSubstitutionRecord(
+            index, [lookups[i] for i in selections[left]]
+        )
+        records.append(featureVars.buildFeatureVariationRecord([condition], [substitute]))
+    return records
+
+
+def outline(paths, top):
+    """Draw one frame's line and quadratic paths as a static TrueType glyph."""
+    pen = TTGlyphPen(None, outputImpliedClosingLine=True)
+
+    def point(segment, offset=0):
+        return round(segment[offset] * 100), round(top - segment[offset + 1] * 100)
+
+    for path in paths:
+        if len(path) < 2 or len(path[0]) != 2:
+            raise ValueError("contours need a starting point and at least one segment")
+        pen.moveTo(point(path[0]))
+        for segment in path[1:]:
+            if len(segment) == 2:
+                pen.lineTo(point(segment))
+            elif len(segment) == 4:
+                pen.qCurveTo(point(segment), point(segment, 2))
+            else:
+                raise ValueError("segments must be lines or quadratic curves")
+        pen.closePath()
+    return pen.glyph()

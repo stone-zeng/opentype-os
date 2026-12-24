@@ -36,13 +36,9 @@ The [radar](../src/display/games/radar.py) uses the low six bits of the mixed se
 
 ## Video players
 
-The guest checks the full argument of `play pixel` or `play vector` before passing `p` or `v` in register A to the `\h` display instruction. Each player occupies the same screen as the games. It draws a 128 × 96 image between two control bars, using a composite glyph in monochrome and ordered COLR layers in color.
+At build time the [player](../src/display/video/__init__.py) samples each clip on a 128 × 96 canvas. `Clip.pixels` merges matching runs on adjacent rows into rectangles. Vector frames supply quadratic outlines grouped by color. Identical frames share a glyph, with COLR layers for color.
 
-[`Clip`](../src/display/video/__init__.py) supplies frames by index at build time. `Clip.pixels` accepts rows of palette indices. The [encoder](../src/display/video/codec.py) merges matching runs on adjacent rows into rectangles. Vector frames supply closed contours grouped by palette key, starting with a point and continuing with line endpoints or quadratic control and endpoint pairs. Missing contours collapse to a point so the number and types of points stay constant across frames.
-
-The host advances `TIME` from 0 to 1000. The encoder gives each frame a range of axis values and uses complementary `gvar` deltas to hold its shape across that range. The endpoint selects the final frame. The current calibration cards stay still while the frame counter and progress bar advance.
-
-For future VM recordings, `time_windows` can also group a sequence of `(HIST, STEP)` checkpoints from the same command line. Playing such a recording would require selecting a checkpoint before the VM runs. The current player changes outlines only. The shell cannot yet create, store or replay user recordings.
+As the host advances `TIME`, GSUB selects a group and then a frame glyph within it. Only the progress bar uses `gvar`. Debugger replay takes precedence, so changing `HIST` or `STEP` selects the first frame.
 
 ## QR codes
 

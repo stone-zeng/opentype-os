@@ -33,13 +33,13 @@ _FONT = {
     "T": ("111", "010", "010", "010", "010"),
     "V": ("101", "101", "101", "101", "010"),
     "X": ("101", "101", "010", "101", "101"),
-    "/": ("001", "001", "010", "100", "100"),
     " ": ("000",) * 5,
 }
 
 
-def layers_for_frame(title: str, frame: int, count: int, fps: int) -> dict[str, list]:
-    """Return colored contours in screen coordinates; frame is zero based."""
+def layers(mode: str, fps: int, progress: float) -> dict[str, list]:
+    """Return compatible control contours for either end of the TIME axis."""
+    title = mode.upper()
     layers = {name: [] for name in PALETTE}
 
     def rect(layer, x, y, width, height):
@@ -65,15 +65,11 @@ def layers_for_frame(title: str, frame: int, count: int, fps: int) -> dict[str, 
     text("mint", f"{fps} FPS", 128 - 5 - len(f"{fps} FPS") * 4 + 1, 5)
 
     layers["mint"].append([(6, 115), (6, 123), (12, 119)])
-    # A thin outlined track remains visible when rendered in monochrome.
-    label = f"{frame + 1:02d}/{count:02d}"
-    left = 123 - (len(label) * 4 - 1)
-    width = left - 28
-    rect("track", 18, 118, width, 1)
-    rect("track", 18, 121, width, 1)
+    # Keep the progress contour even at zero width for compatible masters.
+    rect("track", 18, 118, 105, 1)
+    rect("track", 18, 121, 105, 1)
     rect("track", 18, 119, 1, 2)
-    rect("track", 17 + width, 119, 1, 2)
-    progress = frame / max(1, count - 1)
-    rect("mint", 19, 119, (width - 2) * progress, 2)
-    text("white", label, left, 117)
+    rect("track", 122, 119, 1, 2)
+    end = 19 + 103 * max(0, min(1, progress))
+    layers["mint"].append([(19, 119), (end, 119), (end, 121), (19, 121)])
     return layers

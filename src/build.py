@@ -1,18 +1,21 @@
 """Build the OpenType OS font and its native GSUB machine."""
 
 import argparse
+import json
 from importlib import reload
 from pathlib import Path
 from shutil import copyfile
 
 from fontTools.fontBuilder import FontBuilder
+from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 from . import ROOT
 from .debugger import history
 from .display import gpos
 from .display.framebuffer import Framebuffer
-from .display.video.codec import TIME_MAX
+from .display.video import CLIPS
+from .display.video.codec import TIME_MAX, playback_variations
 from .font import color, outlines
 from .machine import native
 
@@ -34,6 +37,10 @@ def setup_glyphs(font: FontBuilder, video: Framebuffer) -> None:
     components.update(outlines.load(outlines.BOLD_SOURCE, bold=True, chars=command_chars))
     for name in components:
         assembler.glyph(name, width=outlines.ADVANCE, internal=False)
+    # post 2.0 reserves the first 258 name indices, even for unused names.
+    names = assembler.glyphs.keys() - set(standardGlyphOrder)
+    if len(assembler.glyphs) > 65535 or len(names) + len(standardGlyphOrder) > 65536:
+        raise ValueError("Glyph or post name limit exceeded. Reduce the video frame rate.")
     font.setupGlyphOrder(list(assembler.glyphs))
     font.setupCharacterMap(native.cmap)
     glyphs: dict[str, Glyph] = dict(components)
@@ -61,7 +68,7 @@ def setup_glyphs(font: FontBuilder, video: Framebuffer) -> None:
             glyph = video.outlines[name]
             glyph.recalcBounds(glyphs)
             glyphs[name] = glyph
-            metrics[name] = (width, glyph.xMin)
+            metrics[name] = (width, getattr(glyph, "xMin", 0))
             continue
         if name in video.rects or name in video.layers:
             glyphs[name] = video.outline(name)
@@ -145,7 +152,7 @@ def build_font() -> tuple[FontBuilder, Framebuffer]:
     font.setupPost(isFixedPitch=1)
     font.setupMaxp()
     assembler.install(font.font)
-    history.install(font.font)
+    history.install(font.font, playback_variations(font.font, video.player.selections))
     gpos.install(video, font.font)
     if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
         raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
@@ -174,6 +181,13 @@ def build(*, woff2: bool = True) -> None:
     setup_names(font, "OpenType OS Color", "OpenTypeOSColor-Regular")
     video.install_color(font)
     save(font, COLOR_OUTPUT, woff2=woff2)
+    clips = {
+        clip.mode: {"count": clip.count, "fps": clip.fps, "title": clip.title or clip.mode.upper()}
+        for clip in CLIPS.values()
+    }
+    (OUTPUT.parent / "video.js").write_text(
+        f"window.videoClips = {json.dumps(clips, ensure_ascii=False)};\n", encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

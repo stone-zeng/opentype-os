@@ -148,15 +148,15 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 | `dma x y hex` | Draw an 8 × 8 bitmap. |
 | `wall hex` | Scale an 8 × 8 bitmap to fill the screen. |
 | `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
-| `play pixel` | Show the pixel player calibration screen. |
-| `play vector` | Show the vector player calibration screen. |
+| `play pixel` | Play *Bad Apple!!* in black and white pixels. |
+| `play vector` | Play *Laughing Naiwa* as vector outlines. |
 | `game radar [seed]` | Move the crosshair with `CURX` and `CURY` to find the treasure. |
 | `game bow [seed]` | Adjust range with `CURX` and arc height with `CURY` to shoot through the ring and hit the bullseye. |
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
 
 Both games accept a nonnegative decimal seed (default `0`). Radar layouts repeat every 64 seeds and archery layouts every 65,536.
 
-The players use static 128 × 96 calibration cards. Move `TIME` from 0 to 1000 to step through all 48 positions, from frame 1 to frame 48. At 12 fps the test takes four seconds. The host supplies the clock. No movies are bundled, and the shell does not yet support creating clips or recording the VM.
+Leave `HIST` and `STEP` at their defaults and advance `TIME` from 0 to 1000 in the host. Fractional values are supported. Both clips play at 10 fps without sound.
 
 ### Glyphs and typesetting
 

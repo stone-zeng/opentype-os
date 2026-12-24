@@ -36,12 +36,12 @@ $write greeting hello;cat greeting;
 - `$glyph A 183C66667E666600;type A\A;show A;`——创建像素 `A`，将其与原始字符形（glyph）并排显示，并展示放大预览。反斜杠用于选取原始字符形。
 - `$write p ++++++++[>++++++++<-]>+.;bf p;`——写入并运行输出 `A` 的 Brainfuck 程序。
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;`——绘制爱心并将其复制到屏幕另一位置。
-- `$play pixel;` 或 `$play vector;`——显示像素或矢量播放器的校准画面。
+- `$play pixel;` 播放像素版《Bad Apple!!》，`$play vector;` 播放矢量版「奶蛙大笑」。
 - `$qr https://github.com/stone-zeng/opentype-os;`——显示本仓库的二维码。
 - `$game radar 42;`——用 `CURX` 和 `CURY` 移动光标寻找宝藏。
 - `$game bow 42;`——调节射程和弧高，让箭穿过金环、射中靶心。
 
-[视频播放器](docs/display.zh.md#视频播放器)仍在开发中。调节 `TIME` 轴（0–1000）可以看到帧号和进度条变化，校准图保持静止。
+构建前可将 `bad-apple.mp4` 和 `naiwa.mp4` 放入 `assets/`。缺少素材时，对应的[播放器](docs/display.zh.md#视频播放器)显示校准图。
 
 每次编辑均从初始状态重放整行输入；光标和复制所得文本仍对应原始输入。显示区域需预留 16 行（每行 1.3 em）的高度和 28.8 em 的宽度，包含图形区域时需 42.8 em 宽度。关闭 `calt` 字体特性可切换为紧凑单行视图。
 
