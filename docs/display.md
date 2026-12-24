@@ -1,0 +1,37 @@
+# Display implementation
+
+The display is built from glyph substitutions and positioning lookups. The machine stores terminal output, pixels and pending transfers in the shaping buffer; there is no external graphics API. [`src/display/framebuffer.py`](../src/display/framebuffer.py) connects these devices to the machine, and [`src/build.py`](../src/build.py) installs their outlines and positioning tables in both font variants.
+
+## Terminal
+
+[`src/display/terminal.py`](../src/display/terminal.py) turns the input history and output records into a 48-column, 16-row view when `calt` is enabled. It indexes surviving input and output records from the end of each stream, pairs commands with their replies, and reserves rows for wrapped output and diagnostics. Rows outside the last screenful are clipped. The terminal leaves two columns for the prompt, so a reply wraps after 46 characters. A long QR command has a separate continuation path because its argument is streamed rather than held in the ordinary command buffer.
+
+The resulting text is not arranged by inserting actual line breaks. Each visible character becomes a zero-advance ink glyph associated with a cell base. A GPOS mark-to-base lookup attaches the ink at the cell's column and row offset; row spacing is 1,300 font units. One width glyph reserves the terminal's horizontal extent. This also lets debugger views reuse the same cell grid. Without `calt`, the compact display remains on one line.
+
+## Framebuffer and transfers
+
+The framebuffer is 256 × 256 pixels in RGB332. Both fonts keep the same color indices in their state. The color font maps them to COLR layers; the monochrome font uses a brightness threshold to choose foreground ink or an empty outline.
+
+Storing every pixel separately would make even a blank screen expensive. VRAM therefore starts as groups of 16 columns. A cold column represents 16 uniform vertical bars, each 16 pixels high. A write opens only the columns and bars it needs; a nonuniform bar expands into individual pixel glyphs. Full-screen clears replace the screen with a compact representation. Rectangle fills keep unaffected portions packed where possible and expand partial boundary bars.
+
+The CPU dispatches display instructions through a shared service. An I/O wait preserves the caller's state while a transfer is completed between scheduler passes. Bulk updates are flushed before another process can touch VRAM. `src/display/blitter.py` validates the source and destination rectangles, opens the affected columns and copies from a snapshot so overlapping rectangles work. Transfers are limited to 16 × 16 pixels. Bitmap DMA in `dma.py` validates and transfers 8 × 8 hexadecimal bitmaps, transposes rows into columns, and uses the same column-opening machinery for drawing.
+
+At scanout, each column advances by one pixel pitch. GPOS positions packed bars and expanded pixels vertically. A separate margin puts the graphics area beside the terminal. The state representation, drawing commands and positioning are shared by the monochrome and color outputs; only the outlines and color layers differ.
+
+## Glyph editor and typesetting
+
+`src/display/editor.py` implements an 8 × 8 draft for each process. The draft is allocated on first use immediately before that process's RAM. A monochrome draft holds 16 nibbles. A second plane and palette fields are allocated when needed for color or two-master editing. Transformations operate on the draft's registers, including flips, shifts and individual pixel or row edits.
+
+The on-disk monochrome form is 16 hexadecimal characters. `paint_codec.py` encodes a color or two-master draft in 29 bytes: a marker, six palette or mode characters, and two packed planes using a 64-character alphabet. `paint_dma.py` handles transfers between this representation, RAM and display output. Validation occurs before the encoded data is used; ordinary text files can therefore fall back to normal typesetting.
+
+The single guest-defined axis is session state maintained by `axis.py`, separate from the font's `HIST` and `STEP` debugging axes. For two-master glyphs, `paint.py` decodes the planes and uses the selected interpolation level to choose pixel outlines. Partial pixels can grow from a shared neighboring edge; isolated changing pixels grow from their centers. The chosen level is captured with output, so changing the session axis does not alter earlier output. The same data can be drawn inline or as a large preview.
+
+## QR codes
+
+`src/display/qr/` implements a fixed version 4-L, mask 0 QR symbol. The shell streams 1–78 printable ASCII characters directly from the input FIFO. Length is checked before the display is replaced, and the terminating delimiter remains available to the shell.
+
+`encoding.py` packs the payload in byte mode into 80 data bytes and computes 20 Reed–Solomon parity bytes with GSUB lookups. `format.py` defines the finite field and fixed module layout. During scanout, each codeword becomes a base with eight anchors; black or white marks are attached at the corresponding module positions. Fixed modules and the quiet zone are drawn separately, with non-overlapping regions so COLR paint order does not obscure data modules.
+
+## Tests
+
+The display tests in `tests/display/` exercise terminal layout, framebuffer operations, bitmap and color editing, interpolation, typesetting and QR output. They shape text using the generated fonts, so they test the emitted OpenType behavior as well as the Python-side helpers.
