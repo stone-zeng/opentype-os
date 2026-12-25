@@ -1,4 +1,4 @@
-"""Integer reference for the four-head, ternary-output font encoder."""
+"""Integer references for the four-head GSUB encoder and eight-head TrueType decoder."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +18,18 @@ SOURCES = ASCII_COUNT + 3 * CONTEXT_SIZE
 # Relative to the last token, with a distinct four-head weight pattern at each distance.
 POSITION_WEIGHTS = 1 + ((np.array([1, 2, 4, 8, 3, 6, 12, 9])[:, None] >> np.arange(HEADS)) & 1)
 MAX_SUM = 4 * (CONTEXT_SIZE + int(POSITION_WEIGHTS.sum(axis=0).max()))
+
+
+def context_ids(trits) -> np.ndarray:
+    """Encode the six ternary digits as distinct keys in 0..17, preserving order."""
+    trits = np.asarray(trits)
+    if (
+        trits.shape != (CONTEXT_SIZE,)
+        or trits.dtype.kind not in "iu"
+        or not np.isin(trits, [-1, 0, 1]).all()
+    ):
+        raise ValueError("expected six ternary context values")
+    return 3 * np.arange(CONTEXT_SIZE) + trits.astype(np.int64) + 1
 
 
 @dataclass(frozen=True)
@@ -73,14 +85,7 @@ class CompactEncoder:
         ids = tokenizer.encode(text, CHUNK_SIZE)
         if not ids:
             raise ValueError("empty chunks preserve the prior state")
-        trits = np.asarray(trits)
-        if (
-            trits.shape != (CONTEXT_SIZE,)
-            or trits.dtype.kind not in "iu"
-            or not np.isin(trits, [-1, 0, 1]).all()
-        ):
-            raise ValueError("expected six ternary context values")
-        context = ASCII_COUNT + 3 * np.arange(CONTEXT_SIZE) + trits.astype(np.int64) + 1
+        context = ASCII_COUNT + context_ids(trits)
         tokens = np.asarray(ids) - tokenizer.FIRST
         sources = np.concatenate((context, tokens))
         query = tokens[-1]
@@ -108,3 +113,86 @@ class CompactEncoder:
         for chunk in self.trace(text):
             trits = chunk.trits
         return trits
+
+
+# Decoder inputs 0..17 are the six ordered trits. BOS and ASCII occupy 18..113.
+# The readout uses rows 0..95 (BOS followed by printable ASCII), and emits EOS or ASCII.
+DEC_HEADS = 8
+KEY_DIM = 4
+MAX_OUTPUT = 16
+BOS_INDEX = 3 * CONTEXT_SIZE
+READOUT_ROWS = ASCII_COUNT + 1
+DEC_SOURCES = BOS_INDEX + READOUT_ROWS
+
+
+def history_weights(step: int) -> tuple[int, ...]:
+    """Bias attention toward the six context tokens and the two most recent inputs."""
+    return (2,) * CONTEXT_SIZE + (1,) * max(0, step - 1) + ((2, 4) if step else (4,))
+
+
+@dataclass(frozen=True)
+class DecodeStep:
+    sums: np.ndarray
+    code: int
+    token: int
+
+
+@dataclass(frozen=True)
+class CompactDecoder:
+    """Binary Q/K/V projections and a fused single-token FFN/greedy readout."""
+
+    queries: np.ndarray
+    keys: np.ndarray
+    values: np.ndarray
+    readout: np.ndarray
+
+    def __post_init__(self):
+        for name, shape in (
+            ("queries", (MAX_OUTPUT, READOUT_ROWS, DEC_HEADS, KEY_DIM)),
+            ("keys", (DEC_SOURCES, DEC_HEADS, KEY_DIM)),
+            ("values", (DEC_SOURCES, DEC_HEADS)),
+        ):
+            x = getattr(self, name)
+            if x.shape != shape or x.dtype != np.int8 or not np.all((x == -1) | (x == 1)):
+                raise ValueError(f"invalid binary decoder tensor: {name}")
+        if (
+            self.readout.shape != (READOUT_ROWS, 1 << DEC_HEADS)
+            or self.readout.dtype != np.uint8
+            or self.readout.min() < tokenizer.EOS
+            or self.readout.max() >= tokenizer.VOCAB
+        ):
+            raise ValueError("invalid decoder readout")
+
+    @classmethod
+    def load(cls, directory):
+        directory = Path(directory)
+        with np.load(directory / "decoder.npz", allow_pickle=False) as data:
+            if data["version"].item() != 1:
+                raise ValueError("unsupported compact decoder version")
+            if data["encoder"].item() != sha256(directory / "encoder.npz"):
+                raise ValueError("decoder and encoder weights do not match")
+            return cls(data["queries"], data["keys"], data["values"], data["readout"])
+
+    def step(self, trits, prefix: str) -> DecodeStep:
+        """Attend to the ordered context, BOS and all previous characters."""
+        context = context_ids(trits)
+        tokens = tokenizer.encode(prefix, MAX_OUTPUT - 1)
+        rows = [0, *(t - tokenizer.EOS for t in tokens)]
+        sources = np.concatenate((context, BOS_INDEX + np.array(rows)))
+        query = self.queries[len(tokens), rows[-1]]
+        scores = (query * self.keys[sources]).sum(axis=-1)
+        # Binary four-wide dot products are even. Multiplication by four makes
+        # exp2(score / sqrt(4)) integral. Normalization cannot change the sign.
+        weights = (1 << (2 + scores // 2)) * np.array(history_weights(len(tokens)))[:, None]
+        sums = (weights * self.values[sources]).sum(axis=0)
+        code = int((sums >= 0) @ (1 << np.arange(DEC_HEADS)))
+        return DecodeStep(sums, code, int(self.readout[rows[-1], code]))
+
+    def generate(self, trits) -> str:
+        text = ""
+        for _ in range(MAX_OUTPUT):
+            token = self.step(trits, text).token
+            if token == tokenizer.EOS:
+                break
+            text += tokenizer.decode([token])
+        return text

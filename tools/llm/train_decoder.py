@@ -1,0 +1,195 @@
+"""Train a binary-attention decoder on contexts from the frozen font encoder."""
+
+import argparse
+import math
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+from src import ROOT
+from src.llm import tokenizer
+from src.llm.artifacts import sha256
+from src.llm.compact import (
+    BOS_INDEX,
+    CONTEXT_SIZE,
+    DEC_HEADS,
+    KEY_DIM,
+    MAX_OUTPUT,
+    READOUT_ROWS,
+    CompactDecoder,
+    CompactEncoder,
+    context_ids,
+    history_weights,
+)
+from tools.llm.distill import ste
+from tools.llm.export import write_npz
+from tools.llm.train import load_data, restore_artifact
+
+
+def binary(x):
+    return ste(x.tanh(), torch.where(x >= 0, 1.0, -1.0))
+
+
+class BinaryDecoder(nn.Module):
+    """Causal attention with a binary bottleneck before the residual FFN."""
+
+    def __init__(self, model):
+        super().__init__()
+        c = model.config
+        if (
+            c.dec_dim,
+            c.dec_heads,
+            c.dec_key,
+            c.dec_value,
+            c.dec_ff,
+            c.context_size,
+            c.max_output,
+        ) != (384, 8, 4, 1, 1536, 6, 16):
+            raise ValueError("unsupported decoder layout")
+        d = model.decoder
+        self.embedding = nn.Parameter(
+            torch.cat(
+                (
+                    d.trit_embedding.weight,
+                    d.token_embedding.weight[1:2],
+                    d.token_embedding.weight[tokenizer.FIRST :],
+                )
+            ).detach()
+        )
+        self.position = nn.Parameter(d.position_embedding.weight[CONTEXT_SIZE:-1].detach().clone())
+        self.q = nn.Linear(384, DEC_HEADS * KEY_DIM, bias=False)
+        self.k = nn.Linear(384, DEC_HEADS * KEY_DIM, bias=False)
+        self.v = nn.Linear(384, DEC_HEADS, bias=False)
+        self.out = nn.Linear(DEC_HEADS, 384, bias=False)
+        self.ff1 = nn.Linear(384, 1536)
+        self.ff2 = nn.Linear(1536, 384)
+        self.lm = nn.Linear(384, READOUT_ROWS)
+
+    def projections(self):
+        x = F.rms_norm(self.embedding, (384,))
+        q = self.q(x[BOS_INDEX:])[None] + self.q(F.rms_norm(self.position, (384,)))[:, None]
+        k = self.k(x).reshape(-1, DEC_HEADS, KEY_DIM)
+        return (
+            binary(q.reshape(MAX_OUTPUT, READOUT_ROWS, DEC_HEADS, KEY_DIM)),
+            binary(k),
+            binary(self.v(x)),
+        )
+
+    def logits(self, row, bits):
+        x = self.embedding[BOS_INDEX + row] + self.out(bits)
+        x = F.rms_norm(x, (384,))
+        x = x + self.ff2(F.relu(self.ff1(x)))
+        return self.lm(F.rms_norm(x, (384,)))
+
+    def forward(self, sources, step, positions):
+        queries, keys, values = self.projections()
+        row = sources[torch.arange(len(step)), CONTEXT_SIZE + step] - BOS_INDEX
+        scores = (queries[step, row][:, None] * keys[sources]).sum(-1)
+        weights = torch.exp2(scores / math.sqrt(KEY_DIM)) * positions.unsqueeze(-1)
+        summed = (weights * values[sources]).sum(1)
+        bits = binary(3 * summed / weights.sum(1))
+        return self.logits(row, bits)
+
+    @torch.no_grad()
+    def freeze(self):
+        queries, keys, values = self.projections()
+        bits = 2 * ((torch.arange(256)[:, None] >> torch.arange(DEC_HEADS)) & 1).float() - 1
+        rows = torch.arange(READOUT_ROWS)[:, None]
+        logits = self.logits(rows, bits)
+        table = (logits.argmax(-1) + tokenizer.EOS).to(torch.uint8)
+        return CompactDecoder(
+            queries.to(torch.int8).numpy(),
+            keys.to(torch.int8).numpy(),
+            values.to(torch.int8).numpy(),
+            table.numpy(),
+        )
+
+
+def examples(encoder, rows):
+    """Teacher-forced prefixes, with masks excluding future input and padding."""
+    histories, steps, positions, targets = [], [], [], []
+    for item in rows:
+        context = context_ids(encoder.encode(item["prompt"]))
+        answer = tokenizer.encode(item["response"], MAX_OUTPUT)
+        history = [*context, BOS_INDEX]
+        for t, token in enumerate((answer + [tokenizer.EOS])[:MAX_OUTPUT]):
+            padding = [0] * (MAX_OUTPUT - 1 - t)
+            histories.append(history + padding)
+            positions.append([*history_weights(t), *padding])
+            targets.append(token - tokenizer.EOS)
+            steps.append(t)
+            history.append(BOS_INDEX + token - tokenizer.EOS)
+    return tuple(torch.tensor(x, dtype=torch.long) for x in (histories, steps, positions, targets))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--directory", type=Path, default=ROOT / "assets/llm")
+    parser.add_argument("--output", type=Path, default=ROOT / "build/llm/decoder.npz")
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    if args.epochs < 1:
+        parser.error("--epochs must be positive")
+    torch.set_num_threads(1)
+    torch.use_deterministic_algorithms(True)
+    torch.manual_seed(args.seed)
+    model, _ = restore_artifact(args.directory)
+    decoder = BinaryDecoder(model)
+    encoder = CompactEncoder.load(args.directory)
+    data = load_data(args.directory)
+    train = examples(encoder, data["train"])
+    valid = examples(encoder, data["validation"])
+    opt = torch.optim.AdamW(decoder.parameters(), lr=0.001)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.epochs)
+    best = float("inf")
+    for epoch in range(1, args.epochs + 1):
+        decoder.train()
+        for batch in torch.randperm(len(train[0])).split(512):
+            inputs, step, pos, target = (x[batch] for x in train)
+            loss = F.cross_entropy(decoder(inputs, step, pos), target)
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(decoder.parameters(), 1.0)
+            opt.step()
+        schedule.step()
+        decoder.eval()
+        with torch.no_grad():
+            logits = torch.cat(
+                [decoder(*items) for items in zip(*(v.split(512) for v in valid[:3]), strict=True)]
+            )
+            metric = F.cross_entropy(logits, valid[-1]).item()
+            print(
+                "epoch",
+                epoch,
+                "validation CE",
+                metric,
+                "token accuracy",
+                (logits.argmax(-1) == valid[-1]).float().mean().item(),
+                flush=True,
+            )
+            if metric < best:
+                best = metric
+                tables = decoder.freeze()
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                write_npz(
+                    args.output,
+                    dict(
+                        vars(tables),
+                        version=np.array([1]),
+                        encoder=np.array([sha256(args.directory / "encoder.npz")]),
+                        epoch=np.array([epoch]),
+                        seed=np.array([args.seed]),
+                    ),
+                )
+                if args.checkpoint:
+                    args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
+                    torch.save(decoder.state_dict(), args.checkpoint)
+
+
+if __name__ == "__main__":
+    main()

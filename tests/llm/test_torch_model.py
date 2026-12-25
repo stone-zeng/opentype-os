@@ -133,6 +133,41 @@ def test_distillation_uses_active_prefixes_and_freezes_integer_projections():
     assert all(p.grad is None for p in teacher.parameters())
 
 
+def test_binary_decoder_freezes_causal_prefixes_and_preserves_gradients():
+    from src import ROOT
+    from src.llm import tokenizer
+    from src.llm.compact import CompactEncoder
+    from tools.llm.train_decoder import BinaryDecoder, examples
+
+    torch.manual_seed(27)
+    encoder = CompactEncoder.load(ROOT / "assets/llm")
+    decoder = BinaryDecoder(TransformerModel(TorchConfig()))
+    rows = [
+        {"prompt": "", "response": ""},
+        {"prompt": "copy b a", "response": "A ~"},
+        {"prompt": "x" * 35, "response": "0123456789abcdef"},
+    ]
+    history, steps, positions, targets = examples(encoder, rows)
+    assert history.shape == positions.shape == (1 + 4 + 16, 22)
+    assert steps.tolist() == [0, *range(4), *range(16)]
+    assert targets[:5].tolist() == [0, 34, 1, 95, 0]
+    assert targets[-1] == ord("f") - 31
+    assert positions[0].tolist() == [2] * 6 + [4] + [0] * 15
+    assert positions[-1].tolist() == [2] * 6 + [1] * 14 + [2, 4]
+    logits = decoder(history, steps, positions)
+    frozen = decoder.freeze()
+    expected = []
+    for row in rows:
+        trits = encoder.encode(row["prompt"])
+        for i in range(min(16, len(row["response"]) + 1)):
+            token = frozen.step(trits, row["response"][:i]).token
+            expected.append(token - tokenizer.EOS)
+    assert logits.argmax(-1).tolist() == expected
+    F.cross_entropy(logits, targets).backward()
+    for parameter in decoder.parameters():
+        assert parameter.grad.abs().sum() > 0
+
+
 def test_full_length_teacher_forcing_includes_eos(config):
     from tools.llm.train import batch_tensors
 

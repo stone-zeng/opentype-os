@@ -339,6 +339,17 @@ def install_encoder(
     return reduction.codes
 
 
+def check_state_glyphs(font: TTFont, states: Sequence[str], template: str) -> None:
+    """Check the state slots before mutating any outline or installing fpgm."""
+    glyf = font["glyf"]
+    if (
+        len(states) != 3**CONTEXT_SIZE
+        or len(set(states)) != len(states)
+        or any(g in (template, ".notdef") or g not in glyf for g in states)
+    ):
+        raise ValueError("expected 729 distinct registered state glyphs")
+
+
 def install_state_programs(
     font: TTFont, states: Sequence[str], template: str, *, decoder_function: int
 ) -> None:
@@ -354,12 +365,7 @@ def install_state_programs(
     glyf = font["glyf"]
     if template not in glyf or not glyf[template].numberOfContours:
         raise ValueError("a nonempty template outline is required")
-    if (
-        len(states) != 3**CONTEXT_SIZE
-        or len(set(states)) != len(states)
-        or any(g in (template, ".notdef") or g not in glyf for g in states)
-    ):
-        raise ValueError("expected 729 distinct registered state glyphs")
+    check_state_glyphs(font, states, template)
 
     for state, name in enumerate(states):
         pen = TTGlyphPen(glyf)
