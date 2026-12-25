@@ -16,6 +16,7 @@ from .bitmap.axis import Axis
 from .bitmap.dma import BitmapDMA
 from .blitter import transfers
 from .games import Games
+from .llm import LanguageModel
 from .qr import QRDisplay
 from .terminal import Terminal
 from .video import Player
@@ -46,6 +47,7 @@ class Framebuffer:
     def __init__(self, cpu: ModuleType) -> None:
         self.cpu = cpu
         self.terminal = Terminal(cpu)
+        self.llm = LanguageModel(cpu)
         self.mem = cpu.field("pixel", range(COLORS))
         self.block = cpu.field("scan", range(SIDE // TILE))
         self.group = cpu.g("vgroup")
@@ -195,10 +197,9 @@ class Framebuffer:
                 c.apply(c.pc_all, self.dma.load, [c.IM[ord("S")]]),
                 c.apply(c.pc_all, self.dma.store, [c.IM[ord("v")]]),
                 c.apply(c.pc_all, [ready], [c.IM[ord("?")]]),
-                # No decoder device is installed, so report unavailable to the shell.
                 c.apply(
                     c.rom_pc[c.shell.labels["llm_request"]],
-                    [c.setreg("f", 0)],
+                    self.llm.begin(),
                     [c.IM[ord("M")]],
                 ),
                 *[

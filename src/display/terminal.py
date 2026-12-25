@@ -26,6 +26,7 @@ class Terminal:
         self.inks: dict[str, str] = {}
         self.divider = cpu.g("tty.divide")
         self.skip = cpu.g("tty.skip")
+        self.padding = cpu.g("tty.pad", width=ADVANCE, internal=False)
         self.clipped = cpu.g("tty.clipped")
         self.width = cpu.g("tty.width", width=COLUMNS * ADVANCE, internal=False)
 
@@ -120,6 +121,7 @@ class Terminal:
         sources.add("input_gap")
         sources.difference_update([separator, dollar, greater])
         data = {v: [slot, self.ink(v)] for v in sorted(sources)}
+        data[self.padding] = [slot]
         digits = {}
         for digit in "0123456789ABCDEF":
             name = c.g(f"hex_digit{ord(digit)}", digit, ADVANCE, internal=False)

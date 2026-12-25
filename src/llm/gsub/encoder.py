@@ -17,6 +17,7 @@ from ..compact import (
     POSITION_WEIGHTS,
     VALUE_DIM,
     CompactEncoder,
+    context_ids,
 )
 from .arithmetic import Q5_MAX, Q5_MIN, SIGNED_BYTES, VECTOR_DIM, HeadReduction, q5_vector
 from .layout import (
@@ -262,11 +263,28 @@ def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
                 key = last, weight, mask
                 glyph = assembler.glyph(f"{prefix}.pattern.{last}.{weight}.{mask}")
                 patterns[key] = glyph
-                expansion[glyph] = [
-                    terms[weight if mask & (1 << i) else 0] for i in range(VALUE_DIM)
-                ] + [terms[weight]]
+                # Padding contributes nothing and need not enter the reduction scans.
+                expansion[glyph] = (
+                    [terms[weight if mask & (1 << i) else 0] for i in range(VALUE_DIM)]
+                    + [terms[weight]]
+                    if weight
+                    else []
+                )
     weights = 1 << (model.scores.astype(np.int64) + 1)
     keys = [pad, *(g for row in roles[:-1] for g in row)]
+    # In a consumed record the keys are contiguous. For an active chunk with
+    # zero context, seed each head with the six keys' combined positive mass
+    # and denominator. Keep the individual rows when retaining the prompt.
+    if not staged.saved:
+        zeros = [row[1] for row in staged.trits]
+        prior = assembler.glyph(f"{prefix}.initial")
+        stub = assembler.glyph(f"{prefix}.initial.stub")
+        reset = assembler.single({zeros[0]: prior, **dict.fromkeys(zeros[1:], stub)})
+        assembler.add(
+            [assembler.chain(zeros, [(i, reset) for i in range(CONTEXT_SIZE)], ahead=[keys])]
+        )
+        context.extend((prior, stub))
+        neutral_ids = ASCII_COUNT + context_ids([0] * CONTEXT_SIZE)
     rules = []
     for q, query in enumerate(roles[-1]):
         entries = {pad: [patterns[0, 0, 0]] * HEADS}
@@ -277,6 +295,15 @@ def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
             last = glyph == query
             entries[glyph] = [patterns[last, int(row[h]), int(bits[key, h])] for h in range(HEADS)]
         entries[query].append(bias[q])
+        if not staged.saved:
+            neutral_weights = weights[q, neutral_ids]
+            positive = (neutral_weights[:, :, None] * (model.values[neutral_ids] > 0)).sum(axis=0)
+            entries[prior] = [
+                reduction.running[int(value)]
+                for row, mass in zip(positive, neutral_weights.sum(axis=0), strict=True)
+                for value in (*row, mass)
+            ]
+            entries[stub] = []
         action = assembler.multi(entries, tag=None)
         inputs = [context] * CONTEXT_SIZE + [keys] * (CHUNK_SIZE - 1) + [query]
         # Replace right to left to keep every input index inside the shaping window.

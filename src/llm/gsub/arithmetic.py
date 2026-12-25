@@ -512,15 +512,15 @@ def install_generator_sums(
             for key in keys
         }
 
-    inputs = family("packed.input", sorted({divmod(v, 32) for v in terms.values()}))
-    terminal = family("packed.last_input", sorted({divmod(v, 32) for v in first.values()}))
+    inputs = {g: divmod(v, 32) for g, v in terms.items()}
+    terminal = {g: divmod(v, 32) for g, v in first.items()}
 
     def possible_results(source):
         return sorted({(hi, lo + carry) for hi, lo in source for carry in range(32)})
 
-    raw = family("packed.raw", possible_results(inputs))
-    seed = family("packed.seed", sorted({divmod(v, 32) for v in last.values()}))
-    end = family("packed.last", possible_results(terminal))
+    raw = family("packed.raw", possible_results(inputs.values()))
+    seed = {g: divmod(v, 32) for g, v in last.items()}
+    end = family("packed.last", possible_results(terminal.values()))
     low_last = family("low.last", sorted({lo for _, lo in end}))
     high_input = family("high.input", sorted({hi + (lo >= 32) for hi, lo in raw}))
     high_last_input = family("high.last_input", sorted({hi + (lo >= 32) for hi, lo in end}))
@@ -528,19 +528,14 @@ def install_generator_sums(
     high_last = family("high.last", range(33))
     bits = (a.glyph(f"{prefix}.bit.0"), a.glyph(f"{prefix}.bit.1"))
 
-    split = {g: [inputs[divmod(v, 32)]] for g, v in terms.items()}
-    split.update({g: [terminal[divmod(v, 32)]] for g, v in first.items()})
-    split.update({g: [seed[divmod(v, 32)]] for g, v in last.items()})
-    a.multi(split)
-
     def reverse_scan(groups, offsets, extra=()):
-        sources = tuple(g for source, _ in groups for g in source.values())
+        sources = tuple(g for source, _ in groups for g in source)
         outputs = tuple(g for _, target in groups for g in target.values()) + tuple(extra)
         rules = []
         for offset, preceding in enumerate(offsets):
             mapping = {}
             for source, target in groups:
-                for key, glyph in source.items():
+                for glyph, key in source.items():
                     dest = (key[0], key[1] + offset) if isinstance(key, tuple) else key + offset
                     if dest in target:
                         mapping[glyph] = target[dest]
@@ -557,22 +552,25 @@ def install_generator_sums(
             )
         a.add(rules, visible=(*sources, *outputs, *boundaries))
 
+    low_outputs = {g: lo for (_, lo), g in raw.items()}
+    low_outputs.update({g: lo for g, (_, lo) in seed.items()})
     reverse_scan(
         ((inputs, raw), (terminal, end)),
-        [
-            tuple(g for (hi, lo), g in (*raw.items(), *seed.items()) if lo % 32 == n)
-            for n in range(32)
-        ],
-        seed.values(),
+        [tuple(g for g, lo in low_outputs.items() if lo % 32 == n) for n in range(32)],
+        seed,
     )
     convert = {g: [high_input[hi + (lo >= 32)]] for (hi, lo), g in raw.items()}
     convert.update(
         {g: [low_last[lo], high_last_input[hi + (lo >= 32)]] for (hi, lo), g in end.items()}
     )
-    convert.update({g: [high[hi + 16]] for (hi, lo), g in seed.items()})
+    convert.update({g: [high[hi + 16]] for g, (hi, lo) in seed.items()})
     a.multi(convert)
     reverse_scan(
-        ((high_input, high), (high_last_input, high_last)), [(high[n],) for n in range(33)]
+        (
+            ({g: n for n, g in high_input.items()}, high),
+            ({g: n for n, g in high_last_input.items()}, high_last),
+        ),
+        [(high[n],) for n in range(33)],
     )
     a.multi(
         {

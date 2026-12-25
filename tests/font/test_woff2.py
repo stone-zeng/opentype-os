@@ -60,6 +60,8 @@ def test_woff2_matches_ttf(source) -> None:
         for text, variations in (
             ("$echo hello;echo world;", {}),
             ("$echo hello;echo world;", {"HIST": 1}),
+            ("$llm hello;", {}),
+            ("$llm Q;echo yo;llm x;", {"HIST": 1}),
             ("$game radar 42;", {"CURX": 0, "CURY": 255}),
             ("$game bow 53279;", {"CURX": 112, "CURY": 146}),
             ("$play pixel;", {"TIME": 250}),

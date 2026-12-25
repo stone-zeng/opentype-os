@@ -347,16 +347,15 @@ def install_generator(
         a, glyph, context, start, prev[0]
     )
 
-    # Each lane contains its left context half, the right context keys,
-    # stored history keys and a slot. A shared previous token precedes all
-    # lanes. Recent history has weight two for one step, then becomes one.
-    context_key, history_key, recent_key = range(3)
+    # Each lane retains two context halves and the generated history keys.
+    # Recent history has weight two for one step, then becomes weight one.
+    history_key, recent_key = range(2)
     ordinary_term, latest_term = range(2)
     kv = {
         (k, v, kind): glyph(f"kv.{k}.{v}.{kind}")
         for k in range(1 << KEY_DIM)
         for v in (-1, 1)
-        for kind in (context_key, history_key, recent_key)
+        for kind in (history_key, recent_key)
     }
 
     def field(source, head, kind):
@@ -364,36 +363,49 @@ def install_generator(
 
     expansion = {}
     for h in range(DEC_HEADS):
-        for n, values in enumerate(triples):
-            expansion[right[h][n]] = [
-                *(field(3 * (i + half_size) + v + 1, h, context_key) for i, v in enumerate(values)),
-                slots[h],
-            ]
+        for n in range(half_count):
+            expansion[right[h][n]] = [right[h][n], slots[h]]
     expansion.update({halves[1][n]: [end] for n in range(half_count)})
     a.multi(expansion)
 
     terms = (-32, -16, -8, -4, -2, -1, 1, 2, 4, 8, 16, 32)
     last = (-64, -32, -16, -8, -4, 4, 8, 16, 32, 64)
-    local = [[glyph(f"local.{h}.{n}") for n in range(half_count)] for h in range(DEC_HEADS)]
-    local_sums = {}
-    # The left half contributes one exact local sum for each head and query.
-    # A reverse substitution chooses it using the actual query from this step.
-    for h in range(DEC_HEADS):
-        for n, trit_values in enumerate(triples):
-            for q in range(1 << KEY_DIM):
-                total = 0
-                for i, value in enumerate(trit_values):
-                    source = 3 * i + value + 1
-                    key = _binary_code(model.keys[source, h])
-                    total += _contribution(key, int(model.values[source, h]), 2, q)
-                local_sums[h, n, q] = total
-    first = {v: glyph(f"contribution.first.{v}") for v in sorted(set(local_sums.values()))}
-    values = [(kind, n) for kind, table in enumerate((terms, last)) for n in table]
-    paired = {
-        (kind, n, q): glyph(f"paired.{kind}.{n}.{q}")
-        for kind, n in values
-        for q in range(1 << KEY_DIM)
+
+    def context_half(offset, name):
+        """Share work glyphs with identical contributions for every query."""
+        signatures = {}
+        lanes = []
+        for h in range(DEC_HEADS):
+            row = []
+            for trit_values in triples:
+                sources = [3 * (i + offset) + value + 1 for i, value in enumerate(trit_values)]
+                keys = [
+                    (_binary_code(model.keys[source, h]), int(model.values[source, h]))
+                    for source in sources
+                ]
+                signature = tuple(
+                    sum(_contribution(key, value, 2, q) for key, value in keys)
+                    for q in range(1 << KEY_DIM)
+                )
+                if signature not in signatures:
+                    signatures[signature] = glyph(f"{name}.{len(signatures)}")
+                row.append(signatures[signature])
+            lanes.append(row)
+        return lanes, {glyph: signature for signature, glyph in signatures.items()}
+
+    # A reverse substitution selects each half's sum using this step's query.
+    local, local_sums = context_half(0, "local")
+    right_local, right_sums = context_half(half_size, "right_local")
+    first = {
+        v: glyph(f"contribution.first.{v}")
+        for v in sorted({v for s in local_sums.values() for v in s})
     }
+    values = [(kind, n) for kind, table in enumerate((terms, last)) for n in table]
+    pair_keys = {(kind, n, q) for kind, n in values for q in range(1 << KEY_DIM)}
+    pair_keys.update(
+        (ordinary_term, value, q) for s in right_sums.values() for q, value in enumerate(s)
+    )
+    paired = {(kind, n, q): glyph(f"paired.{kind}.{n}.{q}") for kind, n, q in sorted(pair_keys)}
     work = {(k, v, kind): glyph(f"work.{k}.{v}.{kind}") for k, v, kind in kv}
     all_arrived = tuple(g for family in arrived for g in family.values())
     broadcast_rules = []
@@ -406,9 +418,15 @@ def install_generator(
         broadcast_rules, visible=(*slots, *prev.values(), *all_arrived), tag=None
     )
     expand = {
-        kv[k, v, kind]: [kv[k, v, history_key if kind == recent_key else kind], work[k, v, kind]]
-        for k, v, kind in kv
+        source: [kv[k, v, history_key], work[k, v, kind]] for (k, v, kind), source in kv.items()
     }
+    expand.update(
+        {
+            right[h][n]: [right[h][n], right_local[h][n]]
+            for h in range(DEC_HEADS)
+            for n in range(half_count)
+        }
+    )
     expand.update(
         {left[h][n]: [left[h][n], local[h][n]] for h in range(DEC_HEADS) for n in range(half_count)}
     )
@@ -416,16 +434,14 @@ def install_generator(
         {prev[r]: ([output[r + tokenizer.EOS], read[r]] if r else [read[r]]) for r in row_ids}
     )
     expand_lookup = a.multi(expand, tag=None)
-    local_inputs = tuple(g for row in local for g in row)
-    input_set = set(work.values()) | set(local_inputs)
+    input_set = set(work.values()) | local_sums.keys() | right_sums.keys()
     ordered_inputs = tuple(g for g in a.glyphs if g in input_set)
     reverse = []
     for q in range(1 << KEY_DIM):
-        substitutions = {
-            local[h][n]: first[local_sums[h, n, q]]
-            for h in range(DEC_HEADS)
-            for n in range(half_count)
-        }
+        substitutions = {g: first[signature[q]] for g, signature in local_sums.items()}
+        substitutions.update(
+            {g: paired[ordinary_term, signature[q], q] for g, signature in right_sums.items()}
+        )
         for (key, value, kind), source in work.items():
             weight = 1 if kind == history_key else 2
             contribution = _contribution(key, value, weight, q)
@@ -436,7 +452,7 @@ def install_generator(
                 Format=1,
                 Coverage=a.cov(ordered_inputs),
                 BacktrackCoverage=[],
-                LookAheadCoverage=[a.cov(tuple(paired[k, n, q] for k, n in values))],
+                LookAheadCoverage=[a.cov(tuple(g for (k, n, z), g in paired.items() if z == q))],
                 Substitute=[substitutions[g] for g in ordered_inputs],
             )
         )
@@ -466,7 +482,7 @@ def install_generator(
     prepare_step(0)
     # Arithmetic and readout are shared across all sixteen positions.
     arithmetic_start = len(a.features["rlig"])
-    paired_terms = {paired[ordinary_term, n, q]: n for n in terms for q in range(1 << KEY_DIM)}
+    paired_terms = {g: n for (k, n, q), g in paired.items() if k == ordinary_term}
     paired_last = {paired[latest_term, n, q]: n for n in last for q in range(1 << KEY_DIM)}
     bits = install_generator_sums(
         a,
@@ -482,7 +498,12 @@ def install_generator(
     next_tokens = {tokenizer.EOS: stopped} | {r + tokenizer.EOS: prev[r] for r in row_ids if r}
     _install_readout(a, bits, codes, read, next_tokens, model, stages)
     inert = glyph("inert")
-    persistent = (*kv.values(), *slots, *(g for row in left for g in row))
+    persistent = (
+        *kv.values(),
+        *slots,
+        *(g for row in left for g in row),
+        *(g for row in right for g in row),
+    )
     # EOS replaces the read row with stopped. This forward scan makes all
     # lane state inert, so later iterations cannot start or expand the record.
     stop_action = a.single({g: inert for g in persistent})

@@ -138,15 +138,21 @@ blank = g("blank")
 record_start = g("recordStart")
 shown = field("print", BYTES)
 missing_char = g("missingChar")
+llm_request = g("llmRequest")
 bitmap_parts = [
     {n: g(f"bitmap{i}_{n}", width=600 if i == 15 else 0, internal=False) for n in range(16)}
     for i in range(16)
 ]
-output_roles = {"success": Color.SUCCESS, "error": Color.ERROR, "number": Color.NUMBER}
+output_roles = {
+    "success": Color.SUCCESS,
+    "error": Color.ERROR,
+    "number": Color.NUMBER,
+    "text": Color.TEXT,
+}
 output_characters: dict[OutputRole, set[int]] = defaultdict(set)
 for tag in shell.output_roles.values():
     output_characters[tag.role].update(map(ord, tag.characters))
-shown_roles = {
+shown_roles: dict[str, GlyphField] = {
     role: field("print_" + role, sorted(chars)) for role, chars in output_characters.items()
 }
 output_colors: dict[str, Color] = {}
@@ -1275,6 +1281,7 @@ def fresh_terminal() -> list[str]:
 def terminal_output(dma) -> list[str]:
     return vis(
         shown,
+        llm_request,
         missing_char,
         lf,
         hexout,
@@ -1746,6 +1753,7 @@ def render(video: Framebuffer) -> None:
         ],
         visible,
     )
+    shown_roles["text"] = video.llm.scanout(video.terminal.padding)
     output = {v: glyph("dout" + str(k), chr(k) if k else "") for k, v in shown.items()}
     output[missing_char] = g("missingGlyph", width=600, internal=False)
     for role, field in shown_roles.items():

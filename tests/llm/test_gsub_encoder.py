@@ -237,6 +237,28 @@ def test_compact_encoder_boundaries_and_record_isolation(compact_font):
     assert different > 0
 
 
+def test_consuming_encoder_reuses_neutral_context_across_chunks(compact_font):
+    _, base, _, _ = compact_font
+    residual = np.zeros_like(base.residual)
+    residual[ord("a") - 32, 0] = 1
+    residual[ord("b") - 32, 0] = -1
+    model = replace(base, projection=np.zeros_like(base.projection), residual=residual)
+    assembler = Assembler()
+    owned = input_glyphs(assembler, ("llmStart", "llmEnd"))
+    trits = install_encoder(assembler, owned, model, consume=True)
+    font = GSUBFont(assembler)
+    prompts = ("", "a", "a" * 8 + "x" * 8 + "b", "x" * 16 + "a", "x" * 35)
+    source, expected = [], []
+    for prompt in prompts:
+        source.extend(("llmStart", *(owned[c] for c in prompt), "llmEnd"))
+        state = model.encode(prompt)
+        expected.extend(
+            ("llmStart", *(row[int(v) + 1] for row, v in zip(trits, state, strict=True)), "llmEnd")
+        )
+    assert [chunk.trits[0] for chunk in model.trace(prompts[2])] == [1, 0, -1]
+    assert font.shape(source) == expected
+
+
 @pytest.mark.parametrize(
     "text", ["~", "copy a b", "read file", "0123456789abcdefghijklmnopqrstuvwxy"]
 )
