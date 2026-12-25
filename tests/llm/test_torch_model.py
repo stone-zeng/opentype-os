@@ -137,7 +137,7 @@ def test_binary_decoder_freezes_causal_prefixes_and_preserves_gradients():
     from src import ROOT
     from src.llm import tokenizer
     from src.llm.compact import CompactEncoder
-    from tools.llm.train_decoder import BinaryDecoder, examples
+    from tools.llm.train_decoder import BinaryDecoder, examples, prepare_evaluation
 
     torch.manual_seed(27)
     encoder = CompactEncoder.load(ROOT / "assets/llm")
@@ -147,7 +147,7 @@ def test_binary_decoder_freezes_causal_prefixes_and_preserves_gradients():
         {"prompt": "copy b a", "response": "A ~"},
         {"prompt": "x" * 35, "response": "0123456789abcdef"},
     ]
-    history, steps, positions, targets = examples(encoder, rows)
+    history, steps, positions, targets = examples(prepare_evaluation(encoder, rows))
     assert history.shape == positions.shape == (1 + 4 + 16, 22)
     assert steps.tolist() == [0, *range(4), *range(16)]
     assert targets[:5].tolist() == [0, 34, 1, 95, 0]
@@ -212,6 +212,94 @@ def test_balanced_sampling_and_category_metrics(config):
     assert metrics["categories"]["common"]["eos_rate"] == 1
     assert metrics["conflicting_example_rate"] == 1
     assert metrics["categories"]["rare"]["conflicting_state_rate"] == 1
+
+
+def test_evaluate_generates_once_per_state_across_batches(config):
+    from src.llm import tokenizer
+    from tools.llm.train import evaluate
+
+    rows = [
+        {"prompt": "a", "response": "A", "category": "x"},
+        {"prompt": "b", "response": "BBBBB", "category": "y"},
+        {"prompt": "c", "response": "C", "category": "y"},
+        {"prompt": "d", "response": "X", "category": "x"},
+    ]
+
+    class Model:
+        def __init__(self):
+            self.config = config
+            self.generated = []
+
+        def eval(self):
+            pass
+
+        def encode(self, prompt):
+            result = torch.zeros((len(prompt), config.context_size))
+            ids = prompt[:, 0].tolist()
+            for index, token in enumerate(ids):
+                result[index, 0] = {
+                    tokenizer.encode(c, 1)[0]: int(v) for c, v in ["a0", "b1", "c2", "d0"]
+                }[token]
+            return result
+
+        def generate(self, prompt):
+            ids = prompt[:, 0].tolist()
+            self.generated.extend(ids)
+            outputs = {
+                tokenizer.encode("a", 1)[0]: [*tokenizer.encode("A", 1), EOS],
+                tokenizer.encode("b", 1)[0]: tokenizer.encode("BBBBB", 5),
+                tokenizer.encode("c", 1)[0]: [EOS],
+            }
+            values = [outputs[token] for token in ids]
+            length = max(map(len, values))
+            return torch.tensor([value + [0] * (length - len(value)) for value in values])
+
+    model = Model()
+    result = evaluate(model, rows, torch.device("cpu"), 2)
+    assert model.generated == tokenizer.encode("abc", 3)
+    assert result["exact_match"] == 0.5
+    assert result["eos_rate"] == 0.75
+    assert result["premature_eos_rate"] == 0.25
+    assert result["capped_without_eos_rate"] == 0.25
+    assert result["invalid_token_rate"] == 0
+    assert result["occupied_states"] == 3
+    assert result["conflicting_states"] == 1
+
+
+def test_evaluate_deduplication_matches_exact_model(config, monkeypatch):
+    from src.llm.exact import ExactTransformer
+    from tools.llm.train import batch_tensors, evaluate
+
+    with torch.random.fork_rng():
+        torch.manual_seed(31)
+        model = ExactTransformer(TransformerModel(config)).eval()
+    rows = [
+        {"prompt": "a", "response": "A", "category": "x"},
+        {"prompt": "b", "response": "B", "category": "y"},
+        {"prompt": "a", "response": "C", "category": "x"},
+    ]
+    prompt, _, _ = batch_tensors(rows, config, torch.device("cpu"))
+    with torch.no_grad():
+        states = model.encode(prompt).tolist()
+        generated = [model.generate(prompt[i : i + 1])[0].tolist() for i in range(len(rows))]
+    expected = []
+    for tokens in generated:
+        sequence = tokens[: tokens.index(EOS)] if EOS in tokens else tokens[: config.max_output]
+        expected.append("".join(chr(t - 3 + 32) for t in sequence if 3 <= t <= 97))
+    generate = model.generate
+    seen = []
+
+    def count(batch):
+        seen.extend(batch.tolist())
+        return generate(batch)
+
+    monkeypatch.setattr(model, "generate", count)
+    result = evaluate(model, rows, torch.device("cpu"), 2)
+    assert len(seen) == len({tuple(state) for state in states})
+    assert result["exact_match"] == sum(
+        text == row["response"] for text, row in zip(expected, rows, strict=True)
+    ) / len(rows)
+    assert result["eos_rate"] == sum(EOS in tokens for tokens in generated) / len(rows)
 
 
 def test_dataset_validation_and_hashes(tmp_path):

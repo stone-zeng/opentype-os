@@ -150,7 +150,7 @@ def main():
     model, _ = restore_artifact(args.directory)
     teacher = ExactTransformer(model).eval()
     student = Student(model)
-    data = load_data(args.directory)
+    data = load_data(args.directory, splits=("train", "validation"))
     train, _ = examples(teacher, data["train"])
     valid = data["validation"]
     _, targets = examples(teacher, valid)

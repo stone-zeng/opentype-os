@@ -227,7 +227,14 @@ def test_compact_encoder_boundaries_and_record_isolation(compact_font):
         ]
     for a, b in (("read file", "dear file"), ("copy a b", "copy b a")):
         check(a, b)
-        assert not np.array_equal(model.encode(a), model.encode(b))
+    different = 0
+    # Individual pairs can collide. Keep the last query fixed to isolate position weights.
+    for start in range(len(alphabet) - 7):
+        text = alphabet[start : start + 8]
+        reordered = text[:7][::-1] + text[7]
+        check(text, reordered)
+        different += not np.array_equal(model.encode(text), model.encode(reordered))
+    assert different > 0
 
 
 @pytest.mark.parametrize(

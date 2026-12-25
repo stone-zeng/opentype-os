@@ -81,7 +81,13 @@ class ExactTransformer(nn.Module):
 
     @staticmethod
     def _linear(x, layer):
-        out = _round_div(x @ _quantize(layer.weight).T, _SCALE)
+        # Q5 inputs and weights are within [-127, 127], and dimensions are
+        # capped at 1,000,000. Every dot-product partial sum is therefore at
+        # most 16,129,000,000 in magnitude, well below float64's exact integer
+        # limit of 2**53. Converting the result back preserves the integer dot.
+        weight = _quantize(layer.weight)
+        product = (x.to(torch.float64) @ weight.T.to(torch.float64)).to(torch.int64)
+        out = _round_div(product, _SCALE)
         if layer.bias is not None:
             out = out + _quantize(layer.bias)
         return out.clamp(-32768, 32767).clamp(-127, 127)

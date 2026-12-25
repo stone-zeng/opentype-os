@@ -42,12 +42,12 @@ def normalize(text):
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
 
-def load_data(directory, return_hashes=False):
-    splits = {}
+def load_data(directory, return_hashes=False, *, splits=("train", "validation", "test")):
+    data = {}
     seen = {}
     seen_families = {}
     hashes = {}
-    for split in ("train", "validation", "test"):
+    for split in splits:
         rows = []
         content = (directory / f"{split}.jsonl").read_bytes()
         hashes[split] = hashlib.sha256(content).hexdigest()
@@ -75,8 +75,8 @@ def load_data(directory, return_hashes=False):
             rows.append(row)
         if not rows:
             raise ValueError(f"empty split: {split}")
-        splits[split] = rows
-    return (splits, hashes) if return_hashes else splits
+        data[split] = rows
+    return (data, hashes) if return_hashes else data
 
 
 def encode_text(text):
@@ -158,22 +158,35 @@ def evaluate(model, rows, device, batch_size):
     records = []
     collisions = defaultdict(set)
     with torch.no_grad():
+        states = []
+        representatives = {}
         for start in range(0, len(rows), batch_size):
             batch = rows[start : start + batch_size]
             prompt, _, _ = batch_tensors(batch, model.config, device)
-            trits = model.encode(prompt).round().to(torch.int64).cpu().tolist()
+            trits = model.encode(prompt).cpu()
+            for item, state in zip(prompt, trits.tolist(), strict=True):
+                key = tuple(state)
+                states.append(key)
+                representatives.setdefault(key, item)
+        predictions = {}
+        keys = list(representatives)
+        for start in range(0, len(keys), batch_size):
+            batch_keys = keys[start : start + batch_size]
+            prompt = torch.stack([representatives[key] for key in batch_keys])
             generated = model.generate(prompt).cpu().tolist()
-            for row, state, tokens in zip(batch, trits, generated, strict=True):
-                state = tuple(state)
-                collisions[state].add(row["response"])
-                eos = EOS in tokens
-                sequence = tokens[: tokens.index(EOS)] if eos else tokens[: model.config.max_output]
-                invalid = any(token < 3 or token > 97 for token in sequence)
-                text = "".join(chr(token - 3 + 32) for token in sequence if 3 <= token <= 97)
-                repeats = any(
-                    text[i : i + 3] == text[i + 3 : i + 6] for i in range(max(0, len(text) - 5))
-                )
-                records.append((row, state, eos, invalid, text, repeats))
+            predictions.update(zip(batch_keys, generated, strict=True))
+        for row, key in zip(rows, states, strict=True):
+            state = tuple(round(value) for value in key)
+            tokens = predictions[key]
+            collisions[state].add(row["response"])
+            eos = EOS in tokens
+            sequence = tokens[: tokens.index(EOS)] if eos else tokens[: model.config.max_output]
+            invalid = any(token < 3 or token > 97 for token in sequence)
+            text = "".join(chr(token - 3 + 32) for token in sequence if 3 <= token <= 97)
+            repeats = any(
+                text[i : i + 3] == text[i + 3 : i + 6] for i in range(max(0, len(text) - 5))
+            )
+            records.append((row, state, eos, invalid, text, repeats))
 
     def summarize(items):
         count = len(items)

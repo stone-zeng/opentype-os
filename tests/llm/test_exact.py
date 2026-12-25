@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from src.llm import quant
-from src.llm.exact import ExactTransformer, _round_div
+from src.llm.exact import ExactTransformer, _quantize, _round_div
 from src.llm.reference import Reference
 from src.llm.torch_model import TorchConfig, TransformerModel
 
@@ -98,6 +98,32 @@ def test_rounding_and_gradients():
             and torch.isfinite(param.grad).all()
             and torch.any(param.grad != 0)
         )
+
+
+def test_linear_float_dot_matches_int64_at_bounds_and_rounding():
+    layer = torch.nn.Linear(1, 1, bias=False)
+    with torch.no_grad():
+        layer.weight.fill_(1 / 32)
+    values = torch.tensor([[15], [16], [17], [-15], [-16], [-17]], dtype=torch.int64)
+    assert ExactTransformer._linear(values, layer).flatten().tolist() == [0, 1, 1, 0, -1, -1]
+
+    generator = torch.Generator().manual_seed(24)
+    layer = torch.nn.Linear(1536, 17)
+    with torch.no_grad():
+        layer.weight.uniform_(-8, 8, generator=generator)
+        layer.bias.uniform_(-8, 8, generator=generator)
+    inputs = torch.randint(-127, 128, (3, 5, 1536), generator=generator)
+    product = inputs @ _quantize(layer.weight).T
+    expected = (_round_div(product, 32) + _quantize(layer.bias)).clamp(-32768, 32767)
+    assert torch.equal(ExactTransformer._linear(inputs, layer), expected.clamp(-127, 127))
+
+    # Check the largest permitted dot product before rounding or saturation.
+    extreme = torch.full((1, 1_000_000), 127, dtype=torch.int64)
+    weights = torch.stack((extreme[0], -extreme[0]), dim=1)
+    integer = extreme @ weights
+    floating = (extreme.double() @ weights.double()).long()
+    assert torch.equal(integer, floating)
+    assert integer.tolist() == [[16_129_000_000, -16_129_000_000]]
 
 
 def test_constraints_and_eos(monkeypatch):
