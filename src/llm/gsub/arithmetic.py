@@ -501,8 +501,8 @@ class HeadReduction:
         self.running = family("sum", MAX_SUM + 1)
         self.totals = family("total", MAX_SUM + 1)
         self.digits = family("digit", 3)
-        # The same glyph IDs hold transient base-3 head codes and final output states.
-        self.codes = family("state", 3**CONTEXT_SIZE)
+        # Each head emits an 81-entry base-3 intermediate code table.
+        self.codes = family("code", 3**VALUE_DIM)
         self.partial = family("partial", 5)
         self.residual = family("residual", 5)
         bound = 4 * (HEADS + 1)
@@ -539,7 +539,6 @@ class HeadReduction:
                 {self.codes[i]: self.codes[3 * i + d] for i in range(len(self.codes) // 3)}
             )
             rules.append(assembler.chain([digit, self.codes], [(1, shift), (0, drop)]))
-        # The final fold crosses the saved record terminator, which is still a mark.
         self.fold = assembler.add(rules, visible=(*self.digits, *self.codes), tag=None)
 
     def _scan(self, terms, sums, totals, width, *, skip_marks=False):
@@ -590,13 +589,6 @@ class HeadReduction:
         a.add([a.chain([self.output] * CONTEXT_SIZE, actions)])
 
     def finish(self, staged, end):
-        """Restore the original record and emit a single little-endian base-3 state."""
-        # Keep both the terminator and the result in the original end cluster.
-        mapping = {staged.stop: [staged.stop, self.codes[0]]}
-        mapping.update({saved: [original] for saved, original in staged.saved.items()})
-        for row in staged.trits:
-            mapping.update({glyph: [digit] for glyph, digit in zip(row, self.digits, strict=True)})
-        self.assembler.multi(mapping)
-        for _ in range(CONTEXT_SIZE):
-            self.assembler.replay(self.fold)
-        self.assembler.single({staged.stop: end}, tag="rlig")
+        """Restore the record and retain six position-specific ternary outputs."""
+        mapping = {**staged.saved, staged.stop: end}
+        self.assembler.single(mapping, tag="rlig")

@@ -1,13 +1,10 @@
-"""Compile the four-head font encoder and its programmable output glyphs."""
+"""Compile the four-head GSUB encoder."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import batched
 
 import numpy as np
-from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib import TTFont
-from fontTools.ttLib.tables.ttProgram import Program
 
 from ...font.ot import Assembler, FeatureTags
 from .. import quant, tokenizer
@@ -290,7 +287,7 @@ def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
 
 
 def _project_heads(assembler, model, reduction, bias):
-    codes = reduction.codes[: 3**VALUE_DIM]
+    codes = reduction.codes
     actions = []
     for head in range(HEADS):
         mapping = {
@@ -314,12 +311,11 @@ def install_encoder(
     trigger: str = "llmStart",
     end: str = "llmEnd",
     prefix: str = "llm",
-) -> tuple[str, ...]:
-    """Append a state glyph after each complete, bounded ASCII record in rlig.
+) -> tuple[tuple[str, ...], ...]:
+    """Insert six trit glyphs before end for records of up to 35 printable ASCII characters.
 
-    The two markers and the owned ASCII glyphs must be distinct registered bases.
-    All five chunks replay the same lookups. Inactive chunks leave the state intact.
-    Pass the returned names to install_state_programs once the outlines exist.
+    Each returned row corresponds to one trit position, ordered by value (-1, 0, +1).
+    The owned mapping must contain every printable ASCII character.
     """
     staged = stage_chunks(assembler, trigger, end, owned, prefix)
     reduction = HeadReduction(assembler, prefix)
@@ -336,46 +332,4 @@ def install_encoder(
     reduction.project(staged.trits)
     assembler.repeat(start, len(assembler.features["rlig"]), times=(ENC_LEN - 1) // CHUNK_SIZE)
     reduction.finish(staged, end)
-    return reduction.codes
-
-
-def check_state_glyphs(font: TTFont, states: Sequence[str], template: str) -> None:
-    """Check the state slots before mutating any outline or installing fpgm."""
-    glyf = font["glyf"]
-    if (
-        len(states) != 3**CONTEXT_SIZE
-        or len(set(states)) != len(states)
-        or any(g in (template, ".notdef") or g not in glyf for g in states)
-    ):
-        raise ValueError("expected 729 distinct registered state glyphs")
-
-
-def install_state_programs(
-    font: TTFont, states: Sequence[str], template: str, *, decoder_function: int
-) -> None:
-    """Attach a shared outline and call the supplied fpgm function on each state.
-
-    The caller defines the function, its resources and the template outline.
-    The function receives six position-specific token IDs, position 5 on top.
-    """
-    if type(decoder_function) is not int or not 0 <= decoder_function <= 255:
-        raise ValueError("decoder function ID must fit in a byte")
-    if "fpgm" not in font:
-        raise ValueError("install the shared decoder in fpgm first")
-    glyf = font["glyf"]
-    if template not in glyf or not glyf[template].numberOfContours:
-        raise ValueError("a nonempty template outline is required")
-    check_state_glyphs(font, states, template)
-
-    for state, name in enumerate(states):
-        pen = TTGlyphPen(glyf)
-        pen.addComponent(template, (1, 0, 0, 1, 0, 0))
-        glyph = pen.glyph()
-        tokens = [3 * i + v + 1 for i, v in enumerate(tokenizer.state_trits(state))]
-        glyph.program = Program()
-        # PUSHB[7] token0 ... token5 function, CALL
-        glyph.program.fromBytecode(bytes([0xB6, *tokens, decoder_function, 0x2B]))
-        glyf[name] = glyph
-    maxp = font["maxp"]
-    maxp.maxStackElements = max(maxp.maxStackElements, CONTEXT_SIZE + 1)
-    maxp.maxSizeOfInstructions = max(maxp.maxSizeOfInstructions, CONTEXT_SIZE + 3)
+    return staged.trits

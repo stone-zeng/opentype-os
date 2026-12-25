@@ -1,4 +1,4 @@
-"""Integer references for the four-head GSUB encoder and eight-head TrueType decoder."""
+"""Integer references for the compact GSUB encoder and decoder."""
 
 from dataclasses import dataclass
 from pathlib import Path

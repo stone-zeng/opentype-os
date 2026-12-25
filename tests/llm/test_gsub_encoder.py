@@ -1,14 +1,10 @@
 from dataclasses import replace
-from io import BytesIO
 
 import numpy as np
 import pytest
 import uharfbuzz as hb
-from fontTools.ttLib import TTFont, newTable
-from fontTools.ttLib.tables.ttProgram import Program
 
 from src import ROOT
-from src.font import outlines
 from src.font.ot import Assembler
 from src.llm import tokenizer
 from src.llm.compact import POSITION_WEIGHTS, CompactEncoder
@@ -18,7 +14,6 @@ from src.llm.gsub.encoder import (
     install_encoder_embeddings,
     install_encoder_frontend,
     install_projection,
-    install_state_programs,
 )
 from src.llm.gsub.layout import build_input
 from src.llm.quant import div_round
@@ -185,16 +180,17 @@ def compact_font():
     model = CompactEncoder.load(ROOT / "assets/llm")
     assembler = Assembler()
     owned = input_glyphs(assembler, ("llmStart", "llmEnd"))
-    assembler.glyph("canvas")
-    states = install_encoder(assembler, owned, model)
+    trit_glyphs = install_encoder(assembler, owned, model)
     font = GSUBFont(assembler, {START: "llmStart", END: "llmEnd", **owned})
-    return font, model, owned, states
+    return font, model, owned, trit_glyphs
 
 
 def test_compact_encoder_boundaries_and_record_isolation(compact_font):
-    font, model, owned, states = compact_font
-    assert len(states) == len(set(states)) == 729
-    assert len(font.names) - len(owned) - 4 <= 2200
+    font, model, owned, trit_glyphs = compact_font
+    assert len(trit_glyphs) == 6
+    assert all(len(row) == 3 for row in trit_glyphs)
+    assert len({glyph for row in trit_glyphs for glyph in row}) == 18
+    assert len(font.names) <= 1600
     assert len(font.font.face.reference_table("GSUB")) < 800_000
 
     def check(*texts):
@@ -203,12 +199,15 @@ def test_compact_encoder_boundaries_and_record_isolation(compact_font):
         clusters = []
         offset = 0
         for prompt in texts:
-            expected.extend(["llmStart", *(owned.get(c, ".notdef") for c in prompt), "llmEnd"])
-            clusters.extend(range(offset, offset + len(prompt) + 2))
+            expected.extend(["llmStart", *(owned.get(c, ".notdef") for c in prompt)])
+            clusters.extend(range(offset, offset + len(prompt) + 1))
             offset += len(prompt) + 2
             if len(prompt) <= 35 and all(c in owned for c in prompt):
-                expected.append(states[tokenizer.state_id(model.encode(prompt))])
-                clusters.append(offset - 1)
+                trits = model.encode(prompt)
+                expected.extend(row[int(v) + 1] for row, v in zip(trit_glyphs, trits, strict=True))
+                clusters.extend([offset - 2] * 6)
+            expected.append("llmEnd")
+            clusters.append(offset - 1)
         actual, buf = font.shape_text(text)
         assert actual == expected
         assert [info.cluster for info in buf.glyph_infos] == clusters
@@ -235,7 +234,7 @@ def test_compact_encoder_boundaries_and_record_isolation(compact_font):
     "text", ["~", "copy a b", "read file", "0123456789abcdefghijklmnopqrstuvwxy"]
 )
 def test_harfbuzz_matches_each_attention_head_and_chunk(compact_font, text):
-    font, model, _, states = compact_font
+    font, model, _, trit_glyphs = compact_font
     buf = hb.Buffer()
     buf.add_str(START + text + END)
     buf.guess_segment_properties()
@@ -280,35 +279,9 @@ def test_harfbuzz_matches_each_attention_head_and_chunk(compact_font, text):
         np.testing.assert_array_equal(head, expected.heads)
         np.testing.assert_array_equal(projection, expected.projection)
         np.testing.assert_array_equal(trits, expected.trits)
-    assert (
-        font.names[buf.glyph_infos[-1].codepoint] == states[tokenizer.state_id(model.encode(text))]
-    )
-
-
-def test_programmable_states_share_outline_and_call_with_ordered_tokens(compact_font):
-    font, _, _, states = compact_font
-    tt = TTFont(BytesIO(font.font.face.blob.data))
-    tt["glyf"]["canvas"] = outlines.bitmap(0, 15)
-    with pytest.raises(ValueError, match="fpgm"):
-        install_state_programs(tt, states, "canvas", decoder_function=0)
-    # A test FDEF consumes the context. The real decoder owns its stack and storage limits.
-    tt["fpgm"] = newTable("fpgm")
-    tt["fpgm"].program = Program()
-    tt["fpgm"].program.fromAssembly(["PUSHB[ ] 3", "FDEF[ ]", "CLEAR[ ]", "ENDF[ ]"])
-    tt["maxp"].maxFunctionDefs = 4
-    with pytest.raises(ValueError, match="729"):
-        install_state_programs(tt, states[:-1], "canvas", decoder_function=3)
-    install_state_programs(tt, states, "canvas", decoder_function=3)
-    data = BytesIO()
-    tt.save(data)
-    with TTFont(data) as saved:
-        assert saved["maxp"].maxSizeOfInstructions >= 9
-        assert saved["maxp"].maxStackElements >= 7
-        for index, name in enumerate(states):
-            glyph = saved["glyf"][name]
-            assert glyph.getComponentNames(saved["glyf"]) == ["canvas"]
-            tokens = [3 * i + index // 3**i % 3 for i in range(6)]
-            assert glyph.program.getBytecode() == bytes([0xB6, *tokens, 3, 0x2B])
+    names = [font.names[i.codepoint] for i in buf.glyph_infos]
+    trits = model.encode(text)
+    assert names[-7:-1] == [row[int(v) + 1] for row, v in zip(trit_glyphs, trits, strict=True)]
 
 
 def test_compact_encoder_rejects_invalid_inputs_and_mixed_weights(compact_font, tmp_path):

@@ -16,7 +16,6 @@ from .bitmap.axis import Axis
 from .bitmap.dma import BitmapDMA
 from .blitter import transfers
 from .games import Games
-from .llm import LanguageModel
 from .qr import QRDisplay
 from .terminal import Terminal
 from .video import Player
@@ -44,10 +43,9 @@ def foreground(index: int) -> bool:
 
 
 class Framebuffer:
-    def __init__(self, cpu: ModuleType, *, llm: bool = True) -> None:
+    def __init__(self, cpu: ModuleType) -> None:
         self.cpu = cpu
         self.terminal = Terminal(cpu)
-        self.llm = LanguageModel() if llm else None
         self.mem = cpu.field("pixel", range(COLORS))
         self.block = cpu.field("scan", range(SIDE // TILE))
         self.group = cpu.g("vgroup")
@@ -197,11 +195,10 @@ class Framebuffer:
                 c.apply(c.pc_all, self.dma.load, [c.IM[ord("S")]]),
                 c.apply(c.pc_all, self.dma.store, [c.IM[ord("v")]]),
                 c.apply(c.pc_all, [ready], [c.IM[ord("?")]]),
-                # Only the shell can prefix a validated prompt. A user program
-                # issuing the same byte cannot capture another process's output.
+                # No decoder device is installed, so report unavailable to the shell.
                 c.apply(
                     c.rom_pc[c.shell.labels["llm_request"]],
-                    self.llm.begin(c) if self.llm else [c.setreg("f", 0)],
+                    [c.setreg("f", 0)],
                     [c.IM[ord("M")]],
                 ),
                 *[

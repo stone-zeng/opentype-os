@@ -153,6 +153,45 @@ def test_input_record_is_model_independent(frozen, random_font):
     )
 
 
+def test_decoder_validation_and_generation_boundaries(frozen, tmp_path):
+    model, program, *_ = frozen
+    for trits, prefix in [
+        ([0] * 5, ""),
+        ([2] * 6, ""),
+        ([0] * 6, "x" * MAX_OUTPUT),
+        ([0] * 6, "é"),
+    ]:
+        with pytest.raises(ValueError):
+            model.step(trits, prefix)
+    for trits, tokens in [
+        ([0] * 5, ()),
+        ([2] * 6, ()),
+        ([0] * 6, (tokenizer.EOS,)),
+        ([0] * 6, (tokenizer.VOCAB,)),
+        ([0] * 6, (tokenizer.FIRST,) * MAX_OUTPUT),
+    ]:
+        with pytest.raises(ValueError):
+            program.glyphs(trits, tokens)
+
+    for name in ("queries", "keys", "values", "readout"):
+        with pytest.raises(ValueError, match=name):
+            replace(model, **{name: np.zeros_like(getattr(model, name))})
+
+    (tmp_path / "decoder.npz").write_bytes((ROOT / "assets/llm/decoder.npz").read_bytes())
+    (tmp_path / "encoder.npz").write_bytes(b"other encoder")
+    with pytest.raises(ValueError, match="do not match"):
+        CompactDecoder.load(tmp_path)
+    np.savez(tmp_path / "decoder.npz", version=0)
+    with pytest.raises(ValueError, match="version"):
+        CompactDecoder.load(tmp_path)
+
+    eos = replace(model, readout=np.full_like(model.readout, tokenizer.EOS))
+    assert eos.generate([1] * 6) == ""
+    token = tokenizer.encode("[", 1)[0]
+    full = replace(model, readout=np.full_like(model.readout, token))
+    assert full.generate([1] * 6) == "[" * MAX_OUTPUT
+
+
 def test_extreme_positive_and_negative_sums():
     model = random_model(0)
     queries = np.ones_like(model.queries)

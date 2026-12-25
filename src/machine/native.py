@@ -136,7 +136,6 @@ inp = field("key", BYTES)
 used = field("used", BYTES)
 blank = g("blank")
 record_start = g("recordStart")
-llm_request = g("llmRequest")
 shown = field("print", BYTES)
 missing_char = g("missingChar")
 bitmap_parts = [
@@ -1281,7 +1280,6 @@ def terminal_output(dma) -> list[str]:
         hexout,
         dma.printed,
         dma.colored,
-        llm_request,
         *shown_roles.values(),
     )
 
@@ -1748,8 +1746,6 @@ def render(video: Framebuffer) -> None:
         ],
         visible,
     )
-    if video.llm:
-        video.llm.scanout(video)
     output = {v: glyph("dout" + str(k), chr(k) if k else "") for k, v in shown.items()}
     output[missing_char] = g("missingGlyph", width=600, internal=False)
     for role, field in shown_roles.items():
@@ -1803,7 +1799,7 @@ def render(video: Framebuffer) -> None:
     )
     highlight_input(a, input_colors, glyph, separator)
     video.glyphs.scanout(video)
-    video.terminal.layout(output, separator, video.glyphs, video.llm)
+    video.terminal.layout(output, separator, video.glyphs)
 
 
 def target_address(target: GlyphField) -> tuple[int, int, GlyphField]:

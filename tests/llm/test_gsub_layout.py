@@ -295,17 +295,17 @@ def test_encoder_budget_counts_ordered_sources_and_heads():
     assert budget.compact_pairs_all_heads == 4 * 95 * 113
 
 
-def test_compact_final_pass_reuses_all_729_output_glyphs():
+def test_compact_intermediate_codes_keep_capacity_and_position_trits():
     assembler = Assembler()
     for name in ["start", "end", *ASCII.values()]:
         assembler.glyph(name, internal=False)
     staged = stage_chunks(assembler, "start", "end", ASCII, "llm")
     reduction = HeadReduction(assembler, "llm")
+    assert len(reduction.codes) == 3**4
     reduction.finish(staged, "end")
     shape = GSUBFont(assembler).shape
-    for index, state in enumerate(reduction.codes):
-        digits = [row[index // 3**i % 3] for i, row in enumerate(staged.trits)]
-        assert shape([*digits, staged.stop]) == ["end", state]
+    for digits in product(*staged.trits):
+        assert shape([*digits, staged.stop]) == [*digits, "end"]
 
 
 def test_budget_rejects_zero_or_non_integer_dimensions():
