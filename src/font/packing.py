@@ -1,6 +1,8 @@
 """Pack GSUB lookups and report the space remaining in a compiled font."""
 
 import argparse
+import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from struct import pack, pack_into, unpack_from
@@ -160,6 +162,35 @@ class Capacity:
     lookup_head_bytes: int
     reorder_space: int
     max_extension_offset: int
+    glyph_groups: dict[str, int]
+    gsub_prefix_bytes: int
+    gsub_lookup_metadata_bytes: int
+    gsub_lookup_body_bytes: int
+    gsub_trailing_bytes: int
+
+
+@dataclass(frozen=True)
+class RomCapacity:
+    shell_bytes: int
+    brainfuck_bytes: int
+    separator_bytes: int
+    remaining_bytes: int
+
+
+def rom_capacity() -> RomCapacity:
+    """Measure the current source images under the linker's strict boundary."""
+    from ..machine import brainfuck
+    from ..machine.isa import BASE, SIZE
+    from ..machine.shell import assemble
+
+    shell = len(assemble().link())
+    bf = len(brainfuck.assemble().link(shell + 1))
+    return RomCapacity(shell, bf, 1, SIZE - BASE - 1 - shell - 1 - bf)
+
+
+def group_glyph_names(names: list[str]) -> dict[str, int]:
+    """Group names by the prefix before their first digit, dot or underscore."""
+    return dict(Counter(re.split(r"[._0-9]", name, maxsplit=1)[0] or name for name in names))
 
 
 def post_name_capacity(post: bytes) -> int | None:
@@ -184,13 +215,14 @@ def inspect(path: str | Path) -> Capacity:
     """Read table bytes, retaining shared lookup offsets in the measurement."""
     with TTFont(path, lazy=True) as font:
         glyphs = unpack_from(">H", font.getTableData("maxp"), 4)[0]
+        groups = group_glyph_names(font.getGlyphOrder())
         post = font.getTableData("post")
         gsub = font.getTableData("GSUB")
 
     lookup_list = unpack_from(">H", gsub, 8)[0]
     count = unpack_from(">H", gsub, lookup_list)[0]
     offsets = unpack_from(f">{count}H", gsub, lookup_list + 2)
-    lengths, subtables, max_extension = [], {}, 0
+    lengths, subtables, max_extension, body_offsets = [], {}, 0, []
     # The physical order is the order used by PackedLookupList. The final
     # record is omitted by its head-space formula even if it is not shortest.
     for offset in sorted(set(offsets)):
@@ -199,10 +231,19 @@ def inspect(path: str | Path) -> Capacity:
         if kind != 7:
             raise ValueError("Capacity report requires extension GSUB lookups")
         sub_offsets = unpack_from(f">{n}H", gsub, start + 6)
+        for sub_offset in sub_offsets:
+            extension = start + sub_offset
+            body_offsets.append(extension + unpack_from(">I", gsub, extension + 4)[0])
         lengths.append(6 + 2 * n + 2 * bool(flags & 0x10))
         subtables[offset] = n
         max_extension = max(max_extension, max(sub_offsets, default=0))
     head = lookup_head_bytes(count, lengths)
+    version = unpack_from(">I", gsub)[0]
+    variations = unpack_from(">I", gsub, 10)[0] if version >= 0x00010001 else 0
+    tail_start = variations or len(gsub)
+    body_start = min(body_offsets, default=tail_start)
+    if not lookup_list <= body_start <= tail_start <= len(gsub):
+        raise ValueError("Unsupported GSUB table order for capacity report")
     return Capacity(
         glyphs,
         post_name_capacity(post),
@@ -213,6 +254,11 @@ def inspect(path: str | Path) -> Capacity:
         head,
         LOOKUP_HEAD_LIMIT - head,
         max_extension,
+        groups,
+        lookup_list,
+        body_start - lookup_list,
+        tail_start - body_start,
+        len(gsub) - tail_start,
     )
 
 
@@ -228,6 +274,26 @@ def main() -> None:
     else:
         print(f"post format 2 additional custom names: {data.post_custom_remaining}")
     print(f"GSUB: {data.gsub_bytes} bytes")
+    print(
+        f"GSUB regions: prefix {data.gsub_prefix_bytes}, "
+        f"lookup metadata {data.gsub_lookup_metadata_bytes}, "
+        f"lookup bodies {data.gsub_lookup_body_bytes}, "
+        f"trailing {data.gsub_trailing_bytes} bytes"
+    )
+    print(
+        "Largest glyph name prefixes (top 20): "
+        + ", ".join(
+            f"{name}={count}"
+            for name, count in sorted(
+                data.glyph_groups.items(), key=lambda item: (-item[1], item[0])
+            )[:20]
+        )
+    )
+    rom = rom_capacity()
+    print(
+        f"Current source ROM: shell {rom.shell_bytes}, Brainfuck {rom.brainfuck_bytes}, "
+        f"separator {rom.separator_bytes}, remaining {rom.remaining_bytes} bytes"
+    )
     print(f"Lookup indices: {data.lookup_indices}; physical records: {data.lookup_records}")
     print(f"Referenced subtables: {data.referenced_subtables} / 16384 (exclusive)")
     print(f"LookupList required head: {data.lookup_head_bytes} / {LOOKUP_HEAD_LIMIT} bytes")

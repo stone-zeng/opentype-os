@@ -75,10 +75,52 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
             tag=tag,
         )
 
+    def address(high, low, row, col, name):
+        # X holds two bytes. RET uses base 32, so the bottom three bits of
+        # its row complete the low byte. Color only an all-zero word gray.
+        places = [c.g(f"debug.{name}.{i}") for i in range(4)]
+        digit_positions.update({place: tty.cells[row, col + i] for i, place in enumerate(places)})
+
+        def byte(field, offset, convert):
+            return c.multi(
+                {
+                    glyph: [
+                        places[offset],
+                        digits[f"{convert(n):02X}"[0]],
+                        places[offset + 1],
+                        digits[f"{convert(n):02X}"[1]],
+                    ]
+                    for n, glyph in field.items()
+                },
+                tag=None,
+            )
+
+        radix = len(low)
+        rows_per_byte = 256 // radix
+        upper = byte(high, 0, lambda n: n // rows_per_byte)
+        clear = c.multi(
+            {
+                high[0]: [places[0], zero, places[1], zero],
+                low[0]: [places[2], zero, places[3], zero],
+            },
+            tag=None,
+        )
+        rules = [c.chain([high[0], low[0]], [(1, clear), (0, clear)], back=[modes[CPU]])]
+        for i in range(rows_per_byte):
+            lower = byte(low, 2, lambda n, i=i: i * radix + n)
+            rules.append(
+                c.chain(
+                    [c.vals(high)[i::rows_per_byte], c.vals(low)],
+                    [(1, lower), (0, upper)],
+                    back=[modes[CPU]],
+                )
+            )
+        a.add(rules, c.vis(high, low, modes[CPU]), tag=CPU)
+
     registers = (
         ("ACC", c.word[::-1]),
         ("PRIV", c.private[::-1]),
-        ("X", ("x",)),
+        ("X", ("xhi", "xlo")),
         ("Y", ("y",)),
         ("FLAG", ("f",)),
         ("CODE", ("code",)),
@@ -87,11 +129,14 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
         ("BANK", ("b",)),
         ("T", ("t",)),
         ("Q", ("q",)),
-        ("RET", ("ret",)),
+        ("RET", ("rethi", "retlo")),
     )
     for process, bank in enumerate((c.reg, c.parked)):
         column = 6 + process * 24
-        for row, (_, keys) in enumerate(registers, 1):
+        for row, (label, keys) in enumerate(registers, 1):
+            if label in ("RET", "X"):
+                address(bank[keys[0]], bank[keys[1]], row, column, f"cpu{process}.{label.lower()}")
+                continue
             for index, key in enumerate(keys):
                 register(
                     bank[key],
@@ -99,7 +144,6 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
                     row,
                     column + index * 2,
                     f"cpu{process}.{key}",
-                    4 if key in ("x", "ret") else 2,
                 )
     for row, keys in ((5, "ponm"), (6, "gwvu")):
         for index, key in enumerate(keys):

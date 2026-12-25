@@ -158,7 +158,8 @@ states = {
     "f": range(2),
     "a": D,
     "b": range(SLOTS + 1),
-    "x": range(SIZE),
+    "xhi": range((SIZE + 255) // 256),
+    "xlo": D,
     "y": range(RAM),
     "z": D,
     "j": D,
@@ -170,7 +171,8 @@ states = {
     "h": D,
     "i": D,
     "l": D,
-    "ret": range(SIZE),
+    "rethi": range(len(HIABC)),
+    "retlo": range(len(ABC)),
     "code": range(SLOTS + 1),
     "length": range(32),
     "edited": range(2),
@@ -193,7 +195,9 @@ reg.update(draft)
 word = "azjk"
 private = "rhil"
 aux = ("aux0", "aux1", "aux2", "aux3")
-F, A, B, X, Y, R = (reg[k] for k in "fabxyr")
+F, A, B, Y, R = (reg[k] for k in "fabyr")
+X_HI, X_LO = reg["xhi"], reg["xlo"]
+RET_HI, RET_LO = reg["rethi"], reg["retlo"]
 reg["m"] = field("shared0", D)
 reg["n"] = field("shared1", D)
 reg["o"] = field("shared2", D)
@@ -304,6 +308,7 @@ def put(k: str, n: int) -> int:
     return setv(reg[k], n)
 
 
+@cache
 def setreg(k: str, n: int) -> int:
     return fixed([k], [(k, put(k, n))])
 
@@ -359,11 +364,14 @@ def copy(src: str, dst: str, fn: Callable[[int], int] = lambda n: n) -> int:
 
 
 def flag_if(conditions: Mapping[str, GlyphSet]) -> int:
-    keys = ["f", *conditions]
-    ins, acts, fields = registers(keys, [("f", put("f", 1))], conditions)
+    # F is first in the register bank. Keep read-only operands in lookahead.
+    keys = sequence(conditions)
     return action(
-        [chain([pc_all, *ins], acts), chain([pc_all, vals(F)], [(1, put("f", 0))])],
-        fields,
+        [
+            chain([pc_all, vals(F)], [(1, put("f", 1))], ahead=[conditions[k] for k in keys]),
+            chain([pc_all, vals(F)], [(1, put("f", 0))]),
+        ],
+        [F, *[reg[k] for k in keys]],
     )
 
 
@@ -433,11 +441,17 @@ def copy_word(src: Sequence[str], dst: Sequence[str]) -> int:
 
 @cache
 def zero_high() -> int:
-    # Most byte loads follow another byte load. Avoid crossing all three
-    # upper registers when they already contain zero.
+    # Most byte loads follow another byte load. Match only when a high
+    # byte needs clearing, so the common path leaves the cursor at PC.
     upper = [reg[k] for k in word[1:]]
     clear = fixed(word[1:], [(k, put(k, 0)) for k in word[1:]])
-    return action([apply(pc_all, [], [d[0] for d in upper]), apply(pc_all, [clear])], upper)
+    return action(
+        [
+            apply(pc_all, [clear], [d[0] for d in upper[:i]] + [vals(field)[1:]])
+            for i, field in enumerate(upper)
+        ],
+        upper,
+    )
 
 
 def read_byte(src: GlyphField, k: str = "a") -> int:
@@ -687,26 +701,29 @@ def compare_name(slot: GlyphField, offsets: Sequence[int]) -> int:
             acc = [v for n, v in A.items() if n & mask == bit]
             data = [v for n, v in slot.items() if n & mask != bit]
             for j in offsets:
-                ahead = [acc, X[j]] + [vals(slot)] * j + [data]
+                ahead = [acc, X_LO[j]] + [vals(slot)] * j + [data]
                 rules.append(chain([pc_all, vals(F)], [(1, put("f", 0))], ahead=ahead))
     for j in offsets:
-        ahead = [[A[n] for n in slot], X[j]] + [vals(slot)] * (j + 1)
+        ahead = [[A[n] for n in slot], X_LO[j]] + [vals(slot)] * (j + 1)
         rules.append(chain([pc_all, vals(F)], [(1, put("f", 1))], ahead=ahead))
     rules.append(chain([pc_all, vals(F)], [(1, put("f", 0))]))
-    return action(rules, [F, A, X, slot])
+    return action(rules, [F, A, X_LO, slot])
 
 
 def access_disk() -> dict[str, list[int]]:
     select = action(
-        [chain([pc_all, B[i], vals(X)], [(2, address(slot, "x"))]) for i, slot in slots.items()],
-        [B, X],
+        [
+            chain([pc_all, B[i], vals(X_LO)], [(2, address(slot, "xlo"))])
+            for i, slot in slots.items()
+        ],
+        [B, X_LO],
     )
     # The name's first byte, its terminator and the directory flag are
     # read for every entry by ls. Keep these accesses local to the CPU.
-    # Limit the lookahead tables to common short names and small reads.
-    # Other entries and offsets still use the shared bus.
+    # Look ahead through full payloads in the first few banks so repeated
+    # reads don't shuttle the shaping cursor between ACC and the disk.
+    full_reads, fast_banks = 3, 6
     prefix_offsets = (1, 2, 3)
-    fast_banks = 6
     fast = []
     # Header terminators, parent, file type and short payloads can be
     # tested against NUL without moving a disk byte onto the shared bus.
@@ -722,45 +739,49 @@ def access_disk() -> dict[str, list[int]]:
         payload = []
         if i <= fast_banks:
             prefix = compare_name(slot, prefix_offsets)
-            names.append(apply(pc_all, [prefix], [B[i], [X[j] for j in prefix_offsets]]))
-            offsets = range(BASE, BASE + (12 if i <= 2 else 1))
+            names.append(apply(pc_all, [prefix], [B[i], [X_LO[j] for j in prefix_offsets]]))
+            offsets = range(BASE, ROW if i <= full_reads else BASE + 1)
             payload.append(
-                apply(pc_all, [peek_byte(slot, X, offsets)], [vals(A), [X[j] for j in offsets]])
+                apply(
+                    pc_all, [peek_byte(slot, X_LO, offsets)], [vals(A), [X_LO[j] for j in offsets]]
+                )
             )
         decode = action(
             [
-                chain([pc_all, vals(A), X[0]], [(1, first)]),
+                chain([pc_all, vals(A), X_LO[0]], [(1, first)]),
                 *[
                     chain(
-                        [pc_all, vals(A), X[j]],
+                        [pc_all, vals(A), X_LO[j]],
                         [(1, put("a", 0))],
                         ahead=[vals(slot)] * j + [slot[0]],
                     )
                     for j in (1, 10)
                 ],
                 chain(
-                    [pc_all, vals(A), X[10]],
+                    [pc_all, vals(A), X_LO[10]],
                     [(1, put("a", ord("/")))],
                     ahead=[vals(slot)] * 10 + [slot[ord("/")]],
                 ),
                 *payload,
                 apply(pc_all, [select, load]),
             ],
-            [A, X, slot],
+            [A, X_LO, slot],
         )
         fast.append(apply(pc_all, [decode], [B[i]]))
-        zero = action(
-            [
-                chain(
-                    [pc_all, vals(F)],
-                    [(1, put("f", 0))],
-                    ahead=[X[j]] + [vals(slot)] * j + [vals(slot)[1:]],
-                )
-                for j in zero_offsets
-            ]
-            + [chain([pc_all, vals(F)], [(1, put("f", 1))])],
-            [F, X, slot],
-        )
+        # Keep frequent NUL checks local, too. For later banks, putting
+        # skipped cells in the input lets all offsets share a class table.
+        checks = []
+        for j in zero_offsets:
+            prefix = [X_LO[j]] + [vals(slot)] * j
+            inputs = [pc_all, vals(F)]
+            ahead = [vals(slot)[1:]]
+            if i <= full_reads:
+                ahead = prefix + ahead
+            else:
+                inputs += prefix
+            checks.append(chain(inputs, [(1, put("f", 0))], ahead=ahead))
+        checks.append(chain([pc_all, vals(F)], [(1, put("f", 1))]))
+        zero = action(checks, [F, X_LO, slot])
         zeros.append(apply(pc_all, [zero], [B[i]]))
     zero_test = action(zeros, [B])
     read = action(fast, [B])
@@ -777,62 +798,67 @@ def access_disk() -> dict[str, list[int]]:
         [chain([pc_all, B[i], vals(bus)], [(2, move(bus, slot))]) for i, slot in slots.items()],
         [B, bus],
     )
-    name_test = action([*names, apply(pc_all, [select, compare, restore])], [B, X])
+    name_test = action([*names, apply(pc_all, [select, compare, restore])], [B, X_LO])
     test = action(
         [
-            apply(pc_all, [zero_test], [A[0], [X[j] for j in zero_offsets]]),
+            apply(pc_all, [zero_test], [A[0], [X_LO[j] for j in zero_offsets]]),
             apply(pc_all, [name_test]),
         ],
-        [A, X],
+        [A, X_LO],
     )
 
     # Each ROM bank exposes the same logical header and data offsets as
     # a writable file. Group addresses by byte for indexed loads and tests.
     def rom_access(blob: str) -> tuple[int, int]:
-        groups = defaultdict(list)
-        for i, char in enumerate(blob.ljust(SIZE, "\0")):
-            groups[ord(char)].append(X[i])
-        get = table(
-            [chain([vals(A)], [(0, put("a", n))], ahead=[xs]) for n, xs in groups.items()],
-            vis(A, X),
-        )
-        compare = action(
-            [
-                chain([pc_all, vals(F), A[n]], [(1, put("f", 1))], ahead=[xs])
-                for n, xs in groups.items()
-            ]
-            + [chain([pc_all, vals(F)], [(1, put("f", 0))])],
-            [F, A, X],
-        )
-        return fixed("a", [("a", get)]), compare
+        loads, tests = [], []
+        for page, high in X_HI.items():
+            groups = defaultdict(list)
+            start = 256 * page
+            for i, char in enumerate(blob[start : start + 256].ljust(256, "\0")):
+                groups[ord(char)].append(X_LO[i])
+            get = table(
+                [chain([vals(A)], [(0, put("a", n))], ahead=[xs]) for n, xs in groups.items()],
+                vis(A, X_LO),
+            )
+            compare = action(
+                [
+                    chain([pc_all, vals(F), A[n]], [(1, put("f", 1))], ahead=[xs])
+                    for n, xs in groups.items()
+                ]
+                + [chain([pc_all, vals(F)], [(1, put("f", 0))])],
+                [F, A, X_LO],
+            )
+            loads.append(chain([pc_all, vals(A)], [(1, get)], ahead=[high]))
+            tests.append(apply(pc_all, [compare], [high]))
+        return action(loads, [A, X_HI]), action(tests, [X_HI])
 
     get, cmp = rom_access(files[0])
     app_get, app_cmp = rom_access(files[BF_BANK])
     store = action(
         [
-            chain([pc_all, B[i], vals(X)], [(2, address(slot, "x", store=True))])
+            chain([pc_all, B[i], vals(X_LO)], [(2, address(slot, "xlo", store=True))])
             for i, slot in slots.items()
         ],
-        [B, X],
+        [B, X_LO],
     )
     open_header = action(
         [
             apply(vals(dyn), [open_bank()]),
-            apply(pc_all, [open_bank()], [X[0]]),
+            apply(pc_all, [open_bank()], [X_LO[0]]),
         ],
-        [X],
+        [X_LO],
     )
-    valid = vals(X)[:ROW]
+    valid = vals(X_LO)[:ROW]
 
     def route(rom: list[int], app: int, ops: list[int]) -> int:
         return action(
             [
                 apply(pc_all, rom, [B[0]]),
                 apply(pc_all, [app], [B[BF_BANK]]),
-                apply(pc_all, ops, [vals(B), valid]),
+                apply(pc_all, ops, [vals(B), X_HI[0], valid]),
                 apply(pc_all, [const(pc_all, fault)]),
             ],
-            [B, X],
+            [B, X_HI, X_LO],
         )
 
     return {
@@ -904,17 +930,19 @@ def cached_switches(cache: GlyphField) -> list[BaseTable]:
                 j += 3
             branches = []
             for j in range(CAP):
-                prefix = [X[BASE + j]] + [vals(cache)] * j
+                prefix = [X_HI[0], X_LO[BASE + j]] + [vals(cache)] * j
                 for byte, jump in cases.items():
                     branches.append(apply(pc, [jump], [*prefix, byte]))
                 branches.append(apply(pc, [default], [*prefix, vals(cache)]))
             branches.append(apply(pc, [eof]))
-            switches.append(apply(pc, [table(branches, vis(pc, X, cache))]))
+            switches.append(apply(pc, [table(branches, vis(pc, X_HI, X_LO, cache))]))
     return switches
 
 
 def peek_byte(data: GlyphField, ptr: GlyphField, offsets: Sequence[int]) -> int:
     """Read an indexed byte by lookahead, leaving its storage undisturbed."""
+    # Only ACC belongs in the input. Including the skipped cells here
+    # forces HarfBuzz to rewind across them for every matching bit.
     read = [setv(A, 0)]
     for shift in range(max(data).bit_length()):
         mask = 1 << shift
@@ -943,6 +971,39 @@ def advance(d: GlyphField, delta: int, *stops: int) -> int:
         ],
         [F, d],
     )
+
+
+def set_x(n: int) -> int:
+    high, low = divmod(n, 256)
+    return fixed(["xhi", "xlo"], [("xhi", setv(X_HI, high)), ("xlo", setv(X_LO, low))])
+
+
+def step_x(delta: int) -> int:
+    """Advance modulo SIZE. NEXT flags both end markers, PREV preserves F."""
+    forward = delta > 0
+    fields = [F, X_HI, X_LO] if forward else [X_HI, X_LO]
+    hi_pos, lo_pos = len(fields) - 1, len(fields)
+    prefix = [pc_all, vals(F)] if forward else [pc_all]
+    rules = []
+
+    def case(high, low, effects, flag=0):
+        updates = [(1, put("f", flag))] if forward else []
+        rules.append(chain([*prefix, high, low], updates + effects))
+
+    # The last page has only 192 entries. Handle both wraps before the
+    # ordinary carry/borrow and test the boundaries before updating X.
+    last, end_byte = divmod(SIZE - 1, 256)
+    step = move(X_LO, X_LO, lambda n: (n + delta) % 256)
+    if forward:
+        case(X_HI[last], X_LO[end_byte], [(hi_pos, setv(X_HI, 0)), (lo_pos, setv(X_LO, 0))])
+        case(X_HI[0], X_LO[ROW - 2], [(lo_pos, step)], 1)
+        case(X_HI[last], X_LO[end_byte - 1], [(lo_pos, step)], 1)
+    else:
+        case(X_HI[0], X_LO[0], [(hi_pos, setv(X_HI, last)), (lo_pos, setv(X_LO, end_byte))])
+    carry = move(X_HI, X_HI, lambda n: n + delta)
+    case(vals(X_HI), X_LO[255 if forward else 0], [(hi_pos, carry), (lo_pos, step)])
+    case(vals(X_HI), vals(X_LO), [(lo_pos, step)])
+    return action(rules, fields)
 
 
 def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
@@ -1009,10 +1070,10 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
         op(c, copy(k, "a"), zero_high())
     for c, k in [("t", "t"), ("q", "q")]:
         op(c, copy("a", k))
-    op("(", setreg("x", 0))
-    op(")", setreg("x", BASE))
-    op(">", advance(X, 1, ROW - 1, SIZE - 1))
-    op("<", mutate("x", lambda j: (j - 1) % SIZE))
+    op("(", set_x(0))
+    op(")", set_x(BASE))
+    op(">", step_x(1))
+    op("<", step_x(-1))
     op("{", setreg("y", 0))
     op("}", advance(Y, 1, RAM - 1))
     op("Y", copy("y", "s"))
@@ -1117,10 +1178,12 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
         "j",
         action(
             [
-                chain([pc_all, X[n + BASE], vals(reg["length"])], [(2, put("length", n))])
+                chain(
+                    [pc_all, X_HI[0], X_LO[n + BASE], vals(reg["length"])], [(3, put("length", n))]
+                )
                 for n in range(CAP + 1)
             ],
-            [X, reg["length"]],
+            [X_HI, X_LO, reg["length"]],
         ),
     )
     op("k", setreg("length", 16))
@@ -1130,8 +1193,14 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     addr = {p: i for i, p in rom_pc.items()}
     retaddr = {p: addr[next_pc[p]] for p in group("&") if next_pc[p] in addr}
     call = action(
-        [chain([p, vals(reg["ret"])], [(1, put("ret", i))]) for p, i in retaddr.items()],
-        [reg["ret"]],
+        [
+            chain(
+                [p, vals(RET_HI), vals(RET_LO)],
+                [(1, setv(RET_HI, i // 32)), (2, setv(RET_LO, i % 32))],
+            )
+            for p, i in retaddr.items()
+        ],
+        [RET_HI, RET_LO],
     )
     ret = return_pc(rom_pc)
     rules = [
@@ -1147,7 +1216,7 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
     for p in group("^"):
         seeks[jump_target.get(p, 0)].append(p)
     for address, sites in seeks.items():
-        rules.append(apply(sites, [setreg("x", address), inc]))
+        rules.append(apply(sites, [set_x(address), inc]))
     # EXPECT performs NEXT LOAD, CMP IMM and ERR IF CLEAR in one fetch.
     reject = const(pc_all, rom_pc[shell.labels["error"]])
     expect = action([apply(pc_all, [inc], [F[1]]), apply(pc_all, [reject])], [F])
@@ -1223,6 +1292,8 @@ def boot(video: Framebuffer) -> None:
             ]
         }
     )
+    # Only the column sentinels are needed before a write to the resident
+    # image. Each write materializes its own row and byte fields.
     a.multi({state: [state, *overlay, lit] for state in vis(budget, unlimited)})
     a.multi({g("allocRAM"): [ram[0]] * RAM})
     # Allocate storage only after boot, keeping ordinary text unchanged.
@@ -1349,15 +1420,17 @@ def schedule(cycle: int, video: Framebuffer) -> None:
             **video.park,
         }
     )
-    inputs = [anchor, sleep[1], pcB, *[vals(q) for q in parked.values()]]
-    act = [
-        (2, wake),
-        *[(3 + j, move(d, reg[k])) for j, (k, d) in enumerate(parked.items())],
-        (2, cycle),
-        *[(3 + j, move(reg[k], d)) for j, (k, d) in enumerate(parked.items())],
-        (2, park),
-    ]
-    visible = vis(anchor, sleep, pcB, *parked.values())
+
+    # A child instruction can grow the output by a full page.
+    # Keep the register bank out of that caller's 64-position match window.
+    def swap(source, dest):
+        fields = [source[k] for k in parked]
+        effects = [(i, move(source[k], dest[k])) for i, k in enumerate(parked)]
+        return table([chain(map(vals, fields), effects)], vis(*fields))
+
+    inputs = [anchor, sleep[1], pcB, vals(parked["f"])]
+    act = [(2, wake), (3, swap(parked, reg)), (2, cycle), (3, swap(reg, parked)), (2, park)]
+    visible = vis(anchor, sleep, pcB, parked["f"])
     dispatch = table([chain(inputs, act)], visible)
     # After A exits, B can use the whole quantum with one register swap.
     burst = []
@@ -1506,37 +1579,49 @@ def fetch() -> int:
     return action(rules, [reg["code"]])
 
 
+@cache
+def seek_x() -> int:
+    """Decode an absolute base-32 operand into the two byte lanes of X."""
+    # Combine the bottom three bits of the first digit with the second.
+    # An invalid first digit leaves X alone. An invalid second resets X.
+    row = field("seek", range(8))
+    first = action(
+        [
+            chain(
+                [pc_all, vals(X_HI), vals(X_LO)],
+                [(1, setv(X_HI, i // 8)), (2, const(X_LO, row[i % 8]))],
+                ahead=[IM[ord(c)]],
+            )
+            for i, c in enumerate(HIABC)
+        ],
+        [X_HI, X_LO, IM],
+    )
+    second = action(
+        [
+            chain(
+                [pc_all, vals(X_HI), vals(row)],
+                [(2, move(row, X_LO, lambda k, i=i: k * 32 + i))],
+                ahead=[HI[ord(c)]],
+            )
+            for i, c in enumerate(ABC)
+        ]
+        + [chain([pc_all, vals(X_HI), vals(row)], [(1, setv(X_HI, 0)), (2, const(row, X_LO[0]))])],
+        [X_HI, row, HI],
+    )
+    return action([apply(pc_all, [first, second])], [])
+
+
 def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
     handlers = base.copy()
     handlers['"'] = [copy("im", "a"), zero_high()]
     handlers["="] = [value_test(IM), *base["="][1:]]
     target = rom_pc if patched else dyn
     scope = vals(target)
-    handlers["&"] = [link_reg(target)]
+    handlers["&"] = [link_reg(3)]
     handlers["~"] = [return_pc(target)]
     nxt = {d: sub({v: target.get(k + d, done) for k, v in target.items()}) for d in [1, 2, 3]}
     jump, select_target, prefix = target_address(target)
-    sea = field("seek", range(len(HIABC)))
-    seek = action(
-        [
-            chain([scope, vals(X)], [(1, const(X, sea[i]))], ahead=[IM[ord(c)]])
-            for i, c in enumerate(HIABC)
-        ],
-        [X, IM],
-    )
-    count = action(
-        [
-            chain(
-                [scope, vals(sea)],
-                [(1, move(sea, X, lambda k, i=i: k * 32 + i))],
-                ahead=[HI[ord(c)]],
-            )
-            for i, c in enumerate(ABC)
-        ]
-        + [chain([scope, vals(sea)], [(1, const(sea, X[0]))])],
-        [sea, HI],
-    )
-    handlers["^"] = [seek, count]
+    handlers["^"] = [seek_x()]
     rules = []
     if patched:
         shell_scope = vals(rom_pc)[: len(shell.code)]
@@ -1554,9 +1639,7 @@ def dynamic(base: dict[str, list[int]], patched: bool = False) -> int:
                 )
                 steps = [condition]
             elif op == "&":
-                # The shared call handler saves PC + 3 for a long branch.
-                adjust = mutate("ret", lambda n: n + width - 3)
-                steps = [*handlers["&"], adjust, *target]
+                steps = [link_reg(width), *target]
             rules.append(apply(shell_scope, steps, [IR[ord(byte)]]))
 
         # These bytes are short jumps in writable programs.
@@ -1733,53 +1816,43 @@ def target_address(target: GlyphField) -> tuple[int, int, GlyphField]:
     return action([apply(vals(target), [hi, lo])], []), hi, prefix
 
 
-def link_reg(target: GlyphField) -> int:
-    # Copy PC+3 via a temporary low digit and a row selector.
-    prefix = field("link" + str(len(target)), range(32))
-    lo = action(
-        [
-            chain(
-                [vals(target)[i::32], vals(reg["ret"])],
-                [(1, const(reg["ret"], prefix[i]))],
+@cache
+def link_reg(width: int) -> int:
+    """Save PC + instruction width, including the carry into the next row."""
+    digits = []
+    for part, scale in ((RET_HI, 32), (RET_LO, 1)):
+        sites = defaultdict(list)
+        for target in (rom_pc, dyn):
+            for pc, glyph in target.items():
+                sites[((pc + width) // scale) % len(part)].append(glyph)
+        digits.append(
+            action(
+                [chain([ps, vals(part)], [(1, setv(part, n))]) for n, ps in sites.items()],
+                [part],
             )
-            for i in range(min(32, len(target)))
-        ],
-        [reg["ret"]],
-    )
-    hi = action(
-        [
-            chain(
-                [vals(target)[j : j + 32], vals(prefix)],
-                [(1, move(prefix, reg["ret"], lambda v, j=j: j + v + 3))],
-            )
-            for j in range(0, len(target), 32)
-        ],
-        [prefix],
-    )
-    return action([apply(vals(target), [lo, hi])], [])
+        )
+    return action([apply(pc_all, digits)], [])
 
 
 def return_pc(target: GlyphField) -> int:
-    prefix = field("return" + str(len(target)), range(32))
-    lo = action(
-        [
-            apply(vals(target), [const(target, prefix[i])], [vals(reg["ret"])[i::32]])
-            for i in range(32)
-        ],
-        [reg["ret"]],
+    # Resolve the high digit first, then map the row to an executable PC.
+    prefix = field("return" + str(len(target)), RET_HI)
+    hi = action(
+        [apply(vals(target), [const(target, prefix[j])], [v]) for j, v in RET_HI.items()],
+        [RET_HI],
     )
-    hi = table(
+    lo = table(
         [
             apply(
                 vals(prefix),
-                [sub({p: target.get(j + v, fault) for v, p in prefix.items()})],
-                [vals(reg["ret"])[j : j + 32]],
+                [sub({p: target.get(j * 32 + i, fault) for j, p in prefix.items()})],
+                [v],
             )
-            for j in range(0, SIZE, 32)
+            for i, v in RET_LO.items()
         ],
-        vis(prefix, reg["ret"]),
+        vis(prefix, RET_LO),
     )
-    return action([apply(vals(target), [lo, hi])], [])
+    return action([apply(vals(target), [hi, lo])], [])
 
 
 # Slot 0 is a sparse writable image. Keep two (address, byte) records in
@@ -1790,45 +1863,46 @@ STRIDE = 128
 def install_overlay() -> list[str]:
     for i in range(2):
         reg[f"col{i}"] = field(f"patchCol{i}", range(STRIDE + 1))
-        reg[f"row{i}"] = field(f"patchRow{i}", range(SIZE // STRIDE))
+        reg[f"row{i}"] = field(f"patchRow{i}", range((SIZE + STRIDE - 1) // STRIDE))
         reg[f"byte{i}"] = field(f"patchVal{i}", range(256))
-    return [
-        reg[f"{k}{i}"][STRIDE if k == "col" else 0]
-        for i in range(2)
-        for k in ("col", "row", "byte")
-    ]
+    return [reg[f"col{i}"][STRIDE] for i in range(2)]
+
+
+def patch_rows(field: GlyphField, emit: int | None = None) -> int:
+    """Select the 128-byte half-page containing X, including the short final row."""
+    rules = []
+    for v, row in field.items():
+        start = (v % 2) * STRIDE
+        addr = [X_HI[v // 2], vals(X_LO)[start : start + STRIDE]]
+        if emit is None:
+            rules.append(chain([pc_all, *addr, vals(field)], [(3, setv(field, v))]))
+        else:
+            rules.append(apply(pc_all, [emit], [*addr, row]))
+    return action(rules, [X_HI, X_LO, field])
 
 
 def write_patch() -> int:
     rules = []
-    for i in range(2):
-        effects = []
-        for k, scale in [("row", STRIDE), ("col", 1)]:
-            dest = f"{k}{i}"
-            field = reg[dest]
-            len_digit = SIZE // STRIDE if k == "row" else STRIDE
-            effects.append(
-                action(
-                    [
-                        chain(
-                            [
-                                pc_all,
-                                [X[n] for n in X if (n // scale) % len_digit == v],
-                                vals(field),
-                            ],
-                            [(2, put(dest, v))],
-                        )
-                        for v in range(len_digit)
-                    ],
-                    [X, field],
-                )
-            )
+    for i, empty_col in enumerate(overlay):
+        col = reg[f"col{i}"]
+        expand = multi({empty_col: [empty_col, reg[f"row{i}"][0], reg[f"byte{i}"][0]]}, tag=None)
+        effects = [
+            action([chain([pc_all, empty_col], [(1, expand)])], [col]),
+            patch_rows(reg[f"row{i}"]),
+            action(
+                [
+                    chain([pc_all, vals(X_LO)[v::STRIDE], vals(col)], [(2, setv(col, v))])
+                    for v in range(STRIDE)
+                ],
+                [X_LO, col],
+            ),
+        ]
         effects.append(copy("a", f"byte{i}", lambda n: n if n in BYTES else 0))
         rules.append(
             apply(
                 pc_all,
                 effects,
-                [reg[f"col{i}"][STRIDE]] if i == 0 else [vals(reg["col0"]), reg["col1"][STRIDE]],
+                [empty_col] if i == 0 else [vals(reg["col0"]), empty_col],
             )
         )
     rules.append(apply(pc_all, [const(pc_all, fault)]))
@@ -1841,17 +1915,11 @@ def read_patch(original: int, compare: bool) -> list[int]:
     for i in range(2):
         c, r = reg[f"col{i}"], reg[f"row{i}"]
         emit = value_test(reg[f"byte{i}"]) if compare else copy(f"byte{i}", "a")
-        hit = action(
-            [
-                apply(pc_all, [emit], [vals(X)[v * STRIDE : v * STRIDE + STRIDE], r[v]])
-                for v in range(SIZE // STRIDE)
-            ],
-            [X, r],
-        )
+        hit = patch_rows(r, emit)
         alter.append(
             action(
-                [apply(pc_all, [hit], [vals(X)[v::STRIDE], c[v]]) for v in range(STRIDE)],
-                [X, c],
+                [apply(pc_all, [hit], [vals(X_LO)[v::STRIDE], c[v]]) for v in range(STRIDE)],
+                [X_LO, c],
             )
         )
     return alter

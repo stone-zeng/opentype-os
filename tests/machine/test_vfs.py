@@ -5,7 +5,7 @@ from string import ascii_letters
 import pytest
 
 from src.machine.isa import BANKS, POOL
-from tests.support.terminal import A, B, terminal
+from tests.support.terminal import A, B, screen, terminal
 
 NAMES = ascii_letters[: BANKS - 1]
 GLYPHS = ascii_letters[: POOL // 16]
@@ -74,3 +74,22 @@ def test_payload_length_boundary(machine):
     text = "z" * 31
     assert terminal(machine, f"$write a {text};cat a;") == f"OK | {text}"
     assert terminal(machine, f"$write a 1;write a {text}z;cat a;") == "OK | ERR | 1"
+
+
+def test_repeated_full_file_reads_at_80_characters(machine):
+    payload = "z" * 31
+    program = f"$write f {payload};" + "cat f;" * 6 + "ls;"
+    assert len(program) == 80
+    assert terminal(machine, program) == "OK" + f" | {payload}" * 6 + " | sh bf f "
+    # The write has scrolled off the screen. Each cat still owns one reply.
+    rows, _ = screen(machine, program)
+    assert rows == ["$ cat f", f"> {payload}"] * 6 + ["$ ls", "> sh bf f ", "$"]
+
+
+@pytest.mark.parametrize(("prefix", "reads"), [("mkdir a;", 5), ("mkdir a;mkdir b;", 3)])
+def test_repeated_full_file_reads_after_directory_entries(machine, prefix, reads):
+    payload = "z" * 31
+    program = f"${prefix}write f {payload};" + "cat f;" * reads
+    assert (
+        terminal(machine, program) == "OK | " * prefix.count(";") + "OK" + f" | {payload}" * reads
+    )

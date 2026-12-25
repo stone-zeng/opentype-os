@@ -8,7 +8,7 @@ def transfers(
 ) -> tuple[dict[str, list[int]], Callable[[], None]]:
     """Snapshot a VRAM rectangle or expand a RAM bitmap, then commit the destination."""
     c = video.cpu
-    pc, x, t = c.pc_all, c.X, c.reg["t"]
+    pc, x, t = c.pc_all, c.X_LO, c.reg["t"]
     sy, dx, dy, width = (c.reg[k] for k in c.aux)
     sizes = range(1, 17)
     vals, chain = c.vals, c.chain
@@ -20,14 +20,16 @@ def transfers(
         return vals(register)[: 257 - n]
 
     horizontal = c.action(
-        [c.apply(pc, [], [fits(x, w), fits(dx, w), width[w]]) for w in sizes] + [fail],
-        [x, dx, width],
+        [c.apply(pc, [], [c.X_HI[0], fits(x, w), fits(dx, w), width[w]]) for w in sizes] + [fail],
+        [c.X_HI, x, dx, width],
     )
     vertical = c.action(
         [c.apply(pc, [], [t[h], fits(sy, h), fits(dy, h)]) for h in sizes] + [fail],
         [t, sy, dy],
     )
-    bitmap = c.action([c.apply(pc, [], [fits(x, 8), fits(sy, 8)]), fail], [x, sy])
+    bitmap = c.action(
+        [c.apply(pc, [], [c.X_HI[0], fits(x, 8), fits(sy, 8)]), fail], [c.X_HI, x, sy]
+    )
 
     used = c.g("blitUsed")
     source, target = c.g("sourceRows"), c.g("targetRows")
@@ -299,8 +301,26 @@ def _copy(video, source, target, pending, used):
                 vis(cell, field),
             )
         )
+    # Source columns are visited left to right. Retire the previous column
+    # at its first lane before activating the next one. Only that lane can
+    # trigger cleanup, so a newly activated column survives the same pass.
+    clear = c.const(vis(*src), used)
+    retire = c.table(
+        [
+            chain([vals(field) for field in src[:h]], [(i, clear) for i in range(h)])
+            for h in range(len(src), 0, -1)
+        ],
+        vis(*src),
+    )
     begin = len(c.a.features["rlig"])
-    c.a.add([c.apply(vals(top), [activate[0]]), c.apply(first, [activate[1]])], vis(top, first))
+    c.a.add(
+        [
+            c.apply(vals(head), [retire]),
+            c.apply(vals(top), [activate[0]]),
+            c.apply(first, [activate[1]]),
+        ],
+        vis(head, top, first),
+    )
     c.a.add([c.apply(cell, [op]) for cell, op in zip(dst, copy, strict=True)], dst)
-    c.sub({v: used for field in src for v in field.values()}, tag="rlig")
     c.a.repeat(begin, len(c.a.features["rlig"]), 15)
+    c.a.replay(clear)

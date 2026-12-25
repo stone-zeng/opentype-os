@@ -171,9 +171,12 @@ class Framebuffer:
 
         def coordinate(target: str) -> int:
             upper = c.word[1:]
+            steps = [c.copy("a", target)]
+            if target == "xlo":
+                steps.append(c.setreg("xhi", 0))
             return c.action(
                 [
-                    c.apply(c.pc_all, [c.copy("a", target)], [c.reg[k][0] for k in upper]),
+                    c.apply(c.pc_all, steps, [c.reg[k][0] for k in upper]),
                     c.apply(c.pc_all, [c.const(c.pc_all, c.fault)]),
                 ],
                 [c.reg[k] for k in upper],
@@ -185,7 +188,7 @@ class Framebuffer:
                     c.apply(c.pc_all, [coordinate(k)], [c.IM[ord(op)]])
                     for op, k in zip("ABCD", c.aux, strict=True)
                 ],
-                c.apply(c.pc_all, [coordinate("x")], [c.IM[ord("X")]]),
+                c.apply(c.pc_all, [coordinate("xlo")], [c.IM[ord("X")]]),
                 c.apply(c.pc_all, [coordinate("t")], [c.IM[ord("Y")]]),
                 c.apply(c.pc_all, [self.dma.valid()], [c.IM[ord("H")]]),
                 c.apply(c.pc_all, self.dma.print_bitmap, [c.IM[ord("T")]]),
@@ -214,7 +217,7 @@ class Framebuffer:
         """
         c = self.cpu
         parked = c.vals(self.park)
-        lanes = c.sequence(["f", "b", "x", "y", "t", "im", *c.word, *c.aux])
+        lanes = c.sequence(["f", "b", "xhi", "xlo", "y", "t", "im", *c.word, *c.aux])
 
         def swap(pcs, src, dst):
             c.a.add(
@@ -263,10 +266,12 @@ class Framebuffer:
     def instructions(self) -> tuple[dict[str, list[int]], Callable[[], None]]:
         c = self.cpu
         chain, vals, vis = c.chain, c.vals, c.vis
-        pc, x, y, low = c.pc_all, c.X, c.reg["t"], c.A
+        pc, x, y, low = c.pc_all, c.X_LO, c.reg["t"], c.A
         mem, blocks = vals(self.mem), vals(self.block)
         col = c.field("vx", range(TILE))
-        row = c.field("vy", range(SIDE))
+        # The CPU restores its RAM bus before service. Row selection
+        # consumes this temporary before the pixel value uses the same bus.
+        row = c.ram_bus
         segment = c.field("vseg", range(TILE))
         # The two nibbles of X select a group, then a column. The two
         # nibbles of T select a vertical page, then a pixel in that page.
@@ -331,7 +336,7 @@ class Framebuffer:
         begin = select_column(x, insert(self.begin)[1])
         stop = select_column(c.reg["aux1"], insert(self.stop)[1], 1)
         # Mark just the addressed byte so the bus skips all other pixels.
-        data = c.field("vdata", range(COLORS))
+        data = c.ram_bus
         mark = c.move(self.mem, data)
         cell = c.table(
             [chain([segment[i]] + [mem] * (i + 1), [(1 + i, mark)]) for i in segment],
@@ -374,10 +379,10 @@ class Framebuffer:
         def check(ops):
             return c.action(
                 [
-                    c.apply(pc, address + ops, [vals(x)[:SIDE]]),
+                    c.apply(pc, address + ops, [c.X_HI[0]]),
                     c.apply(pc, [c.const(pc, c.fault)]),
                 ],
-                [x],
+                [c.X_HI],
             )
 
         redraw = c.action(
@@ -434,16 +439,20 @@ class Framebuffer:
     def rectangle(self, begin, stop) -> list[int]:
         """Select an inclusive X interval. A full repaint never expands the old image."""
         c = self.cpu
-        pc, x, y, right, bottom = c.pc_all, c.X, *(c.reg[k] for k in c.aux[:3])
+        pc, x, y, right, bottom = c.pc_all, c.X_LO, *(c.reg[k] for k in c.aux[:3])
         fault = c.const(pc, c.fault)
 
         def ordered(lo, hi):
-            # Both register pairs occur in increasing order in the frame.
-            return c.action(
-                [c.chain([pc], [], ahead=[lo[i], c.vals(hi)[i:]]) for i in range(SIDE)]
-                + [c.apply(pc, [fault])],
-                [lo, hi],
-            )
+            # The most significant bit where the coordinates differ
+            # decides their order. Equal endpoints need no substitution.
+            rules = []
+            for shift in reversed(range(8)):
+                mask = 1 << shift
+                for bit in (0, mask):
+                    left = [v for n, v in lo.items() if n & mask == bit]
+                    right = [v for n, v in hi.items() if n & mask != bit]
+                    rules.append(c.apply(pc, [fault] if bit else [], [left, right]))
+            return c.action(rules, [lo, hi])
 
         clear = c.action(
             [
@@ -455,10 +464,11 @@ class Framebuffer:
         return [
             c.action(
                 [
-                    c.apply(pc, [clear], [x[0], y[0], right[255], bottom[255]]),
+                    c.apply(pc, [fault], [c.vals(c.X_HI)[1:]]),
+                    c.apply(pc, [clear], [c.X_HI[0], x[0], y[0], right[255], bottom[255]]),
                     c.apply(pc, [ordered(x, right), ordered(y, bottom), stop, begin]),
                 ],
-                [x, y, right, bottom],
+                [c.X_HI, x, y, right, bottom],
             )
         ]
 

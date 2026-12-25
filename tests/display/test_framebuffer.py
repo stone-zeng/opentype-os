@@ -34,7 +34,8 @@ def test_matching_layout(machine):
         assert mono.getTableData(tag) == color.getTableData(tag)
     names = mono.getGlyphOrder()
     assert sum(name.startswith("pixel_") for name in names) == COLORS
-    assert sum(name.startswith("vdata_") for name in names) == COLORS
+    assert sum(name.startswith("ramBus_") for name in names) == COLORS
+    assert not any(name.startswith(("vy_", "vdata_")) for name in names)
     assert not any(name.startswith(("vhigh_", "vpick_")) for name in names)
 
 
@@ -218,6 +219,21 @@ def test_dma_and_overlapping_blit(machine, source, target):
     assert run(machine, program, expected_frame=original)[0] == "OK | OK"
     program += f"blit {source[0]} {source[1]} {target[0]} {target[1]} 16 16;"
     assert run(machine, program, expected_frame=copied)[0] == "OK | OK | OK"
+
+
+@pytest.mark.parametrize("height", [1, 3, 15, 16])
+def test_blit_reuses_lanes_through_the_last_column(machine, height):
+    # The destination starts one column earlier and one row lower. Keep
+    # distinct values at the first and last byte across the page boundary.
+    text = f"$vga 15 15 13;vga 30 {14 + height} 19;blit 15 15 14 16 16 {height};"
+    output, pixels, _ = run(machine, text)
+    assert output == "OK | OK | OK"
+    assert {pos: value for pos, value in pixels.items() if value} == {
+        (15, 15): 13,
+        (14, 16): 13,
+        (30, 14 + height): 19,
+        (29, 15 + height): 19,
+    }
 
 
 def test_child_process_graphics(machine):

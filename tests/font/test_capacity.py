@@ -1,0 +1,55 @@
+"""Check capacity accounting against compiled table and source image sizes."""
+
+from struct import unpack_from
+
+from fontTools.ttLib import TTFont
+
+from src.font.packing import group_glyph_names, inspect, rom_capacity
+from src.machine import brainfuck
+from src.machine.isa import BASE, SIZE
+from src.machine.shell import assemble
+from tests.support.fonts import MONO_FONT
+
+
+def test_glyph_name_groups_count_every_name():
+    names = [".notdef", "pc_0", "pc_1", "video0_1", "tty.ink", "plain"]
+    assert group_glyph_names(names) == {".notdef": 1, "pc": 2, "video": 1, "tty": 1, "plain": 1}
+
+
+def test_source_rom_capacity_matches_linker_boundary():
+    report = rom_capacity()
+    shell = assemble().link()
+    bf = brainfuck.assemble().link(len(shell) + 1)
+    assert (report.shell_bytes, report.brainfuck_bytes, report.separator_bytes) == (
+        len(shell),
+        len(bf),
+        1,
+    )
+    assert report.remaining_bytes == SIZE - BASE - 1 - len(shell) - 1 - len(bf)
+
+
+def test_gsub_region_accounting_and_glyph_groups():
+    report = inspect(MONO_FONT)
+    with TTFont(MONO_FONT, lazy=True) as font:
+        data = font.getTableData("GSUB")
+        assert report.glyph_groups == group_glyph_names(font.getGlyphOrder())
+    lookup_start = unpack_from(">H", data, 8)[0]
+    version = unpack_from(">I", data)[0]
+    variations = unpack_from(">I", data, 10)[0] if version >= 0x10001 else 0
+    assert sum(report.glyph_groups.values()) == report.glyphs
+    assert report.gsub_prefix_bytes == lookup_start
+    assert report.gsub_trailing_bytes == (len(data) - variations if variations else 0)
+    assert report.gsub_lookup_metadata_bytes >= report.lookup_head_bytes
+    assert report.gsub_lookup_body_bytes > 0
+    assert (
+        sum(
+            (
+                report.gsub_prefix_bytes,
+                report.gsub_lookup_metadata_bytes,
+                report.gsub_lookup_body_bytes,
+                report.gsub_trailing_bytes,
+            )
+        )
+        == report.gsub_bytes
+        == len(data)
+    )

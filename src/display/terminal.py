@@ -262,9 +262,16 @@ class Terminal:
                         [(i + 2, continuation) for i in range(n)]
                         + [(1, answer), (0, question[n + 1])],
                     )
-                    for n in reversed(range(ROWS))
+                    for n in reversed(range(1, ROWS))
                 ]
-                + [a.rule(command, question[0])],
+                # A one-line reply needs no edits between the two records.
+                # Look ahead from the command, then expand the reply when
+                # the cursor reaches it instead of rewinding across the text.
+                + [
+                    a.rule(command, question[1], ahead=[reply]),
+                    a.rule(command, question[0]),
+                    a.rule(reply, answer),
+                ],
                 c.vis(command, self.continued[k], self.outputs, wrap),
                 tag="calt",
             )

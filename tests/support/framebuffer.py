@@ -34,7 +34,7 @@ def run(machine, program, *, expected_frame=None):
         elif name in {"invalid", "errorB"}:
             text.append("[RANGE]")
         assert name not in {"more", "overrun", "watchdog", "waiting"}
-        assert not name.startswith(("vio_", "vioB_", "vioDone_", "vdata_"))
+        assert not name.startswith(("vio_", "vioB_", "vioDone_", "ramBus_"))
         if name == "videoMargin":
             x = 0
         elif x is not None:
