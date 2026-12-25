@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ...font.ot import Assembler, FeatureTags
-from ..compact import CONTEXT_SIZE, HEADS, MAX_SUM, VALUE_DIM
+from ..compact import CONTEXT_SIZE, DEC_HEADS, HEADS, MAX_SUM, VALUE_DIM
 from ..quant import _EXP_LUT, div_round
 from .layout import check_sources
 
@@ -381,6 +381,110 @@ def install_exp_q30(
         for d, source in differences.items()
     }
     return ExpGlyphs(byte_maps, assembler.multi(mapping, tag=tag))
+
+
+def install_sums(
+    a: Assembler, terms: Mapping[int, str], last: Mapping[int, str], prefix: str
+) -> tuple[str, str]:
+    """Sum row-major signed contributions for eight heads and emit their signs.
+
+    Each row contains eight contributions. The final row uses ``last`` and
+    prior rows use ``terms``. Other marks may occur between rows, and base
+    glyphs bound independent records. Each partial sum must be in
+    [-512, 512]. Zero produces bit 1. The last feature lookup maps the
+    terminal high digits to bits and deletes temporary digits.
+    Before that lookup, terminal digits are named ``{prefix}.low.last.N``
+    and ``{prefix}.high.last.N``. Their value is 32 * (high - 16) + low % 32.
+    """
+    if not isinstance(prefix, str) or not prefix:
+        raise ValueError("prefix must be a nonempty string")
+    if set(terms) != {s * n for s in (-1, 1) for n in (1, 2, 4, 8, 16, 32)}:
+        raise ValueError("terms must contain signed powers of two from 1 through 32")
+    if set(last) != {s * n for s in (-1, 1) for n in (4, 8, 16, 32, 64)}:
+        raise ValueError("last must contain signed powers of two from 4 through 64")
+    check_sources(a, [*terms.values(), *last.values()])
+    if any(g.startswith(prefix + ".") for g in a.glyphs):
+        raise ValueError("prefix is already in use")
+
+    def family(name, values):
+        return {i: a.glyph(f"{prefix}.{name}.{i}") for i in values}
+
+    term_parts = [divmod(value, 32) for value in terms]
+    last_parts = [divmod(value, 32) for value in last]
+    low_in = family("low.input", sorted({lo for _, lo in term_parts}))
+    low_last_in = family("low.last_input", sorted({lo for _, lo in last_parts}))
+    low = family("low.raw", range(63))
+    low_last = family("low.last", range(32 + max(low_last_in)))
+
+    def high_values(parts):
+        return sorted({hi for hi, _ in parts} | {hi + 1 for hi, lo in parts if lo})
+
+    high_in = family("high.input", high_values(term_parts))
+    high_last_in = family("high.last_input", high_values(last_parts))
+    high = family("high.raw", range(33))
+    high_last = family("high.last", range(33))
+    bits = (a.glyph(f"{prefix}.bit.0"), a.glyph(f"{prefix}.bit.1"))
+
+    split = {}
+    for source, lows, highs in ((terms, low_in, high_in), (last, low_last_in, high_last_in)):
+        for value, glyph in source.items():
+            hi, lo = divmod(value, 32)
+            split[glyph] = [lows[lo], highs[hi]]
+    a.multi(split)
+
+    low_outputs = (*low.values(), *low_last.values())
+
+    def scan(groups, previous, default):
+        inputs = tuple(glyph for source, _ in groups for glyph in source.values())
+        outputs = tuple(glyph for _, target in groups for glyph in target.values())
+        rules = []
+        actions = []
+        for offset, preceding in enumerate(previous):
+            mapping = {
+                glyph: target[i + offset]
+                for source, target in groups
+                for i, glyph in source.items()
+                if i + offset in target
+            }
+            action = a.single(mapping)
+            actions.append(action)
+            rules.append(a.rule(inputs, action, back=[*([outputs] * (DEC_HEADS - 1)), preceding]))
+        rules.append(a.rule(inputs, actions[default]))
+        a.add(rules, visible=(*inputs, *outputs))
+
+    # The low scan keeps the base-32 remainder and exposes carries.
+    scan(
+        ((low_in, low), (low_last_in, low_last)),
+        [tuple(low[i] for i in range(offset, 63, 32)) for offset in range(32)],
+        0,
+    )
+
+    increment = {}
+    for inputs, parts in ((high_in, term_parts), (high_last_in, last_parts)):
+        increment.update({inputs[hi]: inputs[hi + 1] for hi, lo in parts if lo})
+    carry = a.single(increment)
+    a.add(
+        [
+            a.rule(
+                (*high_in.values(), *high_last_in.values()),
+                carry,
+                back=[
+                    tuple(low[i] for i in range(32, 63))
+                    + tuple(low_last[i] for i in range(32, len(low_last)))
+                ],
+            )
+        ]
+    )
+
+    # Bias the high digit by 16 so its sign threshold is representable.
+    scan(((high_in, high), (high_last_in, high_last)), list(high.values()), 16)
+    a.multi(
+        {
+            **{glyph: [bits[i >= 16]] for i, glyph in high_last.items()},
+            **{glyph: [] for glyph in (*low_outputs, *high.values())},
+        }
+    )
+    return bits
 
 
 class HeadReduction:

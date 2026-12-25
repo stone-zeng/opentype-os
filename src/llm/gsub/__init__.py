@@ -1,1 +1,1 @@
-"""GSUB programs for the Transformer encoder."""
+"""GSUB programs for the Transformer encoder and decoder."""
