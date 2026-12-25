@@ -97,6 +97,42 @@ def test_chunk_order_changes_encoder(config):
     assert not torch.allclose(first, signals[0])
 
 
+def test_distillation_uses_active_prefixes_and_freezes_integer_projections():
+    from src.llm.exact import ExactTransformer
+    from tools.llm.distill import Student, examples
+    from tools.llm.train import batch_tensors
+
+    torch.manual_seed(19)
+    model = TransformerModel(TorchConfig()).eval()
+    teacher = ExactTransformer(model).eval()
+    rows = [
+        {"prompt": text, "response": "unused"}
+        for text in ("", "~", "12345678", "12345678x", "a" * 35)
+    ]
+    (tokens, previous, targets), final = examples(teacher, rows)
+    prompt = batch_tensors(rows, model.config, "cpu")[0]
+    with torch.no_grad():
+        assert torch.equal(final, teacher.encode(prompt).long())
+    assert tokens.shape == (9, 8)
+    assert tokens[0].tolist() == [-1] * 7 + [94]
+    assert tokens[-1].tolist() == [-1] * 5 + [65] * 3
+    assert previous[:4].eq(0).all()
+    assert torch.equal(previous[4], targets[1])
+    assert torch.equal(previous[4], targets[2])
+    assert torch.equal(targets[-1], final[-1])
+
+    student = Student(model)
+    frozen = student.freeze()
+    output = student(tokens, previous)
+    for ids, state, signal in zip(tokens, previous, output, strict=True):
+        text = "".join(chr(x + 32) for x in ids.tolist() if x >= 0)
+        assert signal.tolist() == frozen.step(text, state.numpy()).projection.tolist()
+    F.smooth_l1_loss(output, targets.float() * 1.5).backward()
+    for parameter in (student.q.weight, student.k.weight, student.v.weight, student.read):
+        assert parameter.grad.abs().sum() > 0
+    assert all(p.grad is None for p in teacher.parameters())
+
+
 def test_full_length_teacher_forcing_includes_eos(config):
     from tools.llm.train import batch_tensors
 
