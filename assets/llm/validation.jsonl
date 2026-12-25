@@ -1,0 +1,373 @@
+{"prompt": "What is ls for?", "response": "Lists files.", "category": "shell", "family": "What is {x} for?"}
+{"prompt": "What is the ls command for?", "response": "Lists files.", "category": "shell", "family": "What is {x} for?"}
+{"prompt": "How does ls help?", "response": "Lists files.", "category": "shell", "family": "How does {x} help?"}
+{"prompt": "How does the ls command help?", "response": "Lists files.", "category": "shell", "family": "How does {x} help?"}
+{"prompt": "What is cat for?", "response": "Reads a file.", "category": "shell", "family": "What is {x} for?"}
+{"prompt": "What is the cat command for?", "response": "Reads a file.", "category": "shell", "family": "What is {x} for?"}
+{"prompt": "How does cat help?", "response": "Reads a file.", "category": "shell", "family": "How does {x} help?"}
+{"prompt": "How does the cat command help?", "response": "Reads a file.", "category": "shell", "family": "How does {x} help?"}
+{"prompt": "What is mkdir for?", "response": "Makes a folder.", "category": "shell", "family": "What is {x} for?"}
+{"prompt": "What is the mkdir command for?", "response": "Makes a folder.", "category": "shell", "family": "What is {x} for?"}
+{"prompt": "How does mkdir help?", "response": "Makes a folder.", "category": "shell", "family": "How does {x} help?"}
+{"prompt": "How does the mkdir command help?", "response": "Makes a folder.", "category": "shell", "family": "How does {x} help?"}
+{"prompt": "What is rm for?", "response": "Removes files.", "category": "shell", "family": "What is {x} for?"}
+{"prompt": "What is the rm command for?", "response": "Removes files.", "category": "shell", "family": "What is {x} for?"}
+{"prompt": "How does rm help?", "response": "Removes files.", "category": "shell", "family": "How does {x} help?"}
+{"prompt": "How does the rm command help?", "response": "Removes files.", "category": "shell", "family": "How does {x} help?"}
+{"prompt": "Could you execute ls?", "response": "Cannot execute.", "category": "shell", "family": "Could you execute {x}?"}
+{"prompt": "Could you execute cat note?", "response": "Cannot execute.", "category": "shell", "family": "Could you execute {x}?"}
+{"prompt": "Could you execute mkdir demo?", "response": "Cannot execute.", "category": "shell", "family": "Could you execute {x}?"}
+{"prompt": "Could you execute rm note?", "response": "Cannot execute.", "category": "shell", "family": "Could you execute {x}?"}
+{"prompt": "Could you execute help?", "response": "Cannot execute.", "category": "shell", "family": "Could you execute {x}?"}
+{"prompt": "Could you execute pwd?", "response": "Cannot execute.", "category": "shell", "family": "Could you execute {x}?"}
+{"prompt": "Launch ls now.", "response": "Cannot execute.", "category": "shell", "family": "Launch {x} now."}
+{"prompt": "Launch cat note now.", "response": "Cannot execute.", "category": "shell", "family": "Launch {x} now."}
+{"prompt": "Launch mkdir demo now.", "response": "Cannot execute.", "category": "shell", "family": "Launch {x} now."}
+{"prompt": "Launch rm note now.", "response": "Cannot execute.", "category": "shell", "family": "Launch {x} now."}
+{"prompt": "Launch help now.", "response": "Cannot execute.", "category": "shell", "family": "Launch {x} now."}
+{"prompt": "Launch pwd now.", "response": "Cannot execute.", "category": "shell", "family": "Launch {x} now."}
+{"prompt": "Could you open note?", "response": "Cannot read it.", "category": "filesystem", "family": "Could you open {x}?"}
+{"prompt": "Could you open notes.txt?", "response": "Cannot read it.", "category": "filesystem", "family": "Could you open {x}?"}
+{"prompt": "Could you open readme?", "response": "Cannot read it.", "category": "filesystem", "family": "Could you open {x}?"}
+{"prompt": "Could you open my file?", "response": "Cannot read it.", "category": "filesystem", "family": "Could you open {x}?"}
+{"prompt": "Could you open the document?", "response": "Cannot read it.", "category": "filesystem", "family": "Could you open {x}?"}
+{"prompt": "Display note, please.", "response": "Cannot read it.", "category": "filesystem", "family": "Display {x}, please."}
+{"prompt": "Display notes.txt, please.", "response": "Cannot read it.", "category": "filesystem", "family": "Display {x}, please."}
+{"prompt": "Display readme, please.", "response": "Cannot read it.", "category": "filesystem", "family": "Display {x}, please."}
+{"prompt": "Display my file, please.", "response": "Cannot read it.", "category": "filesystem", "family": "Display {x}, please."}
+{"prompt": "Display the document, please.", "response": "Cannot read it.", "category": "filesystem", "family": "Display {x}, please."}
+{"prompt": "Could you remove note?", "response": "Cannot modify.", "category": "filesystem", "family": "Could you remove {x}?"}
+{"prompt": "Could you remove notes.txt?", "response": "Cannot modify.", "category": "filesystem", "family": "Could you remove {x}?"}
+{"prompt": "Could you remove readme?", "response": "Cannot modify.", "category": "filesystem", "family": "Could you remove {x}?"}
+{"prompt": "Could you remove my file?", "response": "Cannot modify.", "category": "filesystem", "family": "Could you remove {x}?"}
+{"prompt": "Could you remove the document?", "response": "Cannot modify.", "category": "filesystem", "family": "Could you remove {x}?"}
+{"prompt": "Save changes to note.", "response": "Cannot modify.", "category": "filesystem", "family": "Save changes to {x}."}
+{"prompt": "Save changes to notes.txt.", "response": "Cannot modify.", "category": "filesystem", "family": "Save changes to {x}."}
+{"prompt": "Save changes to readme.", "response": "Cannot modify.", "category": "filesystem", "family": "Save changes to {x}."}
+{"prompt": "Save changes to my file.", "response": "Cannot modify.", "category": "filesystem", "family": "Save changes to {x}."}
+{"prompt": "Save changes to the document.", "response": "Cannot modify.", "category": "filesystem", "family": "Save changes to {x}."}
+{"prompt": "What is the role of a folder?", "response": "Stores files.", "category": "filesystem", "family": "What is the role of {x}?"}
+{"prompt": "What is the role of a directory?", "response": "Stores files.", "category": "filesystem", "family": "What is the role of {x}?"}
+{"prompt": "Why have a folder?", "response": "Stores files.", "category": "filesystem", "family": "Why have {x}?"}
+{"prompt": "Why have a directory?", "response": "Stores files.", "category": "filesystem", "family": "Why have {x}?"}
+{"prompt": "Could you offer help?", "response": "Ask a question.", "category": "help", "family": "Could you offer {x}?"}
+{"prompt": "Could you offer assistance?", "response": "Ask a question.", "category": "help", "family": "Could you offer {x}?"}
+{"prompt": "Could you offer some help?", "response": "Ask a question.", "category": "help", "family": "Could you offer {x}?"}
+{"prompt": "Could I ask for help?", "response": "Ask a question.", "category": "help", "family": "Could I ask for {x}?"}
+{"prompt": "Could I ask for assistance?", "response": "Ask a question.", "category": "help", "family": "Could I ask for {x}?"}
+{"prompt": "Could I ask for some help?", "response": "Ask a question.", "category": "help", "family": "Could I ask for {x}?"}
+{"prompt": "Could you paint a circle?", "response": "Cannot draw.", "category": "graphics", "family": "Could you paint {x}?"}
+{"prompt": "Could you paint a square?", "response": "Cannot draw.", "category": "graphics", "family": "Could you paint {x}?"}
+{"prompt": "Could you paint a line?", "response": "Cannot draw.", "category": "graphics", "family": "Could you paint {x}?"}
+{"prompt": "Could you paint a pixel?", "response": "Cannot draw.", "category": "graphics", "family": "Could you paint {x}?"}
+{"prompt": "Could you paint a picture?", "response": "Cannot draw.", "category": "graphics", "family": "Could you paint {x}?"}
+{"prompt": "Render a circle for me.", "response": "Cannot draw.", "category": "graphics", "family": "Render {x} for me."}
+{"prompt": "Render a square for me.", "response": "Cannot draw.", "category": "graphics", "family": "Render {x} for me."}
+{"prompt": "Render a line for me.", "response": "Cannot draw.", "category": "graphics", "family": "Render {x} for me."}
+{"prompt": "Render a pixel for me.", "response": "Cannot draw.", "category": "graphics", "family": "Render {x} for me."}
+{"prompt": "Render a picture for me.", "response": "Cannot draw.", "category": "graphics", "family": "Render {x} for me."}
+{"prompt": "What does a pixel mean?", "response": "Image sample.", "category": "graphics", "family": "What does {x} mean?"}
+{"prompt": "What does one pixel mean?", "response": "Image sample.", "category": "graphics", "family": "What does {x} mean?"}
+{"prompt": "Define a pixel.", "response": "Image sample.", "category": "graphics", "family": "Define {x}."}
+{"prompt": "Define one pixel.", "response": "Image sample.", "category": "graphics", "family": "Define {x}."}
+{"prompt": "Well, hello.", "response": "Hello!", "category": "greeting", "family": "Well, {x}."}
+{"prompt": "Well, hi.", "response": "Hello!", "category": "greeting", "family": "Well, {x}."}
+{"prompt": "Well, hey.", "response": "Hello!", "category": "greeting", "family": "Well, {x}."}
+{"prompt": "Well, good morning.", "response": "Hello!", "category": "greeting", "family": "Well, {x}."}
+{"prompt": "Just saying hello.", "response": "Hello!", "category": "greeting", "family": "Just saying {x}."}
+{"prompt": "Just saying hi.", "response": "Hello!", "category": "greeting", "family": "Just saying {x}."}
+{"prompt": "Just saying hey.", "response": "Hello!", "category": "greeting", "family": "Just saying {x}."}
+{"prompt": "Just saying good morning.", "response": "Hello!", "category": "greeting", "family": "Just saying {x}."}
+{"prompt": "Well, bye.", "response": "Goodbye!", "category": "greeting", "family": "Well, {x}."}
+{"prompt": "Well, goodbye.", "response": "Goodbye!", "category": "greeting", "family": "Well, {x}."}
+{"prompt": "Well, farewell.", "response": "Goodbye!", "category": "greeting", "family": "Well, {x}."}
+{"prompt": "Just saying bye.", "response": "Goodbye!", "category": "greeting", "family": "Just saying {x}."}
+{"prompt": "Just saying goodbye.", "response": "Goodbye!", "category": "greeting", "family": "Just saying {x}."}
+{"prompt": "Just saying farewell.", "response": "Goodbye!", "category": "greeting", "family": "Just saying {x}."}
+{"prompt": "Please guess tomorrow's weather.", "response": "I don't know.", "category": "unknown", "family": "Please guess {x}."}
+{"prompt": "Please guess the lottery numbers.", "response": "I don't know.", "category": "unknown", "family": "Please guess {x}."}
+{"prompt": "Please guess the future.", "response": "I don't know.", "category": "unknown", "family": "Please guess {x}."}
+{"prompt": "Please guess my name.", "response": "I don't know.", "category": "unknown", "family": "Please guess {x}."}
+{"prompt": "I wonder about tomorrow's weather.", "response": "I don't know.", "category": "unknown", "family": "I wonder about {x}."}
+{"prompt": "I wonder about the lottery numbers.", "response": "I don't know.", "category": "unknown", "family": "I wonder about {x}."}
+{"prompt": "I wonder about the future.", "response": "I don't know.", "category": "unknown", "family": "I wonder about {x}."}
+{"prompt": "I wonder about my name.", "response": "I don't know.", "category": "unknown", "family": "I wonder about {x}."}
+{"prompt": "Please define glyph.", "response": "A drawn form.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define glyph form.", "response": "A drawn form.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term glyph mean?", "response": "A drawn form.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term glyph form mean?", "response": "A drawn form.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define font.", "response": "A set of glyphs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define a font.", "response": "A set of glyphs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term font mean?", "response": "A set of glyphs.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term a font mean?", "response": "A set of glyphs.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define outline.", "response": "A glyph's edge.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define glyph outline.", "response": "A glyph's edge.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term outline mean?", "response": "A glyph's edge.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define font weight.", "response": "Visual heaviness", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define type weight.", "response": "Visual heaviness", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define spacing.", "response": "Space in text.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define text spacing.", "response": "Space in text.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term spacing mean?", "response": "Space in text.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define GSUB.", "response": "Replaces glyphs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define GSUB table.", "response": "Replaces glyphs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term GSUB mean?", "response": "Replaces glyphs.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term GSUB table mean?", "response": "Replaces glyphs.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define color font.", "response": "Has color glyphs", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define color fonts.", "response": "Has color glyphs", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term color font mean?", "response": "Has color glyphs", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define kerning.", "response": "Pair spacing.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define pair kerning.", "response": "Pair spacing.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term kerning mean?", "response": "Pair spacing.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define italic.", "response": "A type style.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define italic type.", "response": "A type style.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term italic mean?", "response": "A type style.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define capital letter.", "response": "Uppercase letter", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define uppercase glyph.", "response": "Uppercase form.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define cap height.", "response": "Height of caps.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define capital height.", "response": "Height of caps.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term cap height mean?", "response": "Height of caps.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define x-height.", "response": "Lowercase x size", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define x height.", "response": "Lowercase x size", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term x-height mean?", "response": "Lowercase x size", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term x height mean?", "response": "Lowercase x size", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define ligature.", "response": "Combined glyph.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define a ligature.", "response": "Combined glyph.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term ligature mean?", "response": "Combined glyph.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term a ligature mean?", "response": "Combined glyph.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define baseline.", "response": "Aligns glyphs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define text baseline.", "response": "Aligns glyphs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term baseline mean?", "response": "Aligns glyphs.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define advance width.", "response": "Cursor advance.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define glyph advance.", "response": "Cursor advance.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define GPOS.", "response": "Glyph placement.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define GPOS table.", "response": "Glyph placement.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term GPOS mean?", "response": "Glyph placement.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term GPOS table mean?", "response": "Glyph placement.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define cmap.", "response": "Char to glyph.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define cmap table.", "response": "Char to glyph.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term cmap mean?", "response": "Char to glyph.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term cmap table mean?", "response": "Char to glyph.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define OpenType.", "response": "A font format.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define TrueType.", "response": "A font format.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define WOFF.", "response": "A font format.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term OpenType mean?", "response": "A font format.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term TrueType mean?", "response": "A font format.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term WOFF mean?", "response": "A font format.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define OpenType font.", "response": "A font file.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define TrueType font.", "response": "A font file.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define WOFF font.", "response": "A font file.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term WOFF font mean?", "response": "A font file.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define font family.", "response": "Related fonts.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define type family.", "response": "Related fonts.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define variable font.", "response": "Adjustable font.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define variable fonts.", "response": "Adjustable font.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define vector outline.", "response": "Curves or lines.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define vector outlines.", "response": "Curves or lines.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define bitmap glyph.", "response": "Grid of pixels.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define glyph bitmap.", "response": "Grid of pixels.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define bitmap font.", "response": "Bitmap glyphs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define bitmap fonts.", "response": "Bitmap glyphs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define writing direction.", "response": "Text direction.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define text direction.", "response": "Text direction.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define serif.", "response": "Small end stroke", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define a serif.", "response": "Small end stroke", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term serif mean?", "response": "Small end stroke", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term a serif mean?", "response": "Small end stroke", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define sans serif.", "response": "No serifs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define sans-serif type.", "response": "No serifs.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term sans serif mean?", "response": "No serifs.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define descender.", "response": "Part below line.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define a descender.", "response": "Part below line.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term descender mean?", "response": "Part below line.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define ascender.", "response": "Part above x.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define an ascender.", "response": "Part above x.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term ascender mean?", "response": "Part above x.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define counter.", "response": "Space in glyph.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define glyph counter.", "response": "Space in glyph.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term counter mean?", "response": "Space in glyph.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define text shaping.", "response": "Glyphs & layout.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define font shaping.", "response": "Glyphs & layout.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define line height.", "response": "Baseline spacing", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define line spacing.", "response": "Baseline spacing", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define Unicode.", "response": "A text standard.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define Unicode standard.", "response": "A text standard.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term Unicode mean?", "response": "A text standard.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define bold type.", "response": "A font style.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define bold text.", "response": "A font style.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term bold type mean?", "response": "A font style.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term bold text mean?", "response": "A font style.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define font axis.", "response": "A design axis.", "category": "font", "family": "Please define {x}."}
+{"prompt": "Please define variation axis.", "response": "A design axis.", "category": "font", "family": "Please define {x}."}
+{"prompt": "What does the term font axis mean?", "response": "A design axis.", "category": "font", "family": "What does the term {x} mean?"}
+{"prompt": "Please define echo command.", "response": "Prints text.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "Please define echo utility.", "response": "Prints text.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "Please define ls command.", "response": "Lists files.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "What does the term ls command mean?", "response": "Lists files.", "category": "shell", "family": "What does the term {x} mean?"}
+{"prompt": "Please define directory listing.", "response": "A list of files.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "Please define cat command.", "response": "Reads a file.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "Please define cat utility.", "response": "Reads a file.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "Please define mkdir command.", "response": "Makes a folder.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "Please define mkdir utility.", "response": "Makes a folder.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "Please define rm command.", "response": "Removes files.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "Please define rm utility.", "response": "Removes files.", "category": "shell", "family": "Please define {x}."}
+{"prompt": "What does the term rm command mean?", "response": "Removes files.", "category": "shell", "family": "What does the term {x} mean?"}
+{"prompt": "What does the term rm utility mean?", "response": "Removes files.", "category": "shell", "family": "What does the term {x} mean?"}
+{"prompt": "Please define file path.", "response": "A file location.", "category": "filesystem", "family": "Please define {x}."}
+{"prompt": "Please define a file path.", "response": "A file location.", "category": "filesystem", "family": "Please define {x}."}
+{"prompt": "What does the term file path mean?", "response": "A file location.", "category": "filesystem", "family": "What does the term {x} mean?"}
+{"prompt": "Please define a file.", "response": "Stores data.", "category": "filesystem", "family": "Please define {x}."}
+{"prompt": "Please define computer file.", "response": "Stores data.", "category": "filesystem", "family": "Please define {x}."}
+{"prompt": "What does the term a file mean?", "response": "Stores data.", "category": "filesystem", "family": "What does the term {x} mean?"}
+{"prompt": "Please define root directory.", "response": "Top directory.", "category": "filesystem", "family": "Please define {x}."}
+{"prompt": "Please define root folder.", "response": "Top directory.", "category": "filesystem", "family": "Please define {x}."}
+{"prompt": "Please define a bitmap.", "response": "Grid of pixels.", "category": "graphics", "family": "Please define {x}."}
+{"prompt": "Please define bitmap image.", "response": "Grid of pixels.", "category": "graphics", "family": "Please define {x}."}
+{"prompt": "What does the term a bitmap mean?", "response": "Grid of pixels.", "category": "graphics", "family": "What does the term {x} mean?"}
+{"prompt": "Please define red channel.", "response": "A color channel.", "category": "graphics", "family": "Please define {x}."}
+{"prompt": "Please define blue channel.", "response": "A color channel.", "category": "graphics", "family": "Please define {x}."}
+{"prompt": "I could use help with fonts.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with glyphs.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with type.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with text.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with spacing.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with weight.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with kerning.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with outlines.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with color.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with graphics.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with pixels.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with drawing.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with files.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with folders.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with paths.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with shell.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with commands.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with math.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with numbers.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with letters.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with Unicode.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with OpenType.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with bitmaps.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with scripts.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with language.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with ligatures.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with serifs.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with styles.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with width.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "I could use help with height.", "response": "Ask a question.", "category": "help", "family": "I could use help with {x}."}
+{"prompt": "Please assist me with fonts.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with glyphs.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with type.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with text.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with spacing.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with weight.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with kerning.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with outlines.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with color.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with graphics.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with pixels.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with drawing.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with files.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with folders.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with paths.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with shell.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with commands.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with math.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with numbers.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with letters.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with Unicode.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with OpenType.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with bitmaps.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with scripts.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with language.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with ligatures.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with serifs.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with styles.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with width.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "Please assist me with height.", "response": "Ask a question.", "category": "help", "family": "Please assist me with {x}."}
+{"prompt": "how to list files?", "response": "ls", "category": "shell", "family": "how to list files?"}
+{"prompt": "command to list files?", "response": "ls", "category": "shell", "family": "command to list files?"}
+{"prompt": "how to show my directory?", "response": "pwd", "category": "shell", "family": "how to show my directory?"}
+{"prompt": "command for current directory?", "response": "pwd", "category": "shell", "family": "command for current directory?"}
+{"prompt": "how to show shell help?", "response": "help", "category": "shell", "family": "how to show shell help?"}
+{"prompt": "command for shell help?", "response": "help", "category": "shell", "family": "command for shell help?"}
+{"prompt": "how to read note?", "response": "cat note", "category": "shell", "family": "how to read note?"}
+{"prompt": "command to read note?", "response": "cat note", "category": "shell", "family": "command to read note?"}
+{"prompt": "how to create folder demo?", "response": "mkdir demo", "category": "shell", "family": "how to create folder demo?"}
+{"prompt": "command to make demo folder?", "response": "mkdir demo", "category": "shell", "family": "command to make demo folder?"}
+{"prompt": "How do font and glyph differ?", "response": "Set vs one form", "category": "font", "family": "How do font and glyph differ?"}
+{"prompt": "Calculate 0 plus 0.", "response": "0", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 0 plus 4.", "response": "4", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 0 plus 8.", "response": "8", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 1 plus 2.", "response": "3", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 1 plus 6.", "response": "7", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 2 plus 0.", "response": "2", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 2 plus 4.", "response": "6", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 2 plus 8.", "response": "10", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 3 plus 2.", "response": "5", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 3 plus 6.", "response": "9", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 4 plus 0.", "response": "4", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 4 plus 4.", "response": "8", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 4 plus 8.", "response": "12", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 5 plus 2.", "response": "7", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 5 plus 6.", "response": "11", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 6 plus 0.", "response": "6", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 6 plus 4.", "response": "10", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 6 plus 8.", "response": "14", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 7 plus 2.", "response": "9", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 7 plus 6.", "response": "13", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 8 plus 0.", "response": "8", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 8 plus 4.", "response": "12", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 8 plus 8.", "response": "16", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 9 plus 2.", "response": "11", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 9 plus 6.", "response": "15", "category": "arithmetic", "family": "Calculate {a} plus {b}."}
+{"prompt": "Calculate 0 minus 0.", "response": "0", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 0 minus 4.", "response": "-4", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 0 minus 8.", "response": "-8", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 1 minus 2.", "response": "-1", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 1 minus 6.", "response": "-5", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 2 minus 0.", "response": "2", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 2 minus 4.", "response": "-2", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 2 minus 8.", "response": "-6", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 3 minus 2.", "response": "1", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 3 minus 6.", "response": "-3", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 4 minus 0.", "response": "4", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 4 minus 4.", "response": "0", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 4 minus 8.", "response": "-4", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 5 minus 2.", "response": "3", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 5 minus 6.", "response": "-1", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 6 minus 0.", "response": "6", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 6 minus 4.", "response": "2", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 6 minus 8.", "response": "-2", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 7 minus 2.", "response": "5", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 7 minus 6.", "response": "1", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 8 minus 0.", "response": "8", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 8 minus 4.", "response": "4", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 8 minus 8.", "response": "0", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 9 minus 2.", "response": "7", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 9 minus 6.", "response": "3", "category": "arithmetic", "family": "Calculate {a} minus {b}."}
+{"prompt": "Calculate 0 times 0.", "response": "0", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 0 times 4.", "response": "0", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 0 times 8.", "response": "0", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 1 times 2.", "response": "2", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 1 times 6.", "response": "6", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 2 times 0.", "response": "0", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 2 times 4.", "response": "8", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 2 times 8.", "response": "16", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 3 times 2.", "response": "6", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 3 times 6.", "response": "18", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 4 times 0.", "response": "0", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 4 times 4.", "response": "16", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 4 times 8.", "response": "32", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 5 times 2.", "response": "10", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 5 times 6.", "response": "30", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 6 times 0.", "response": "0", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 6 times 4.", "response": "24", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 6 times 8.", "response": "48", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 7 times 2.", "response": "14", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 7 times 6.", "response": "42", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 8 times 0.", "response": "0", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 8 times 4.", "response": "32", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 8 times 8.", "response": "64", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 9 times 2.", "response": "18", "category": "arithmetic", "family": "Calculate {a} times {b}."}
+{"prompt": "Calculate 9 times 6.", "response": "54", "category": "arithmetic", "family": "Calculate {a} times {b}."}

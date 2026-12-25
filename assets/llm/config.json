@@ -1,0 +1,18 @@
+{
+  "chunk_size": 8,
+  "context_size": 6,
+  "dec_dim": 384,
+  "dec_ff": 1536,
+  "dec_heads": 8,
+  "dec_key": 4,
+  "dec_value": 1,
+  "enc_dim": 64,
+  "enc_ff": 64,
+  "enc_heads": 4,
+  "enc_key": 16,
+  "enc_len": 35,
+  "enc_value": 4,
+  "fake_quant": true,
+  "max_output": 16,
+  "vocab": 98
+}

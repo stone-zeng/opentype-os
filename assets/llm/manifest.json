@@ -1,0 +1,372 @@
+{
+  "checkpoint_sha256": "f10387fc1991e6c141c208c721daf1ad85ff959a24370ff150df6524f9458b34",
+  "epoch": 1,
+  "float_reference": "torch-fake-quant-v1",
+  "integer_reference": "integer-rms-isqrt-exp-lut-v1",
+  "metrics": {
+    "exact_forward": true,
+    "exact_match_definition": "rendered text matches response, whether or not EOS was predicted; EOS is reported separately",
+    "splits": {
+      "test": {
+        "categories": {
+          "arithmetic": {
+            "count": 75,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "filesystem": {
+            "count": 36,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "font": {
+            "count": 144,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "graphics": {
+            "count": 22,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "greeting": {
+            "count": 14,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "help": {
+            "count": 66,
+            "eos_rate": 1.0,
+            "exact_match": 0.8939393939393939,
+            "invalid_token_rate": 0.0
+          },
+          "shell": {
+            "count": 57,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "unknown": {
+            "count": 8,
+            "eos_rate": 1.0,
+            "exact_match": 0.25,
+            "invalid_token_rate": 0.0
+          }
+        },
+        "count": 422,
+        "eos_rate": 1.0,
+        "exact_match": 0.14454976303317535,
+        "invalid_token_rate": 0.0,
+        "macro_exact_match": 0.14299242424242425
+      },
+      "train": {
+        "categories": {
+          "arithmetic": {
+            "count": 300,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "filesystem": {
+            "count": 166,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "font": {
+            "count": 1426,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "graphics": {
+            "count": 107,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "greeting": {
+            "count": 28,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "help": {
+            "count": 312,
+            "eos_rate": 1.0,
+            "exact_match": 0.9006410256410257,
+            "invalid_token_rate": 0.0
+          },
+          "shell": {
+            "count": 260,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "unknown": {
+            "count": 12,
+            "eos_rate": 1.0,
+            "exact_match": 1.0,
+            "invalid_token_rate": 0.0
+          }
+        },
+        "count": 2611,
+        "eos_rate": 1.0,
+        "exact_match": 0.11221754117196477,
+        "invalid_token_rate": 0.0,
+        "macro_exact_match": 0.2375801282051282
+      },
+      "validation": {
+        "categories": {
+          "arithmetic": {
+            "count": 75,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "filesystem": {
+            "count": 32,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "font": {
+            "count": 108,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "graphics": {
+            "count": 19,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "greeting": {
+            "count": 14,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "help": {
+            "count": 66,
+            "eos_rate": 1.0,
+            "exact_match": 0.9090909090909091,
+            "invalid_token_rate": 0.0
+          },
+          "shell": {
+            "count": 51,
+            "eos_rate": 1.0,
+            "exact_match": 0.0,
+            "invalid_token_rate": 0.0
+          },
+          "unknown": {
+            "count": 8,
+            "eos_rate": 1.0,
+            "exact_match": 0.125,
+            "invalid_token_rate": 0.0
+          }
+        },
+        "count": 373,
+        "eos_rate": 1.0,
+        "exact_match": 0.16353887399463807,
+        "invalid_token_rate": 0.0,
+        "macro_exact_match": 0.12926136363636365
+      }
+    }
+  },
+  "numpy": "2.5.5",
+  "python": "3.15.3",
+  "quantization": {
+    "maximum": 127,
+    "minimum": -127,
+    "rounding": "nearest_ties_away",
+    "scale": 32
+  },
+  "seed": 1,
+  "sha256": {
+    "config.json": "498416673fff2d336912014d6944011bc73ba05089f4b1cdf01a8d71dc383dd2",
+    "model.npz": "bdaa0a4c66418d25752b55d709c06b8287fb93b219b2e1e2ff8563a6e703a024",
+    "test.jsonl": "8eac42b37bf8cb6bd34a8b0d81a4eb4dc2c759856a5ad0d01d2dac306c15086e",
+    "train.jsonl": "26d4a54356e94c2f05ada36f7bc66ec240b96cd1f055c1db47a05dfb4b27156f",
+    "validation.jsonl": "75e1fbd487a073cecddfa6a20a91bd36af5372bf739292a6a2c11f399fde0254"
+  },
+  "source_sha256": {
+    "src/llm/exact.py": "feb59bd6d279dd0d0ae7490407964b55f7a0179278c7b54e13d0c412f27c1ced",
+    "src/llm/quant.py": "fd273f547131e594ee8bbff3d65c64913f4779e653f4afc455d1ff18b6ede341",
+    "src/llm/reference.py": "06e01481901c1f5cfd92590892631e3b6694f949985124a4e94d81c469267cbe",
+    "src/llm/tokenizer.py": "a8084083df8e9b5542a1bebfb05d84d3f354e9575863a4384035ff6d4e668367",
+    "src/llm/torch_model.py": "a7c83a427a7b1184f79a0cce0bfafe6d6b253071edf76ef1a34147f2185a3180",
+    "tools/llm/export.py": "66635eaecd61a39db65863e26093d601e84312306500712956b7aa461ef2be56",
+    "tools/llm/generate_dialogue_data.py": "5697fe41e5613db1b4d101b869b909ac7ad5083ef4cb2c2df50e5f7d1dc80c97",
+    "tools/llm/train.py": "66c48f2ea0395ce69e174b7f04b4b76988d35d6ffc33d1f3aaf188267df1fbcb",
+    "tools/llm/verify.py": "b6eff941629008ec4eeebf16c142e2bdcb7897d901f4a54273979345d1c672ca"
+  },
+  "tensors": {
+    "decoder.attention.k.weight": [
+      32,
+      384
+    ],
+    "decoder.attention.out.weight": [
+      384,
+      8
+    ],
+    "decoder.attention.q.weight": [
+      32,
+      384
+    ],
+    "decoder.attention.v.weight": [
+      8,
+      384
+    ],
+    "decoder.ff1.bias": [
+      1536
+    ],
+    "decoder.ff1.weight": [
+      1536,
+      384
+    ],
+    "decoder.ff2.bias": [
+      384
+    ],
+    "decoder.ff2.weight": [
+      384,
+      1536
+    ],
+    "decoder.norm1.weight": [
+      384
+    ],
+    "decoder.norm2.weight": [
+      384
+    ],
+    "decoder.output.bias": [
+      98
+    ],
+    "decoder.output.weight": [
+      98,
+      384
+    ],
+    "decoder.position_embedding.weight": [
+      23,
+      384
+    ],
+    "decoder.token_embedding.weight": [
+      98,
+      384
+    ],
+    "decoder.trit_embedding.weight": [
+      18,
+      384
+    ],
+    "encoder.attention.k.weight": [
+      64,
+      64
+    ],
+    "encoder.attention.out.weight": [
+      64,
+      16
+    ],
+    "encoder.attention.q.weight": [
+      64,
+      64
+    ],
+    "encoder.attention.v.weight": [
+      16,
+      64
+    ],
+    "encoder.ff1.bias": [
+      64
+    ],
+    "encoder.ff1.weight": [
+      64,
+      64
+    ],
+    "encoder.ff2.bias": [
+      64
+    ],
+    "encoder.ff2.weight": [
+      64,
+      64
+    ],
+    "encoder.norm1.weight": [
+      64
+    ],
+    "encoder.norm2.weight": [
+      64
+    ],
+    "encoder.position_embedding.weight": [
+      14,
+      64
+    ],
+    "encoder.token_embedding.weight": [
+      98,
+      64
+    ],
+    "encoder.trit_embedding.weight": [
+      18,
+      64
+    ],
+    "encoder.trit_projection.bias": [
+      6
+    ],
+    "encoder.trit_projection.weight": [
+      6,
+      64
+    ]
+  },
+  "torch": "2.16.0",
+  "training_provenance": {
+    "dataset_sha256": {
+      "test": "8eac42b37bf8cb6bd34a8b0d81a4eb4dc2c759856a5ad0d01d2dac306c15086e",
+      "train": "26d4a54356e94c2f05ada36f7bc66ec240b96cd1f055c1db47a05dfb4b27156f",
+      "validation": "75e1fbd487a073cecddfa6a20a91bd36af5372bf739292a6a2c11f399fde0254"
+    },
+    "resume_artifact_manifest_sha256": null,
+    "resume_checkpoint_sha256": "de817e6bae1961fa2675d17650a075427a318f7335a792fa30d7466edc62321f",
+    "resume_provenance": {
+      "dataset_sha256": {
+        "test": "8eac42b37bf8cb6bd34a8b0d81a4eb4dc2c759856a5ad0d01d2dac306c15086e",
+        "train": "26d4a54356e94c2f05ada36f7bc66ec240b96cd1f055c1db47a05dfb4b27156f",
+        "validation": "75e1fbd487a073cecddfa6a20a91bd36af5372bf739292a6a2c11f399fde0254"
+      },
+      "resume_artifact_manifest_sha256": null,
+      "resume_checkpoint_sha256": null,
+      "resume_provenance": null,
+      "training_args": {
+        "batch_size": 64,
+        "code_loss": 0.5,
+        "device": "cpu",
+        "epochs": 100,
+        "eval_test": false,
+        "exact": false,
+        "learning_rate": 0.0003,
+        "no_fake_quant": false,
+        "patience": 30,
+        "seed": 1,
+        "small": false,
+        "threads": 1
+      }
+    },
+    "training_args": {
+      "batch_size": 32,
+      "chunk_size": 8,
+      "code_loss": 0.5,
+      "device": "cpu",
+      "epochs": 1,
+      "eval_test": true,
+      "exact": true,
+      "learning_rate": 0.0001,
+      "no_fake_quant": false,
+      "patience": 1,
+      "seed": 1,
+      "small": false,
+      "threads": 1
+    }
+  },
+  "version": 1
+}
