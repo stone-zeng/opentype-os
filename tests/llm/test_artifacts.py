@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import torch
 
+from src import ROOT
 from src.llm.artifacts import load, sha256
 from src.llm.torch_model import TorchConfig, TransformerModel
 from tools.llm.export import export
@@ -145,3 +146,14 @@ def test_export_records_source_manifest_hash_on_resume(checkpoint, tmp_path):
     result = export(path, tmp_path / "out", tmp_path)
     assert result["training_provenance"]["resume_artifact_manifest_sha256"] == "a" * 64
     assert "resume_artifact_manifest" not in result["training_provenance"]
+
+
+def test_export_records_external_dataset_spec_hash(checkpoint, tmp_path):
+    path, _ = checkpoint
+    spec = tmp_path / "dataset_spec.json"
+    spec.write_text(json.dumps({"source": "custom"}) + "\n", encoding="utf-8")
+    result = export(path, tmp_path / "out", tmp_path)
+    assert result["dataset_spec_sha256"] == sha256(spec)
+    assert result["source_sha256"]["tools/llm/build_dataset.py"] == sha256(
+        ROOT / "tools/llm/build_dataset.py"
+    )

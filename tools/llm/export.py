@@ -121,6 +121,7 @@ def export(checkpoint, directory, data, metrics=None):
     hashes = {
         name: sha256(directory / name if name in names[:2] else data / name) for name in names
     }
+    dataset_spec = data / "dataset_spec.json"
     manifest = {
         "version": ARTIFACT_VERSION,
         "sha256": hashes,
@@ -135,7 +136,7 @@ def export(checkpoint, directory, data, metrics=None):
         "source_sha256": {
             path: sha256(ROOT / path)
             for path in (
-                "tools/llm/generate_dialogue_data.py",
+                "tools/llm/build_dataset.py",
                 "tools/llm/train.py",
                 "tools/llm/export.py",
                 "tools/llm/verify.py",
@@ -156,6 +157,8 @@ def export(checkpoint, directory, data, metrics=None):
         "float_reference": "torch-fake-quant-v1",
         "metrics": summarize_metrics(metrics),
     }
+    if dataset_spec.is_file():
+        manifest["dataset_spec_sha256"] = sha256(dataset_spec)
     write_json(directory / "manifest.json", manifest)
     return manifest
 

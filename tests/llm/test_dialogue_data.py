@@ -1,91 +1,105 @@
-"""Checks for the committed, held-out text dialogue datasets."""
+"""Checks for the generated, held-out dialogue datasets."""
 
 import json
-import operator
-import re
+import subprocess
+import sys
 from pathlib import Path
 
-from tools.llm.generate_dialogue_data import SPLITS, generate
+import pytest
+
+from tools.llm.build_dataset import SPLITS, validate_dataset
 
 ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = ROOT / "assets" / "llm"
+CATEGORIES = {
+    "dialogue",
+    "graphics",
+    "knowledge",
+    "language",
+    "limits",
+    "reasoning",
+    "shell",
+    "systems",
+    "typography",
+}
 
 
-def load_data():
+@pytest.fixture(scope="module")
+def datasets():
     return {
         split: [
             json.loads(line)
-            for line in (ROOT / "assets" / "llm" / f"{split}.jsonl").read_text().splitlines()
+            for line in (DATA_DIR / f"{split}.jsonl").read_text(encoding="utf-8").splitlines()
         ]
         for split in SPLITS
     }
 
 
-def normalize(value):
-    return " ".join(value.casefold().split())
+def test_committed_data_matches_generator(tmp_path):
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "llm" / "build_dataset.py"),
+            "--output",
+            str(tmp_path),
+        ],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    for split in SPLITS:
+        assert (tmp_path / f"{split}.jsonl").read_bytes() == (
+            DATA_DIR / f"{split}.jsonl"
+        ).read_bytes()
 
 
-def test_generator_is_deterministic():
-    assert generate() == generate()
+def test_dataset_constraints_and_coverage(datasets):
+    # The validator checks schema, text limits, prompt and family isolation,
+    # reasoning answers, and whether held-out responses occur in training.
+    stats = validate_dataset(datasets)
+    for split in SPLITS:
+        assert set(stats[split]["categories"]) == CATEGORIES
 
 
-def test_records_have_valid_schema_and_printable_text():
-    for records in load_data().values():
-        assert records
-        for record in records:
-            assert {"prompt", "response", "category", "family"} <= record.keys()
-            assert all(
-                isinstance(record[key], str) and record[key].strip()
-                for key in ("prompt", "response", "category", "family")
-            )
-            assert 1 <= len(record["prompt"]) <= 35
-            assert all(32 <= ord(c) <= 126 for c in record["prompt"])
-            assert 1 <= len(record["response"]) <= 16
-            assert all(32 <= ord(c) <= 126 for c in record["response"])
-
-
-def test_prompts_and_expression_families_are_disjoint():
-    data = load_data()
-    for split, records in data.items():
-        responses = {}
-        for row in records:
-            prompt = normalize(row["prompt"])
-            assert prompt not in responses or responses[prompt] == row["response"], (split, prompt)
-            responses[prompt] = row["response"]
-    for i, left in enumerate(SPLITS):
-        for right in SPLITS[i + 1 :]:
-            for field in ("prompt", "family"):
-                left_values = {normalize(row[field]) for row in data[left]}
-                right_values = {normalize(row[field]) for row in data[right]}
-                assert left_values.isdisjoint(right_values), (left, right, field)
-
-
-def test_arithmetic_answers():
-    ops = {
-        "+": operator.add,
-        "-": operator.sub,
-        "*": operator.mul,
-        "plus": operator.add,
-        "minus": operator.sub,
-        "times": operator.mul,
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ({"prompt": "x" * 36}, "length out of range"),
+        ({"prompt": "LIST FILES"}, "Duplicate/leak prompt"),
+        ({"family": "train family"}, "Family leak"),
+        ({"response": "unseen answer"}, "responses unseen in train"),
+        ({"prompt": "123 + 45", "response": "1", "category": "reasoning"}, "Arithmetic mismatch"),
+    ],
+)
+def test_validator_rejects_invalid_data(change, error):
+    data = {
+        "train": [
+            {
+                "prompt": "list files",
+                "response": "ls",
+                "category": "shell",
+                "family": "train family",
+            }
+        ],
+        "validation": [
+            {
+                "prompt": "show files",
+                "response": "ls",
+                "category": "shell",
+                "family": "validation family",
+            }
+        ],
+        "test": [
+            {
+                "prompt": "display files",
+                "response": "ls",
+                "category": "shell",
+                "family": "test family",
+            }
+        ],
     }
-    for records in load_data().values():
-        for row in records:
-            if row["category"] == "arithmetic":
-                # Check familiar expressions without restricting manually added
-                # arithmetic prompts to the generator's current phrasing.
-                match = re.fullmatch(
-                    r"(?:what is|calculate|how much is)\s+(-?\d+)\s+"
-                    r"(\+|-|\*|plus|minus|times)\s+(-?\d+)\s*[?.!]?(?:\s*)",
-                    row["prompt"],
-                    flags=re.IGNORECASE,
-                )
-                if not match:
-                    continue
-                a, op, b = match.groups()
-                assert row["response"] == str(ops[op.lower()](int(a), int(b)))
-
-
-def test_required_list_files_command():
-    records = load_data()["train"]
-    answers = {row["prompt"]: row["response"] for row in records}
-    assert answers["list files"] == "ls"
+    validate_dataset(data)
+    data["test"][0].update(change)
+    with pytest.raises(ValueError, match=error):
+        validate_dataset(data)
