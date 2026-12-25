@@ -5,7 +5,6 @@ from dataclasses import replace
 from io import BytesIO
 from random import Random
 
-import freetype as ft
 import numpy as np
 import pytest
 import uharfbuzz as hb
@@ -25,7 +24,6 @@ from src.llm.truetype.raster import OFFLINE, build_atlas, install_decoder
 from tests.support.fonts import GSUBFont, shape_buffer
 
 ASSETS = ROOT / "assets/llm"
-NATIVE = ft.FT_LOAD_PEDANTIC | ft.FT_LOAD_NO_AUTOHINT
 START, END = "\ue000", "\ue001"
 
 
@@ -56,7 +54,12 @@ def empty_states():
     return TTFont(BytesIO(GSUBFont(a).font.face.blob.data)), names
 
 
-def test_native_attention_sums_tokens_and_stop_step_for_every_state(model):
+@pytest.fixture(scope="module")
+def ft():
+    return pytest.importorskip("freetype", reason="optional native interpreter check")
+
+
+def test_native_attention_sums_tokens_and_stop_step_for_every_state(model, ft):
     class TraceProgram(FontProgram):
         @contextmanager
         def function(self, name, **kwargs):
@@ -85,7 +88,7 @@ def test_native_attention_sums_tokens_and_stop_step_for_every_state(model):
     face = ft.Face.from_bytes(serialize(tt))
     face.set_pixel_sizes(0, 10)
     for i, name in enumerate(names):
-        face.load_glyph(tt.getGlyphID(name), NATIVE)
+        face.load_glyph(tt.getGlyphID(name), ft.FT_LOAD_PEDANTIC | ft.FT_LOAD_NO_AUTOHINT)
         ys = [y for x, y in face.glyph.outline.points]
         trits = tokenizer.state_trits(i)
         text = ""
@@ -137,9 +140,17 @@ def expected(atlas, text):
     return cells.transpose(1, 0, 2).reshape(12, 96)
 
 
-def render(face, gid, scale=1, flags=0):
+def test_font_program_and_atlas(compiled, atlas):
+    _, gids, mono, color = compiled
+    assert len(set(gids)) == 729
+    with TTFont(BytesIO(mono)) as a, TTFont(BytesIO(color)) as b:
+        assert a.getTableData("fpgm") == b.getTableData("fpgm")
+        assert len(a["glyf"]["llmCanvas"].coordinates) == 4 * atlas[0].size * 16
+
+
+def render(ft, face, gid, scale=1, flags=0):
     face.set_pixel_sizes(0, 10 * scale)
-    face.load_glyph(gid, NATIVE | ft.FT_LOAD_RENDER | flags)
+    face.load_glyph(gid, ft.FT_LOAD_PEDANTIC | ft.FT_LOAD_NO_AUTOHINT | ft.FT_LOAD_RENDER | flags)
     glyph = face.glyph
     bitmap = glyph.bitmap
     pixels = np.frombuffer(bytes(bitmap.buffer), dtype=np.uint8).reshape(bitmap.rows, bitmap.pitch)
@@ -152,17 +163,17 @@ def render(face, gid, scale=1, flags=0):
     return image
 
 
-def test_random_order_and_repeated_rasterization_of_every_state(compiled, model, atlas):
+def test_random_order_and_repeated_rasterization_of_every_state(compiled, model, atlas, ft):
     _, gids, mono, _ = compiled
     face = ft.Face.from_bytes(mono)
     order = list(range(729))
     Random(3509).shuffle(order)
     for i in order + order[:10]:
         text = model.generate(tokenizer.state_trits(i))
-        np.testing.assert_array_equal(render(face, gids[i]), expected(atlas, text) * 255)
+        np.testing.assert_array_equal(render(ft, face, gids[i]), expected(atlas, text) * 255)
 
 
-def test_harfbuzz_to_color_bitmap_and_unhinted_fallback(compiled, model, atlas):
+def test_harfbuzz_to_color_bitmap_and_unhinted_fallback(compiled, model, atlas, ft):
     encoder, gids, mono, color = compiled
     prompts = ["", "hello", "copy a b", "copy b a", "~" * 35]
     text = "".join(START + prompt + END for prompt in prompts)
@@ -182,11 +193,13 @@ def test_harfbuzz_to_color_bitmap_and_unhinted_fallback(compiled, model, atlas):
                 (flag | ft.FT_LOAD_NO_HINTING, OFFLINE),
             ):
                 pixels = expected(atlas, answer).repeat(2, 0).repeat(2, 1)
-                np.testing.assert_array_equal(render(face, info.codepoint, 2, flags), pixels * 255)
+                np.testing.assert_array_equal(
+                    render(ft, face, info.codepoint, 2, flags), pixels * 255
+                )
 
 
 @pytest.mark.parametrize("char", ["", "[", "~"])
-def test_immediate_eos_and_full_length_at_fractional_sizes(model, atlas, char):
+def test_immediate_eos_and_full_length_at_fractional_sizes(model, atlas, char, ft):
     tt, names = empty_states()
     token = tokenizer.encode(char, 1)[0] if char else tokenizer.EOS
     constant = replace(model, readout=np.full_like(model.readout, token))
@@ -197,7 +210,7 @@ def test_immediate_eos_and_full_length_at_fractional_sizes(model, atlas, char):
     pixels = expected(atlas, char * 16)
     for size in (10.5, 16, 36.25, 42):
         face.set_char_size(0, int(64 * size), 72, 72)
-        face.load_glyph(gid, NATIVE)
+        face.load_glyph(gid, ft.FT_LOAD_PEDANTIC | ft.FT_LOAD_NO_AUTOHINT)
         points = np.array(face.glyph.outline.points).reshape(16, 12, 6, 4, 2)
         ys = points[..., 1].transpose(1, 0, 2, 3).reshape(12, 96, 4)
         np.testing.assert_array_equal(ys[:, :, 0], ys[:, :, 3])

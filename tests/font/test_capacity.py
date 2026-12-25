@@ -30,6 +30,10 @@ def test_source_rom_capacity_matches_linker_boundary():
 
 def test_gsub_region_accounting_and_glyph_groups():
     report = inspect(MONO_FONT)
+    assert report.glyphs <= 59_000
+    assert report.gsub_bytes <= 9 * 1024**2
+    assert report.lookup_head_bytes <= 65_000
+    assert report.referenced_subtables <= 15_500
     with TTFont(MONO_FONT, lazy=True) as font:
         data = font.getTableData("GSUB")
         assert report.glyph_groups == group_glyph_names(font.getGlyphOrder())

@@ -177,7 +177,7 @@ def command_loop(sh: ShellImage) -> None:
         emit("=" + letters[-1])
         fallback = {
             "": "video",
-            "l": "check_liga",
+            "l": "check_llm",
             "p": "check_pal",
             "m": "check_mul",
             "w": "check_wall",
@@ -198,6 +198,19 @@ def command_loop(sh: ShellImage) -> None:
     label("help_video")
     sh.puts("Video   vga;")
     jump("J", "help_glyph")
+
+    # LS already tested the second letter. Route other L commands to LIGA.
+    # Four command bytes leave at most 35 prompt bytes and a NUL in RAM.
+    label("check_llm")
+    emit("=l")
+    jump("|", "check_liga")
+    emit("0m0 ")
+    jump("&", "next_operand")
+    jump("T", "error")
+    label("llm_request")
+    emit(r"\M")
+    jump("|", "error")
+    jump("J", "echo_byte")
 
     label("echo")
     emit("`")

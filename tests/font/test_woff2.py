@@ -32,7 +32,7 @@ def test_woff2_matches_ttf(source) -> None:
             assert original["name"].getDebugName(name_id) == compressed["name"].getDebugName(
                 name_id
             )
-        for tag in ("GDEF", "GSUB", "GPOS", "fvar", "STAT", "COLR", "CPAL"):
+        for tag in ("GDEF", "GSUB", "GPOS", "fpgm", "fvar", "STAT", "COLR", "CPAL"):
             if tag in original:
                 assert original.reader[tag] == compressed.reader[tag]
 
@@ -60,6 +60,7 @@ def test_woff2_matches_ttf(source) -> None:
         for text, variations in (
             ("$echo hello;echo world;", {}),
             ("$echo hello;echo world;", {"HIST": 1}),
+            ("$echo hi;llm copy a b;llm copy b a;", {}),
             ("$game radar 42;", {"CURX": 0, "CURY": 255}),
             ("$game bow 53279;", {"CURX": 112, "CURY": 146}),
             ("$play pixel;", {"TIME": 250}),

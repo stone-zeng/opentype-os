@@ -2,7 +2,6 @@
 
 from io import BytesIO
 
-import freetype as ft
 import pytest
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.ttProgram import Program
@@ -14,6 +13,7 @@ from tests.support.fonts import GSUBFont
 
 
 def test_calls_storage_arithmetic_and_control_flow():
+    ft = pytest.importorskip("freetype", reason="optional native interpreter check")
     a = Assembler()
     for name in ("left", "middle", "right"):
         a.glyph(name, internal=False)

@@ -1,7 +1,6 @@
 """Build the OpenType OS font and its native GSUB machine."""
 
 import argparse
-import json
 from importlib import reload
 from pathlib import Path
 from shutil import copyfile
@@ -14,7 +13,6 @@ from . import ROOT
 from .debugger import history
 from .display import gpos
 from .display.framebuffer import Framebuffer
-from .display.video import CLIPS
 from .display.video.codec import TIME_MAX, playback_variations
 from .font import color, outlines
 from .machine import native
@@ -129,13 +127,13 @@ def setup_names(font: FontBuilder, family: str, ps_name: str) -> None:
     setup_axes(font, native.USER_STEPS)
 
 
-def build_font() -> tuple[FontBuilder, Framebuffer]:
+def build_font(*, llm: bool = True) -> tuple[FontBuilder, Framebuffer]:
     """Assemble the VM and its display once, before adding color tables."""
     # The generator stores its state in the module. Start afresh when the
     # builder is called more than once in the same Python process.
     if native.a.lookups:
         reload(native)
-    video = Framebuffer(native)
+    video = Framebuffer(native, llm=llm)
     native.run(video)
     assembler = native.a
     font = FontBuilder(1000, isTTF=True)
@@ -154,6 +152,8 @@ def build_font() -> tuple[FontBuilder, Framebuffer]:
     assembler.install(font.font)
     history.install(font.font, playback_variations(font.font, video.player.selections))
     gpos.install(video, font.font)
+    if video.llm:
+        video.llm.install(font.font, video.terminal)
     if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
         raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
     font.font["head"].fontRevision = 0.1  # type: ignore
@@ -171,8 +171,8 @@ def save(font: FontBuilder, path: Path, *, woff2: bool) -> None:
         print(f"Built {output}")
 
 
-def build(*, woff2: bool = True) -> None:
-    font, video = build_font()
+def build(*, woff2: bool = True, llm: bool = True) -> None:
+    font, video = build_font(llm=llm)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     copyfile(ROOT / "OFL.txt", OUTPUT.parent / "OFL.txt")
     save(font, OUTPUT, woff2=woff2)
@@ -181,16 +181,16 @@ def build(*, woff2: bool = True) -> None:
     setup_names(font, "OpenType OS Color", "OpenTypeOSColor-Regular")
     video.install_color(font)
     save(font, COLOR_OUTPUT, woff2=woff2)
-    clips = {
-        clip.mode: {"count": clip.count, "fps": clip.fps, "title": clip.title or clip.mode.upper()}
-        for clip in CLIPS.values()
-    }
-    (OUTPUT.parent / "video.js").write_text(
-        f"window.videoClips = {json.dumps(clips, ensure_ascii=False)};\n", encoding="utf-8"
-    )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ttf-only", action="store_true", help="skip WOFF2 compression")
-    build(woff2=not parser.parse_args().ttf_only)
+    parser.add_argument(
+        "--llm",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="embed the Transformer display device",
+    )
+    args = parser.parse_args()
+    build(woff2=not args.ttf_only, llm=args.llm)

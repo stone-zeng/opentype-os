@@ -1,8 +1,8 @@
 """One composite glyph renders all 16 cells on a shared Geist Mono dot grid."""
 
 from collections.abc import Sequence
+from pathlib import Path
 
-import freetype as ft
 import numpy as np
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
@@ -21,22 +21,9 @@ OFFLINE = "[LLM OFFLINE]"
 
 
 def build_atlas() -> np.ndarray:
-    """Rasterize printable ASCII once at 10 ppem, aligned on the terminal baseline."""
-    face = ft.Face(str(outlines.SOURCE))
-    face.set_pixel_sizes(0, 10)
-    atlas = np.zeros((ASCII_COUNT, HEIGHT, WIDTH), dtype=np.uint8)
-    for i, cell in enumerate(atlas):
-        # Use the source font's own instructions. The auto-hinter also scans
-        # GSUB through a second, potentially different copy of HarfBuzz.
-        face.load_char(i + 32, ft.FT_LOAD_RENDER | ft.FT_LOAD_NO_AUTOHINT)
-        glyph = face.glyph
-        bitmap = glyph.bitmap
-        data = np.array(bitmap.buffer, dtype=np.uint8).reshape(bitmap.rows, bitmap.pitch)
-        top, left = BASELINE - glyph.bitmap_top, glyph.bitmap_left
-        for y, x in np.argwhere(data[:, : bitmap.width] >= 100):
-            if 0 <= y + top < HEIGHT and 0 <= x + left < WIDTH:
-                cell[y + top, x + left] = 1
-    return atlas
+    """Read the fixed Geist Mono 10 ppem atlas, MSB first, ASCII 32 through 126."""
+    bits = np.frombuffer(Path(__file__).with_name("geist-6x12.bin").read_bytes(), dtype=np.uint8)
+    return np.unpackbits(bits).reshape(ASCII_COUNT, HEIGHT, WIDTH)
 
 
 def _canvas(fallback):
