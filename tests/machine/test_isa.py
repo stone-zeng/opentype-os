@@ -134,9 +134,9 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2499
+    assert len(code) == 2541
     assert sha256(code.encode("ascii")).hexdigest() == (
-        "249e6bb26f3a01e42d0f0c127edd4d6a926838cdfa81d257aaf0961184cbf69b"
+        "c2ad55b5da0bf6bf8954569510aa0e724454d5e07431f907938606475340c47e"
     )
     assert not shell.fixups
     for offset, line in shell.lines.items():

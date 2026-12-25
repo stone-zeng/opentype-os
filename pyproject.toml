@@ -6,8 +6,8 @@ requires-python = ">=3.14"
 dependencies = [
     "brotli>=1.2.1",
     "fonttools>=4.69.1",
-    "numpy>=2.3",
-    "opencv-python-headless>=4.12",
+    "numpy>=2.5.5",
+    "opencv-python-headless>=5.1.0.95",
 ]
 
 [dependency-groups]

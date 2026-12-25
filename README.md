@@ -36,12 +36,12 @@ Other examples to try on separate lines:
 - `$glyph A 183C66667E666600;type A\A;show A;` — create a pixel `A`, display it next to the original glyph, and show an enlarged preview. The backslash selects the original glyph.
 - `$write p ++++++++[>++++++++<-]>+.;bf p;` — write and run a Brainfuck program that prints `A`.
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` — draw a heart and copy it across the screen.
-- `$play pixel;` plays a pixel version of *Bad Apple!!*. `$play vector;` plays a vector version of *Laughing Naiwa*.
+- `$play pixel;` and `$play vector;` show the default pixel and vector displays. `$play bad-apple;` and `$play naiwa;` select the two videos.
 - `$qr https://github.com/stone-zeng/opentype-os;` — display a QR code for this repository.
 - `$game radar 42;` — find the treasure with `CURX` and `CURY`.
 - `$game bow 42;` — adjust the range and arc to shoot through the ring and hit the bullseye.
 
-Place `bad-apple.mp4` and `naiwa.mp4` in `assets/` before building. Each [player](docs/display.md#video-players) shows a calibration card if its file is missing.
+The [video players](docs/display.md#video-players) use `bad-apple.mp4` and `naiwa.mp4` from `assets/` at build time.
 
 Each edit replays the line from the initial state; the caret and copied text still follow the original input. Leave room for 16 rows at 1.3 em per row and 28.8 em of width, or 42.8 em with graphics. Disable the `calt` font feature for a compact single-line view.
 

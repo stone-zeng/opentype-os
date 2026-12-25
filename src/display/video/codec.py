@@ -53,15 +53,14 @@ def select_frames(cpu, timelines: dict[str, list[str]]) -> dict[int, tuple[int, 
     Create cpu.g("video.select." + mode) markers first and call after the rlig
     scanout that emits them. Feature indices survive assembler lookup remapping.
     """
-    if set(timelines) != {"pixel", "vector"}:
-        raise ValueError("expected pixel and vector timelines")
+    if not timelines:
+        raise ValueError("at least one timeline is required")
     if any(not 1 <= len(frames) <= _F2DOT14 for frames in timelines.values()):
         raise ValueError("timeline must fit the normalized TIME axis")
     a = cpu.a
     base = len(a.features.get("rclt", ()))
     events = defaultdict(dict)
-    for mode in ("pixel", "vector"):
-        frames = timelines[mode]
+    for mode, frames in timelines.items():
         indices = {name: i for i, name in enumerate(dict.fromkeys(frames))}
         radix = isqrt(len(indices) - 1) + 1
         marker = cpu.g("video.select." + mode)
@@ -85,7 +84,10 @@ def select_frames(cpu, timelines: dict[str, list[str]]) -> dict[int, tuple[int, 
     selections = {}
     for left, changes in sorted(events.items()):
         current.update(changes)
-        selections[left] = (*range(base), *current["pixel"], *current["vector"])
+        selections[left] = (
+            *range(base),
+            *(lookup for mode in timelines for lookup in current[mode]),
+        )
     return selections
 
 

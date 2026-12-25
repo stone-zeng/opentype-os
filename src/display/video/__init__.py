@@ -9,7 +9,7 @@ from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 from ... import ROOT
 from ...font.color import Gradient, rgba
-from . import controls, naiwa, pixel
+from . import controls, naiwa, pixel, vector
 from .codec import outline, pixel_layers, select_frames
 
 
@@ -41,11 +41,14 @@ class Clip:
 
 def load_clips(assets: Path):
     card = Clip.pixels(pixel.CARD_PALETTE, pixel.CARD_INK, pixel.card, count=1)
+    vector_card = Clip(
+        "vector", vector.VECTOR_PALETTE, vector.VECTOR_INK, vector.vector_frame, count=1
+    )
     path = assets / "bad-apple.mp4"
     if path.is_file():
         movie = pixel.Movie(path)
         raster = Clip(
-            "pixel",
+            "bad-apple",
             {"paper": "ffffff", "black": "000000"},
             ("black",),
             movie,
@@ -54,12 +57,12 @@ def load_clips(assets: Path):
             "Bad Apple!!",
         )
     else:
-        raster = card
+        raster = replace(card, mode="bad-apple")
     path = assets / "naiwa.mp4"
     if path.is_file():
         movie = naiwa.Movie(path)
-        vector = Clip(
-            "vector",
+        animation = Clip(
+            "naiwa",
             {"paper": "ffffff", **naiwa.PALETTE},
             (),
             movie,
@@ -68,8 +71,8 @@ def load_clips(assets: Path):
             "奶蛙大笑",
         )
     else:
-        vector = replace(card, mode="vector")
-    return {"p": raster, "v": vector}
+        animation = replace(vector_card, mode="naiwa")
+    return {"p": card, "v": vector_card, "b": raster, "n": animation}
 
 
 CLIPS = load_clips(ROOT / "assets")
@@ -104,8 +107,9 @@ class Player:
         name = f"video.{clip.mode}.ui"
         mono = TTGlyphPen(video.outlines)
         layers = []
-        start = controls.layers(clip.mode, clip.fps, 0)
-        end = controls.layers(clip.mode, clip.fps, 1)
+        mode = "pixel" if clip.mode in ("pixel", "bad-apple") else "vector"
+        start = controls.layers(mode, clip.fps, 0)
+        end = controls.layers(mode, clip.fps, 1)
         for key, color in controls.PALETTE.items():
             layer = video.cpu.g(f"{name}.{key}", internal=False)
             glyph = outline(start[key], video.top(0))

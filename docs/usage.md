@@ -148,15 +148,17 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 | `dma x y hex` | Draw an 8 × 8 bitmap. |
 | `wall hex` | Scale an 8 × 8 bitmap to fill the screen. |
 | `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
-| `play pixel` | Play *Bad Apple!!* in black and white pixels. |
-| `play vector` | Play *Laughing Naiwa* as vector outlines. |
+| `play pixel` | Show the default pixel display. |
+| `play vector` | Show the default vector display. |
+| `play bad-apple` | Play *Bad Apple!!* in black and white pixels. |
+| `play naiwa` | Play *Laughing Naiwa* as vector outlines. |
 | `game radar [seed]` | Move the crosshair with `CURX` and `CURY` to find the treasure. |
 | `game bow [seed]` | Adjust range with `CURX` and arc height with `CURY` to shoot through the ring and hit the bullseye. |
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
 
 Both games accept a nonnegative decimal seed (default `0`). Radar layouts repeat every 64 seeds and archery layouts every 65,536.
 
-Leave `HIST` and `STEP` at their defaults and advance `TIME` from 0 to 1000 in the host. Fractional values are supported. Both clips play at 10 fps without sound.
+Leave `HIST` and `STEP` at their defaults and advance `TIME` from 0 to 1000 in the host. Fractional values are supported. The two videos play at 10 fps without sound. If a video file is missing at build time, its command shows the corresponding default display instead.
 
 ### Glyphs and typesetting
 

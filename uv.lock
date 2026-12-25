@@ -192,8 +192,8 @@ dev = [
 requires-dist = [
     { name = "brotli", specifier = ">=1.2.1" },
     { name = "fonttools", specifier = ">=4.69.1" },
-    { name = "numpy", specifier = ">=2.3" },
-    { name = "opencv-python-headless", specifier = ">=4.12" },
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "opencv-python-headless", specifier = ">=5.1.0.95" },
 ]
 
 [package.metadata.requires-dev]

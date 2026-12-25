@@ -36,7 +36,7 @@ The [radar](../src/display/games/radar.py) uses the low six bits of the mixed se
 
 ## Video players
 
-At build time the [player](../src/display/video/__init__.py) samples each clip on a 128 × 96 canvas. `Clip.pixels` merges matching runs on adjacent rows into rectangles. Vector frames supply quadratic outlines grouped by color. Identical frames share a glyph, with COLR layers for color.
+The [player](../src/display/video/__init__.py) provides separate `pixel` and `vector` default displays and `bad-apple` and `naiwa` video clips. At build time it samples each clip on a 128 × 96 canvas. `Clip.pixels` merges matching runs on adjacent rows into rectangles. Vector frames supply quadratic outlines grouped by color. Identical frames share a glyph, with COLR layers for color.
 
 As the host advances `TIME`, GSUB selects a group and then a frame glyph within it. Only the progress bar uses `gvar`. Debugger replay takes precedence, so changing `HIST` or `STEP` selects the first frame.
 
