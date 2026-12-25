@@ -3,14 +3,17 @@
 from io import BytesIO
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import uharfbuzz as hb
 from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.pointInsidePen import PointInsidePen
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables.otTables import PaintFormat
 
 from src.debugger import history
-from src.display.video import CLIPS, Clip
+from src.display.video import CLIPS, Clip, naiwa
 from src.display.video.codec import (
     outline,
     pixel_layers,
@@ -18,8 +21,9 @@ from src.display.video.codec import (
     select_frames,
     time_windows,
 )
+from src.font.color import Gradient
 from src.font.ot import Assembler
-from tests.support.fonts import at, shape_buffer
+from tests.support.fonts import at, color_layers, shape_buffer
 from tests.support.terminal import screen, shape
 
 
@@ -84,11 +88,9 @@ def test_rendered_frames(machine, mode):
         instance = at(machine, 128, 128, TIME=frame_time(i, clip.count))
         name = movies(instance, f"$play {mode};")[-1][0]
         paths = clip.frame(i)
-        layers = [part.name for part in color["COLR"].ColorLayers[name]]
+        layers = [part.name for part in color_layers(color)[name]]
         assert layers
-        if mode == "vector":
-            assert any(op == "qCurveTo" for op, _ in draw(tt, instance[2], name))
-        if clip.source is None:
+        if "paper" not in clip.palette:
             assert draw(tt, instance[2], name)
             continue
 
@@ -100,11 +102,69 @@ def test_rendered_frames(machine, mode):
         if mode == "pixel":
             assert layers == ["video.paper", name]
         else:
+            assert any(op == "qCurveTo" for op, _ in draw(tt, instance[2], name))
             keys = [k for k in clip.palette if paths.get(k)]
             assert layers == ["video.paper", *(f"{name}.{k}" for k in keys)]
             for key, layer in zip(keys, layers[1:], strict=True):
                 actual = color["glyf"][layer].getCoordinates(color["glyf"])
                 assert actual == outline(paths[key], 5350).getCoordinates(None)
+
+
+def test_naiwa_hand_and_foot_outlines():
+    # A hand at the side and a foot touching the floor, without a source movie.
+    rgb = np.full((96, 128, 3), 255, dtype=np.uint8)
+    rgb[5:90, 25:99] = (237, 176, 53)
+    rgb[32:54, 78:99] = rgb[74:90, 42:76] = (116, 84, 44)
+    frame = naiwa.trace(rgb)
+    assert frame["mono"][: len(frame["gold"])] == frame["gold"]
+
+    def inside(layer, x, y):
+        pen = PointInsidePen(None, (100 * x, -100 * y))
+        outline(frame[layer], 0).draw(pen, None)
+        return pen.getResult()
+
+    for x, y in [(88, 44), (60, 82)]:
+        assert inside("brown", x, y) and not inside("mono", x, y)
+    assert inside("mono", 79, 44) and inside("mono", 60, 75)
+
+
+@pytest.mark.skipif(not isinstance(CLIPS["v"].frame, naiwa.Movie), reason="no naiwa.mp4")
+def test_naiwa_gradients(machine):
+    clip = CLIPS["v"]
+    assert (clip.count, clip.fps) == (154, 10)
+    assert clip.frame(0)["green"] and not clip.frame(4)["green"]
+    assert clip.frame(22)["white"]  # teeth
+
+    # Exercise HarfBuzz's paint path in addition to checking the flat v0 layers.
+    tt = machine[1]
+    colr = tt["COLR"].table
+    paints = {r.BaseGlyph: r.Paint for r in colr.BaseGlyphList.BaseGlyphPaintRecord}
+    funcs = hb.PaintFuncs()
+    linear, radial = [], []
+    funcs.set_linear_gradient_func(lambda line, *_: linear.append(line.color_stops))
+    funcs.set_radial_gradient_func(lambda line, *_: radial.append(line.color_stops))
+    for i in (0, 22, 80, 143):
+        instance = at(machine, 128, 128, TIME=frame_time(i, clip.count))
+        name = movies(instance, "$play vector;")[-1][0]
+        root = paints[name]
+        assert root.NumLayers == 2  # paper and the clipped character
+        mask = colr.LayerList.Paint[root.FirstLayerIndex + 1]
+        assert mask.Glyph == name + ".gold" and mask.Paint.Format == PaintFormat.PaintColrLayers
+        instance[3].paint_glyph(tt.getGlyphID(name), funcs, None)
+        assert linear and radial
+        for layer in color_layers(tt)[name]:
+            fill = clip.palette[layer.name.split(".")[-1]]
+            if isinstance(fill, Gradient):
+                stops = (radial if fill.radial else linear).pop(0)
+                assert [s.offset for s in stops] == [0, 0.5, 1]
+                assert [bytes(s.color[:3]).hex() for s in stops] == [
+                    fill.highlight,
+                    fill.midtone,
+                    fill.shadow,
+                ]
+                flat = tt["CPAL"].palettes[0][layer.colorID]
+                assert flat.hex().lower() == f"#{fill.midtone}ff"
+        assert not linear and not radial
 
 
 def test_checkpoint_windows():

@@ -4,6 +4,7 @@ from hashlib import sha256
 
 import pytest
 
+from tests.support.fonts import color_layers
 from tests.support.terminal import screen, shape
 
 # Generated with qrcodegen's QrCode.encode_segments([QrSegment.make_bytes(
@@ -52,7 +53,7 @@ def modules(machine, text, features=None):
         return None
     ((left, baseline),) = [(x, y) for name, x, y in ink if name == "qr.fixed"]
     grid = {}
-    layers = color["COLR"].ColorLayers
+    layers = color_layers(color)
     for name, x, y in ink:
         if name not in layers:
             continue
@@ -84,9 +85,9 @@ def test_qr_color_background_and_advance(machine):
     names = [name for name, *_ in shaped]
     assert names.count("qr.background") == names.count("qr.fixed") == 1
     assert sum(advance for name, _, _, advance, _ in shaped if name.startswith("qr.")) == 12800
-    assert color["COLR"].ColorLayers["qr.background"][0].name == "qr.white"
-    assert color["COLR"].ColorLayers["qr.background"][0].colorID == 7 + 255
-    assert color["COLR"].ColorLayers["qr.fixed"][0].colorID == 7
+    assert color_layers(color)["qr.background"][0].name == "qr.white"
+    assert color_layers(color)["qr.background"][0].colorID == 7 + 255
+    assert color_layers(color)["qr.fixed"][0].colorID == 7
     assert machine[0]["glyf"]["qr.background"].numberOfContours == 0
 
 

@@ -6,7 +6,7 @@ import pytest
 from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.recordingPen import RecordingPen
 
-from tests.support.fonts import at
+from tests.support.fonts import at, color_layers
 from tests.support.terminal import screen, shape
 
 
@@ -95,7 +95,7 @@ def test_ring_and_trail_paint_order(machine):
         "bow.front190",
         "bow.hit210_190",
     ]
-    layers = color["COLR"].ColorLayers[board]
+    layers = color_layers(color)[board]
     # The entire scene must be painted in a single COLR base glyph.
     groups = [
         next(name for name in parts if layer.name == name or layer.name.startswith(name + "."))

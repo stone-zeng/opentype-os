@@ -1,6 +1,7 @@
 """Check virtual terminal positions with a real OpenType shaper."""
 
 from src.font.color import Color
+from tests.support.fonts import color_layers
 from tests.support.terminal import INK, LEADING, PITCH, screen, shape
 from tests.support.terminal import A as BITMAP_A
 
@@ -68,7 +69,7 @@ def test_prompt_colors(machine):
     _, tt, _, _ = machine
     entries = shape(machine, "$echo x;")
     roles = {
-        name.removeprefix(INK): tt["COLR"].ColorLayers[name][0].colorID
+        name.removeprefix(INK): color_layers(tt)[name][0].colorID
         for name, *_ in entries
         if name in {INK + "dollar", INK + "greater"}
     }

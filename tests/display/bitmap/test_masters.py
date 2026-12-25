@@ -4,6 +4,7 @@ import pytest
 from fontTools.misc.roundTools import otRound
 
 from tests.support.bitmap import encoded, first_row, pixel_ids, rows, variable
+from tests.support.fonts import color_layers
 from tests.support.terminal import shape, terminal
 
 
@@ -255,7 +256,7 @@ def test_master_pixel_outlines(fonts):
                 assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == (near, near, far, far)
                 assert font["hmtx"][name][0] == 0
                 if "COLR" in font:
-                    assert name not in font["COLR"].ColorLayers
+                    assert name not in color_layers(font)
 
 
 def test_edge_pixels_touch_one_full_side_at_every_thickness(fonts):
@@ -275,7 +276,7 @@ def test_edge_pixels_touch_one_full_side_at_every_thickness(fonts):
                     assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == expected
                     assert font["hmtx"][name][0] == 0
                     if "COLR" in font:
-                        assert name not in font["COLR"].ColorLayers
+                        assert name not in color_layers(font)
 
 
 def test_weight_preview_grows_into_the_counter(machine):

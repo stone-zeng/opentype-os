@@ -17,6 +17,13 @@ def font_data(path: Path) -> bytes:
     return path.read_bytes()
 
 
+@cache
+def color_layers(tt):
+    """Return the COLR v0 layers, including fallback layers in COLRv1 fonts."""
+    colr = tt["COLR"]
+    return colr.ColorLayers if colr.version == 0 else colr._decompileColorLayersV0(colr.table)
+
+
 def shape_buffer(font: hb.Font, text: str, features=None) -> hb.Buffer:
     buffer = hb.Buffer()
     buffer.add_str(text)

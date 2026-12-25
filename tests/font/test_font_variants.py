@@ -6,7 +6,7 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
 from src.font.packing import inspect
-from tests.support.fonts import BUILD, COLOR_FONT, MONO_FONT, glyph_run
+from tests.support.fonts import BUILD, COLOR_FONT, MONO_FONT, color_layers, glyph_run
 
 SOURCE_FONT = BUILD.parent / "assets" / "GeistMono-Regular.ttf"
 BOLD_FONT = BUILD.parent / "assets" / "GeistMono-Bold.ttf"
@@ -95,7 +95,7 @@ def test_command_glyphs_use_geist_mono_bold(fonts: tuple[TTFont, TTFont]) -> Non
             for font in fonts:
                 assert font["hmtx"][name][0] == 600
                 assert outline(font, name) == expected, chr(codepoint)
-            layers = color["COLR"].ColorLayers[name]
+            layers = color_layers(color)[name]
             assert len(layers) == 1 and layers[0].name == name and layers[0].colorID == 1
 
 

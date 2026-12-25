@@ -20,7 +20,7 @@ GDEF 标记过滤集限定查找表可见的状态字符形。`rlig` 中的查�
 
 [`outlines.py`](../src/font/outlines.py) 用可复用组件拼合文本，将位图中水平相邻的像素合并为横条。缺字时使用非零字符形 ID 复用 `.notdef` 轮廓，避免触发字体回退。
 
-[`color.py`](../src/font/color.py) 生成 COLR v0 图层和浅色、深色两套 CPAL 调色板，并保留单色轮廓供回退使用。
+[`color.py`](../src/font/color.py) 生成 COLR v0 图层和浅色、深色两套 CPAL 调色板。奶蛙使用 COLR v1 渐变，并保留 v0 平涂和单色轮廓供回退使用。
 
 ## 验证
 

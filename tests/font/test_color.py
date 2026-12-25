@@ -2,13 +2,13 @@
 
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import shape_buffer
+from tests.support.fonts import color_layers, shape_buffer
 
 
 def test_color_layers_and_palettes(color_font: TTFont) -> None:
     colr = color_font["COLR"]
     cpal = color_font["CPAL"]
-    assert colr.version == 0
+    assert colr.version in (0, 1)
     assert len(cpal.palettes) == 2
     assert cpal.paletteTypes == [1, 2]
     assert all(len(palette) >= 7 for palette in cpal.palettes)
@@ -22,9 +22,9 @@ def test_color_layers_and_palettes(color_font: TTFont) -> None:
         **{f"value{i}": 2 for i in range(256)},
         **dict.fromkeys(("overrun", "waiting", "full", "watchdog", "errorB", "invalid", "more"), 6),
     }
-    assert set(expected) <= set(colr.ColorLayers)
+    assert set(expected) <= set(color_layers(color_font))
     for name, palette_index in expected.items():
-        layers = colr.ColorLayers[name]
+        layers = color_layers(color_font)[name]
         assert len(layers) == 1
         layer = layers[0]
         assert layer.name == name
@@ -36,7 +36,7 @@ def test_color_layers_and_palettes(color_font: TTFont) -> None:
     assert color_font["hmtx"]["divider"][0] == 3000
     assert color_font["hmtx"]["separator"][0] == 1800
     assert all(color_font["hmtx"][f"value{i}"][0] == 1200 for i in range(256))
-    assert not ({"literal65", "dout65"} & set(colr.ColorLayers))
+    assert not ({"literal65", "dout65"} & set(color_layers(color_font)))
 
 
 def test_color_glyphs_are_selected_by_shaping(machine) -> None:
@@ -49,7 +49,7 @@ def test_color_glyphs_are_selected_by_shaping(machine) -> None:
     assert selected.count("value255") == 4
     assert "dout79.success" in selected and "dout75.success" in selected  # Shell OK
     output = selected[selected.index("divider") :]
-    assert {name for name in output if name in color_font["COLR"].ColorLayers} == {
+    assert {name for name in output if name in color_layers(color_font)} == {
         "divider",
         "separator",
         "value255",

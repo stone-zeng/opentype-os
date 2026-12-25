@@ -4,7 +4,7 @@ import pytest
 
 from src.machine.isa import BASE, addr
 from src.machine.shell import assemble
-from tests.support.fonts import glyph_run
+from tests.support.fonts import color_layers, glyph_run
 
 shell = assemble()
 MULTIPLY = addr(BASE + shell.labels["multiply"])
@@ -139,7 +139,7 @@ def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]],
     visible = [(name, advance) for name, advance in glyphs[start:end] if advance]
     expected = [(char, role) for part, role in runs for char in part]
     assert len(visible) == len(expected)
-    colr = color_font["COLR"].ColorLayers
+    colr = color_layers(color_font)
     glyf = color_font["glyf"]
     for (name, advance), (char, role) in zip(visible, expected, strict=True):
         assert advance == 600
@@ -180,7 +180,7 @@ def test_command_names_are_highlighted(command: str, machine) -> None:
     names = [name for name, advance in shaped(f"${command};", machine) if advance]
     start, end = names.index("prompt") + 1, names.index("input_separator")
     assert len(names[start:end]) == len(command)
-    assert all(color_font["COLR"].ColorLayers[name][0].colorID == 1 for name in names[start:end])
+    assert all(color_layers(color_font)[name][0].colorID == 1 for name in names[start:end])
 
 
 @pytest.mark.parametrize("text", ["add 3 4;", "x$echo 12;", "  x$add 3 4;", "plain;echo hi;"])
@@ -189,7 +189,7 @@ def test_plain_text_has_no_highlight(text: str, machine) -> None:
     glyphs = shaped(text, machine)
     names = [name for name, _ in glyphs]
     assert "prompt" not in names
-    assert not (set(names) & set(color_font["COLR"].ColorLayers))
+    assert not (set(names) & set(color_layers(color_font)))
     assert sum(advance for _, advance in glyphs) == 600 * len(text)
 
 
@@ -205,7 +205,7 @@ def output_glyphs(text: str, machine) -> list[tuple[str, int | None]]:
     infos = shaped(text, machine)
     divider = next(i for i, (name, _) in enumerate(infos) if name == "divider")
     result: list[tuple[str, int | None]] = []
-    colors = color_font["COLR"].ColorLayers
+    colors = color_layers(color_font)
     glyf = color_font["glyf"]
     for name, advance in infos[divider + 1 :]:
         if not advance:

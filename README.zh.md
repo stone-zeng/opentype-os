@@ -41,7 +41,7 @@ $write greeting hello;cat greeting;
 - `$game radar 42;`——用 `CURX` 和 `CURY` 移动光标寻找宝藏。
 - `$game bow 42;`——调节射程和弧高，让箭穿过金环、射中靶心。
 
-构建前可将 `bad-apple.mp4` 和 `naiwa.mp4` 放入 `assets/`。缺少素材时，对应的[播放器](docs/display.zh.md#视频播放器)显示校准图。
+构建前将 `bad-apple.mp4` 和 `naiwa.mp4` 放入 `assets/`。缺少哪个文件，对应的[播放器](docs/display.zh.md#视频播放器)就显示校准图。
 
 每次编辑均从初始状态重放整行输入；光标和复制所得文本仍对应原始输入。显示区域需预留 16 行（每行 1.3 em）的高度和 28.8 em 的宽度，包含图形区域时需 42.8 em 宽度。关闭 `calt` 字体特性可切换为紧凑单行视图。
 

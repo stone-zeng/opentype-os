@@ -1,6 +1,6 @@
 """Helpers for decoding and checking the framebuffer."""
 
-from tests.support.fonts import glyph_run
+from tests.support.fonts import color_layers, glyph_run
 
 WIDTH = HEIGHT = 256
 PITCH = 50
@@ -87,7 +87,7 @@ def ink_rows(glyf, name):
 
 def check_frame(font, result, expected):
     """Rasterize the positioned COLR outlines, checking for gaps and double draws."""
-    layers = font["COLR"].ColorLayers
+    layers = color_layers(font)
     screen = [[None] * WIDTH for _ in range(HEIGHT)]
     cursor = None
     for gid, _, advance, _, dx, dy in result:

@@ -3,6 +3,7 @@
 import pytest
 
 from tests.support.bitmap import encoded, rows
+from tests.support.fonts import color_layers
 from tests.support.terminal import screen, shape, terminal
 
 
@@ -162,7 +163,7 @@ def test_monochrome_import_and_reset(machine):
 
 def test_paint_palette_and_fallback(fonts):
     mono, color = fonts
-    layers = color["COLR"].ColorLayers
+    layers = color_layers(color)
     for prefix in ("paint.dot", "tty.ink.paint.dot", "paint.tile"):
         for n in range(256):
             name = f"{prefix}{n}"

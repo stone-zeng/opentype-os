@@ -6,7 +6,7 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.recordingPen import RecordingPen
 
 from src.display.games.radar import METER_COLORS, TARGETS
-from tests.support.fonts import at
+from tests.support.fonts import at, color_layers
 from tests.support.framebuffer import COLORS, PALETTE_START
 from tests.support.terminal import screen, shape
 
@@ -247,7 +247,7 @@ def test_game_with_replay_and_debugger(machine):
 
 def test_radar_layers(fonts):
     mono, color = fonts
-    layers = color["COLR"].ColorLayers
+    layers = color_layers(color)
     inks = ink_names(0)
     for name in ("radar.panel", "radar.cursor0", *inks):
         assert mono["glyf"][name].numberOfContours > 0
@@ -259,7 +259,6 @@ def test_radar_layers(fonts):
 
 def test_signal_gradient_and_track(machine):
     mono, color, *_ = machine
-    assert color["COLR"].version == 0
     palette_start = PALETTE_START + COLORS
     assert len(METER_COLORS) == 81
     for palette in color["CPAL"].palettes:
@@ -287,7 +286,7 @@ def test_signal_gradient_and_track(machine):
 
     for seed in range(64):
         index = TARGETS.index(target(seed))
-        layers = color["COLR"].ColorLayers[f"radar.signal{index}"]
+        layers = color_layers(color)[f"radar.signal{index}"]
         assert [layer.name for layer in layers[:-1]] == [f"radar.gradient{i}" for i in range(80)]
         assert [layer.colorID for layer in layers] == list(range(palette_start, palette_start + 81))
         assert layers[-1].name == f"radar.track{index}"

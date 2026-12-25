@@ -20,7 +20,7 @@ Run `uv run python -m src.font.packing` to check glyph and GSUB capacity.
 
 [`outlines.py`](../src/font/outlines.py) builds text runs from reusable components and merges adjacent bitmap pixels into horizontal strips. A nonzero glyph ID reuses the `.notdef` outline to display missing characters without triggering font fallback.
 
-[`color.py`](../src/font/color.py) builds COLR v0 layers and light and dark CPAL palettes. The monochrome outlines remain available as a fallback.
+[`color.py`](../src/font/color.py) builds COLR v0 layers and light and dark CPAL palettes. Naiwa uses COLR v1 gradients with flat-color v0 and monochrome fallbacks.
 
 ## Verification
 

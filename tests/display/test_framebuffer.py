@@ -6,7 +6,9 @@ from src.display.games.bow_art import PALETTE
 from src.display.games.radar import METER_COLORS
 from src.display.games.trail import TRAIL_COLORS
 from src.display.video import CLIPS, controls
+from src.font.color import Gradient
 from src.machine.isa import addr
+from tests.support.fonts import color_layers
 from tests.support.framebuffer import (
     BITMAP,
     COLORS,
@@ -43,7 +45,7 @@ def test_chart_and_color_capacity(machine):
     assert columns == [f"chart{x // TILE}" for x in range(WIDTH)]
     used = set()
     for x, name in enumerate(columns[::TILE]):
-        layers = tt["COLR"].ColorLayers[name]
+        layers = color_layers(tt)[name]
         assert len(layers) == HEIGHT // TILE
         for y, layer in enumerate(layers):
             blue = 2 * (y // 8) + x // 8
@@ -60,6 +62,12 @@ def test_chart_and_color_capacity(machine):
             + len(PALETTE)
             + len(TRAIL_COLORS)
             + sum(len(clip.palette) + len(controls.PALETTE) for clip in CLIPS.values())
+            + 2
+            * sum(
+                isinstance(fill, Gradient)
+                for clip in CLIPS.values()
+                for fill in clip.palette.values()
+            )
         )
         for code in range(COLORS):
             r, g, b = rgb332(code)
@@ -74,7 +82,7 @@ def test_chart_and_color_capacity(machine):
 
 def test_pixel_outlines(machine):
     mono, color, *_ = machine
-    layers = color["COLR"].ColorLayers
+    layers = color_layers(color)
     for font in (mono, color):
         glyf = font["glyf"]
         assert not ink_rows(glyf, "pixel_0")
@@ -88,7 +96,7 @@ def test_pixel_outlines(machine):
 def test_chart_and_page_outlines(machine):
     mono, color, *_ = machine
     _, _, columns = run(machine, "$vga;")
-    layers = color["COLR"].ColorLayers
+    layers = color_layers(color)
     pages = {f"vspan_{i}" for i in range(COLORS)}
     for i in range(COLORS):
         (layer,) = layers[f"vspan_{i}"]
@@ -132,7 +140,7 @@ def test_chart_copy_on_write(machine):
     # must preserve all original rows except for the one overwritten pixel.
     _, color, *_ = machine
     columns = run(machine, "$vga;")[2]
-    original = color["COLR"].ColorLayers[columns[last]]
+    original = color_layers(color)[columns[last]]
     for x in (last - 1, last):
         for y in range(240, 256):
             code = original[y // TILE].colorID - PALETTE_START

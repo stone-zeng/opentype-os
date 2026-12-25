@@ -1,15 +1,15 @@
 """One screen per clip, with a shared timeline for pixel and vector sources."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 from ... import ROOT
-from ...font.color import rgba
-from . import controls, patterns, trace
+from ...font.color import Gradient, rgba
+from . import controls, naiwa, pixel
 from .codec import outline, pixel_layers, select_frames
 
 
@@ -22,13 +22,12 @@ class Clip:
     """
 
     mode: str
-    palette: Mapping[str, str]
+    palette: Mapping[str, str | Gradient]
     ink: str | tuple[str, ...]
     frame: Callable[[int], dict[str, list]]
     count: int = 48
     fps: int = 12
     title: str = ""
-    source: Path | None = None
 
     def __post_init__(self):
         if not 1 <= self.count <= (1 << 14) or self.fps <= 0:
@@ -41,31 +40,36 @@ class Clip:
 
 
 def load_clips(assets: Path):
-    clips = {
-        "p": Clip.pixels(patterns.PIXEL_PALETTE, patterns.PIXEL_INK, patterns.pixel_frame, count=1),
-        "v": Clip(
-            "vector", patterns.VECTOR_PALETTE, patterns.VECTOR_INK, patterns.vector_frame, count=1
-        ),
-    }
-    for key, file, title, palette, ink in (
-        ("p", "bad-apple.mp4", "Bad Apple!!", {"black": "000000"}, ("black",)),
-        ("v", "naiwa.mp4", "奶蛙大笑", trace.PALETTE, trace.INK),
-    ):
-        path = assets / file
-        if path.is_file():
-            mode = clips[key].mode
-            movie = trace.Movie(path, mode)
-            clips[key] = Clip(
-                mode,
-                {"paper": "ffffff", **palette},
-                ink,
-                movie,
-                movie.count,
-                movie.fps,
-                title,
-                path,
-            )
-    return clips
+    card = Clip.pixels(pixel.CARD_PALETTE, pixel.CARD_INK, pixel.card, count=1)
+    path = assets / "bad-apple.mp4"
+    if path.is_file():
+        movie = pixel.Movie(path)
+        raster = Clip(
+            "pixel",
+            {"paper": "ffffff", "black": "000000"},
+            ("black",),
+            movie,
+            movie.count,
+            movie.fps,
+            "Bad Apple!!",
+        )
+    else:
+        raster = card
+    path = assets / "naiwa.mp4"
+    if path.is_file():
+        movie = naiwa.Movie(path)
+        vector = Clip(
+            "vector",
+            {"paper": "ffffff", **naiwa.PALETTE},
+            (),
+            movie,
+            movie.count,
+            movie.fps,
+            "奶蛙大笑",
+        )
+    else:
+        vector = replace(card, mode="vector")
+    return {"p": raster, "v": vector}
 
 
 CLIPS = load_clips(ROOT / "assets")
@@ -125,9 +129,9 @@ class Player:
         palette = {}
         for key, color in clip.palette.items():
             palette[key] = len(video.colors)
-            video.colors.append(rgba(color))
+            video.colors.append(rgba(color) if isinstance(color, str) else color)
         background = []
-        if "paper" in palette and clip.source is not None:
+        if "paper" in palette:
             paper = video.cpu.g("video.paper", internal=False)
             video.outlines[paper] = outline([[(0, 0), (128, 0), (128, 96), (0, 96)]], top)
             background.append((paper, palette["paper"]))

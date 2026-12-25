@@ -1,10 +1,12 @@
 """Color palettes and COLR layers for the terminal display."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import IntEnum
 
-from fontTools.colorLib.builder import ColorPaletteType
+from fontTools.colorLib.builder import ColorPaletteType, populateCOLRv0
 from fontTools.fontBuilder import FontBuilder
+from fontTools.ttLib.tables.otTables import PaintFormat
 
 
 class Color(IntEnum):
@@ -18,6 +20,48 @@ class Color(IntEnum):
 
 
 RGBA = tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class Gradient:
+    """Three stops fitted to a layer, with the midtone as its COLRv0 fallback."""
+
+    highlight: str
+    midtone: str
+    shadow: str
+    radial: bool = False
+    clip_above: bool = False
+
+    def paint(self, glyph, indices):
+        stops = [
+            {"StopOffset": i / 2, "PaletteIndex": index, "Alpha": 1.0}
+            for i, index in enumerate(indices)
+        ]
+        line = {"ColorStop": stops}
+        w, h = glyph.xMax - glyph.xMin, glyph.yMax - glyph.yMin
+        x = glyph.xMin + round(w * 0.4)
+        if self.radial:
+            y = glyph.yMax - round(h * 0.25)
+            return {
+                "Format": PaintFormat.PaintRadialGradient,
+                "ColorLine": line,
+                "x0": x,
+                "y0": y,
+                "r0": 0,
+                "x1": x,
+                "y1": y,
+                "r1": round(max(w, h) * 0.82),
+            }
+        return {
+            "Format": PaintFormat.PaintLinearGradient,
+            "ColorLine": line,
+            "x0": x,
+            "y0": glyph.yMax,
+            "x1": x,
+            "y1": glyph.yMin,
+            "x2": glyph.xMax,
+            "y2": glyph.yMax,
+        }
 
 
 def rgba(hex_color: str) -> RGBA:
@@ -53,10 +97,10 @@ def install(
     font: FontBuilder,
     semantic_colors: Mapping[str, Color],
     *,
-    extra_colors: list[RGBA] | None = None,
+    extra_colors: list[RGBA | Gradient] | None = None,
     extra_layers: Mapping[str, list[tuple[str, int]]] | None = None,
 ) -> None:
-    """Add solid-color layers while retaining the original fallback outlines."""
+    """Share layer glyphs between gradient paints and flat-color fallbacks."""
     roles = {
         **dict.fromkeys(("prompt", "divider", "separator"), Color.SEPARATOR),
         **dict.fromkeys((f"value{i}" for i in range(256)), Color.NUMBER),
@@ -72,11 +116,49 @@ def install(
     offset = len(PALETTES[0])
     for glyph, parts in (extra_layers or {}).items():
         layers[glyph] = [(name, offset + index) for name, index in parts]
+    colors = list(extra_colors or [])
+    gradients = {}
+    for i, fill in enumerate(extra_colors or []):
+        if isinstance(fill, Gradient):
+            colors[i] = rgba(fill.midtone)
+            first = offset + len(colors)
+            gradients[offset + i] = (fill, (first, offset + i, first + 1))
+            colors.extend((rgba(fill.highlight), rgba(fill.shadow)))
     font.setupCPAL(
-        [palette + (extra_colors or []) for palette in PALETTES],
+        [palette + colors for palette in PALETTES],
         paletteTypes=[
             ColorPaletteType.USABLE_WITH_LIGHT_BACKGROUND,
             ColorPaletteType.USABLE_WITH_DARK_BACKGROUND,
         ],
     )
-    font.setupCOLR(layers, version=0)
+    if not gradients:
+        font.setupCOLR(layers, version=0)
+        return
+
+    paints = {}
+    for name, parts in layers.items():
+        if not any(index in gradients for _, index in parts):
+            continue
+        stack = []
+        # Walk from front to back so a silhouette can clip everything above
+        # it in a single PaintGlyph, leaving the background outside the clip.
+        for layer, index in reversed(parts):
+            if index in gradients:
+                fill, indices = gradients[index]
+                paint = fill.paint(font.font["glyf"][layer], indices)
+                if fill.clip_above and stack:
+                    paint = {
+                        "Format": PaintFormat.PaintColrLayers,
+                        "Layers": [paint, *reversed(stack)],
+                    }
+                    stack = []
+            else:
+                paint = {"Format": PaintFormat.PaintSolid, "PaletteIndex": index, "Alpha": 1.0}
+            stack.append({"Format": PaintFormat.PaintGlyph, "Glyph": layer, "Paint": paint})
+        paints[name] = {"Format": PaintFormat.PaintColrLayers, "Layers": stack[::-1]}
+    font.setupCOLR(paints, version=1)
+    table = font.font["COLR"].table
+    table.computeClipBoxes(font.font.getGlyphSet())
+    # setupCOLR accepts only one entry per glyph. Add the v0 records separately
+    # so the same frame also renders on clients that only read the v0 arrays.
+    populateCOLRv0(table, layers, font.font.getReverseGlyphMap())
