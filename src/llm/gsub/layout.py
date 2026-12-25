@@ -80,27 +80,32 @@ class ChunkInput:
     stop: str
 
 
-def stage_chunks(assembler: Assembler, trigger, end, owned, prefix) -> ChunkInput:
+def stage_chunks(assembler: Assembler, trigger, end, owned, prefix, *, consume=False) -> ChunkInput:
     """Keep the next six context keys immediately before the unconsumed token stream."""
     _, source, stem = _input_names(assembler, trigger, end, owned, prefix)
     check_sources(assembler, [trigger, end, *source])
     armed = assembler.glyph(stem + "armed")
     stop = assembler.glyph(stem + "stop")
     tokens = tuple(assembler.glyph(f"{stem}token.{i}") for i in range(len(source)))
-    saved = {assembler.glyph(f"{stem}saved.{i}"): g for i, g in enumerate(source)}
+    saved = (
+        {} if consume else {assembler.glyph(f"{stem}saved.{i}"): g for i, g in enumerate(source)}
+    )
     trits = tuple(
         tuple(assembler.glyph(f"{stem}context.{i}.{v}") for v in (-1, 0, 1))
         for i in range(CONTEXT_SIZE)
     )
     _arm(assembler, trigger, end, source, armed)
     # Saved characters are temporary marks so attention can skip them without changing order.
-    copy = assembler.multi(
-        {
-            original: [backup, token]
-            for (backup, original), token in zip(saved.items(), tokens, strict=True)
-        },
-        tag=None,
-    )
+    if consume:
+        copy = assembler.single(dict(zip(source, tokens, strict=True)))
+    else:
+        copy = assembler.multi(
+            {
+                original: [backup, token]
+                for (backup, original), token in zip(saved.items(), tokens, strict=True)
+            },
+            tag=None,
+        )
     previous = [armed, *tokens]
     assembler.add(
         [

@@ -311,13 +311,16 @@ def install_encoder(
     trigger: str = "llmStart",
     end: str = "llmEnd",
     prefix: str = "llm",
+    consume: bool = False,
 ) -> tuple[tuple[str, ...], ...]:
     """Insert six trit glyphs before end for records of up to 35 printable ASCII characters.
 
     Each returned row corresponds to one trit position, ordered by value (-1, 0, +1).
     The owned mapping must contain every printable ASCII character.
+    With consume=True, valid prompt glyphs are removed while the surrounding
+    trigger and end markers remain. Invalid records are left unchanged.
     """
-    staged = stage_chunks(assembler, trigger, end, owned, prefix)
+    staged = stage_chunks(assembler, trigger, end, owned, prefix, consume=consume)
     reduction = HeadReduction(assembler, prefix)
     roles = [
         tuple(assembler.glyph(f"{prefix}.key.{p}.{i}") for i in range(ASCII_COUNT))

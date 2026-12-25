@@ -1,6 +1,7 @@
-"""Single-step binary attention decoder compiled to GSUB."""
+"""Binary attention decoder and autoregressive generator compiled to GSUB."""
 
 from dataclasses import dataclass
+from itertools import product
 from numbers import Integral
 
 from fontTools.otlLib.builder import buildLigatureSubstSubtable
@@ -16,7 +17,45 @@ from ..compact import (
     READOUT_ROWS,
     CompactDecoder,
 )
-from .arithmetic import install_sums
+from .arithmetic import install_generator_sums, install_sums
+
+
+def _binary_code(vector):
+    return sum((int(value) > 0) << i for i, value in enumerate(vector))
+
+
+def _contribution(key, value, weight, query):
+    score = KEY_DIM - 2 * (key ^ query).bit_count()
+    return value * weight * (1 << (KEY_DIM // 2 + score // 2))
+
+
+def _install_readout(a, bits, codes, previous, outputs, model, stages):
+    """Fold head signs and apply the model's row and code readout."""
+    a.add(
+        [
+            buildLigatureSubstSubtable(
+                {
+                    tuple(bits[(code >> head) & 1] for head in range(DEC_HEADS)): codes[code]
+                    for code in range(len(codes))
+                }
+            )
+        ],
+        visible=bits,
+    )
+    stages["codes"] = len(a.features["rlig"])
+    rows = sorted(previous)
+    # Keep each ligature subtable within its 16-bit internal offsets.
+    rows_per_subtable = max(1, 6144 // len(codes))
+    tables = []
+    for first_row in range(0, len(rows), rows_per_subtable):
+        mapping = {
+            (previous[row], codes[code]): outputs[int(model.readout[row, code])]
+            for row in rows[first_row : first_row + rows_per_subtable]
+            for code in range(len(codes))
+        }
+        tables.append(buildLigatureSubstSubtable(mapping))
+    a.add(tables, visible=(*previous.values(), *codes))
+    stages["readout"] = len(a.features["rlig"])
 
 
 @dataclass(frozen=True)
@@ -114,13 +153,10 @@ def install_decoder(
         visible=(*sources, *end),
     )
 
-    def binary_code(vector):
-        return sum((int(value) > 0) << i for i, value in enumerate(vector))
-
     def fields(source, weight):
         result = []
         for h in range(DEC_HEADS):
-            key = binary_code(model.keys[source, h])
+            key = _binary_code(model.keys[source, h])
             value = int(model.values[source, h])
             result.extend((kv[key, value, weight], pending))
         return result
@@ -132,7 +168,7 @@ def install_decoder(
         mapping = {
             latest[source]: [
                 latest[source],
-                *(query[binary_code(model.queries[step, row, h])] for h in range(DEC_HEADS)),
+                *(query[_binary_code(model.queries[step, row, h])] for h in range(DEC_HEADS)),
             ]
             for source, row in rows.items()
         }
@@ -168,8 +204,7 @@ def install_decoder(
     contributions = {}
     for (key, value, weight), source in kv.items():
         for q, qglyph in enumerate(query):
-            score = KEY_DIM - 2 * (key ^ q).bit_count()
-            value_sum = value * weight * (1 << (KEY_DIM // 2 + score // 2))
+            value_sum = _contribution(key, value, weight, q)
             contributions[source, qglyph] = (last if weight == 4 else terms)[value_sum]
     a.add([buildLigatureSubstSubtable(contributions)])
     a.multi({q: [] for q in query})
@@ -178,24 +213,293 @@ def install_decoder(
     # install_sums ends with sign conversion and temporary-digit cleanup.
     stages["sums"] = len(a.features["rlig"]) - 1
     stages["bits"] = len(a.features["rlig"])
-    fold = {
-        tuple(bits[(code >> h) & 1] for h in range(DEC_HEADS)): codes[code]
-        for code in range(code_count)
-    }
-    a.add([buildLigatureSubstSubtable(fold)], visible=bits)
-    stages["codes"] = len(a.features["rlig"])
-    readout = []
-    # Bound each ligature subtable to keep its internal offsets within Offset16.
-    rows_per_subtable = max(1, 6144 // code_count)
-    for first in range(0, READOUT_ROWS, rows_per_subtable):
-        mapping = {
-            (prev[row], codes[code]): output[int(model.readout[row, code])]
-            for row in range(first, min(first + rows_per_subtable, READOUT_ROWS))
-            for code in range(code_count)
-        }
-        readout.append(buildLigatureSubstSubtable(mapping))
-    a.add(readout, visible=(*prev, *codes))
-    stages["readout"] = len(a.features["rlig"])
+    _install_readout(a, bits, codes, dict(enumerate(prev)), output, model, stages)
     return DecoderProgram(
         start, end, context, bos, history, output, terms, last, bits, codes, stages
     )
+
+
+@dataclass(frozen=True)
+class GeneratorProgram:
+    """Input trits, printable outputs, and stage boundaries for generation."""
+
+    context: tuple[dict[int, str], ...]
+    output: dict[int, str]
+    stages: dict[str, int]
+
+    def glyphs(self, context):
+        values = tuple(context)
+        if len(values) != CONTEXT_SIZE or any(
+            not isinstance(value, Integral) or value not in (-1, 0, 1) for value in values
+        ):
+            raise ValueError("expected six trits")
+        return tuple(self.context[i][value] for i, value in enumerate(values))
+
+
+def _reachable_rows(model, prune):
+    """Follow every non-EOS readout from BOS, preserving original row numbers."""
+    if not prune:
+        return tuple(range(READOUT_ROWS))
+    rows = {0}
+    while True:
+        found = rows | {
+            int(token) - tokenizer.EOS
+            for row in rows
+            for token in model.readout[row]
+            if int(token) != tokenizer.EOS
+        }
+        if found == rows:
+            return tuple(sorted(rows))
+        rows = found
+
+
+def _transpose_context(a, glyph, context, start, bos):
+    """Broadcast each three-trit half into the eight head lanes."""
+    half_size = CONTEXT_SIZE // 2
+    triples = list(product((-1, 0, 1), repeat=half_size))
+    half_count = len(triples)
+    halves = [[glyph(f"half.{part}.{n}") for n in range(half_count)] for part in range(2)]
+    mappings = {}
+    for part in range(2):
+        for n, values in enumerate(triples):
+            mappings[tuple(context[half_size * part + i][v] for i, v in enumerate(values))] = (
+                halves[part][n]
+            )
+    a.add(
+        [buildLigatureSubstSubtable(mappings)], visible=[g for row in context for g in row.values()]
+    )
+    left = [[glyph(f"left.{h}.{n}") for n in range(half_count)] for h in range(DEC_HEADS)]
+    right = [[glyph(f"right.{h}.{n}") for n in range(half_count)] for h in range(DEC_HEADS)]
+    pending = [glyph(f"pending.{h}") for h in range(DEC_HEADS)]
+    a.multi(
+        {
+            halves[0][n]: [
+                start,
+                bos,
+                *(g for h in range(DEC_HEADS) for g in (left[h][n], pending[h])),
+            ]
+            for n in range(half_count)
+        }
+    )
+    broadcast = [
+        record(
+            ot.ReverseChainSingleSubst,
+            Format=1,
+            Coverage=a.cov(pending),
+            BacktrackCoverage=[],
+            LookAheadCoverage=[a.cov((halves[1][n], *(right[h][n] for h in range(DEC_HEADS))))],
+            Substitute=[right[h][n] for h in range(DEC_HEADS)],
+        )
+        for n in range(half_count)
+    ]
+    a.add(broadcast, visible=(*pending, *halves[1], *(g for family in right for g in family)))
+
+    return half_size, triples, half_count, halves, left, right
+
+
+def install_generator(
+    assembler: Assembler,
+    model: CompactDecoder,
+    *,
+    trits=None,
+    prune=True,
+    prefix: str = "llm.decoder",
+) -> GeneratorProgram:
+    """Generate up to sixteen tokens within one GSUB shaping operation.
+
+    By default, glyphs() supplies six trits. Passing the encoder's trit rows
+    connects validated prompt records to the same generator.
+    """
+    if trits is not None:
+        if len(trits) != CONTEXT_SIZE or any(len(row) != 3 for row in trits):
+            raise ValueError("expected six rows of three trit glyphs")
+        names = [glyph for row in trits for glyph in row]
+        if len(set(names)) != len(names) or set(names) - assembler.glyphs.keys():
+            raise ValueError("trit glyphs must be distinct and registered")
+        if set(names) - assembler.marks:
+            raise ValueError("trit glyphs must be marks")
+    a = assembler
+
+    if not isinstance(model, CompactDecoder):
+        raise TypeError("model must be a CompactDecoder")
+    if not isinstance(prefix, str) or not prefix:
+        raise ValueError("prefix must be a nonempty string")
+    if any(g.startswith(prefix + ".") for g in a.glyphs):
+        raise ValueError("prefix is already in use")
+
+    def glyph(name, internal=True):
+        return a.glyph(f"{prefix}.{name}", internal=internal)
+
+    row_ids = _reachable_rows(model, prune)
+    context = (
+        tuple({v: glyph(f"context.{i}.{v}") for v in (-1, 0, 1)} for i in range(CONTEXT_SIZE))
+        if trits is None
+        else tuple(dict(zip((-1, 0, 1), row, strict=True)) for row in trits)
+    )
+    start = glyph("start", False)
+    end = glyph("end", False)
+    output = {r + tokenizer.EOS: glyph(f"output.{r + tokenizer.EOS}") for r in row_ids if r}
+    prev = {r: glyph(f"prev.{r}") for r in row_ids}
+    read = {r: glyph(f"read.{r}") for r in row_ids}
+    slots = [glyph(f"slot.{h}") for h in range(DEC_HEADS)]
+    arrived = [{r: glyph(f"arrived.{h}.{r}") for r in row_ids} for h in range(DEC_HEADS)]
+    half_size, triples, half_count, halves, left, right = _transpose_context(
+        a, glyph, context, start, prev[0]
+    )
+
+    # Each lane contains its left context half, the right context keys,
+    # stored history keys and a slot. A shared previous token precedes all
+    # lanes. Recent history has weight two for one step, then becomes one.
+    context_key, history_key, recent_key = range(3)
+    ordinary_term, latest_term = range(2)
+    kv = {
+        (k, v, kind): glyph(f"kv.{k}.{v}.{kind}")
+        for k in range(1 << KEY_DIM)
+        for v in (-1, 1)
+        for kind in (context_key, history_key, recent_key)
+    }
+
+    def field(source, head, kind):
+        return kv[_binary_code(model.keys[source, head]), int(model.values[source, head]), kind]
+
+    expansion = {}
+    for h in range(DEC_HEADS):
+        for n, values in enumerate(triples):
+            expansion[right[h][n]] = [
+                *(field(3 * (i + half_size) + v + 1, h, context_key) for i, v in enumerate(values)),
+                slots[h],
+            ]
+    expansion.update({halves[1][n]: [end] for n in range(half_count)})
+    a.multi(expansion)
+
+    terms = (-32, -16, -8, -4, -2, -1, 1, 2, 4, 8, 16, 32)
+    last = (-64, -32, -16, -8, -4, 4, 8, 16, 32, 64)
+    local = [[glyph(f"local.{h}.{n}") for n in range(half_count)] for h in range(DEC_HEADS)]
+    local_sums = {}
+    # The left half contributes one exact local sum for each head and query.
+    # A reverse substitution chooses it using the actual query from this step.
+    for h in range(DEC_HEADS):
+        for n, trit_values in enumerate(triples):
+            for q in range(1 << KEY_DIM):
+                total = 0
+                for i, value in enumerate(trit_values):
+                    source = 3 * i + value + 1
+                    key = _binary_code(model.keys[source, h])
+                    total += _contribution(key, int(model.values[source, h]), 2, q)
+                local_sums[h, n, q] = total
+    first = {v: glyph(f"contribution.first.{v}") for v in sorted(set(local_sums.values()))}
+    values = [(kind, n) for kind, table in enumerate((terms, last)) for n in table]
+    paired = {
+        (kind, n, q): glyph(f"paired.{kind}.{n}.{q}")
+        for kind, n in values
+        for q in range(1 << KEY_DIM)
+    }
+    work = {(k, v, kind): glyph(f"work.{k}.{v}.{kind}") for k, v, kind in kv}
+    all_arrived = tuple(g for family in arrived for g in family.values())
+    broadcast_rules = []
+    for r in row_ids:
+        action = a.single({slots[h]: arrived[h][r] for h in range(DEC_HEADS)})
+        broadcast_rules.append(
+            a.rule(slots, action, back=[(prev[r], *(arrived[h][r] for h in range(DEC_HEADS)))])
+        )
+    broadcast_lookup = a.add(
+        broadcast_rules, visible=(*slots, *prev.values(), *all_arrived), tag=None
+    )
+    expand = {
+        kv[k, v, kind]: [kv[k, v, history_key if kind == recent_key else kind], work[k, v, kind]]
+        for k, v, kind in kv
+    }
+    expand.update(
+        {left[h][n]: [left[h][n], local[h][n]] for h in range(DEC_HEADS) for n in range(half_count)}
+    )
+    expand.update(
+        {prev[r]: ([output[r + tokenizer.EOS], read[r]] if r else [read[r]]) for r in row_ids}
+    )
+    expand_lookup = a.multi(expand, tag=None)
+    local_inputs = tuple(g for row in local for g in row)
+    input_set = set(work.values()) | set(local_inputs)
+    ordered_inputs = tuple(g for g in a.glyphs if g in input_set)
+    reverse = []
+    for q in range(1 << KEY_DIM):
+        substitutions = {
+            local[h][n]: first[local_sums[h, n, q]]
+            for h in range(DEC_HEADS)
+            for n in range(half_count)
+        }
+        for (key, value, kind), source in work.items():
+            weight = 1 if kind == history_key else 2
+            contribution = _contribution(key, value, weight, q)
+            substitutions[source] = paired[ordinary_term, contribution, q]
+        reverse.append(
+            record(
+                ot.ReverseChainSingleSubst,
+                Format=1,
+                Coverage=a.cov(ordered_inputs),
+                BacktrackCoverage=[],
+                LookAheadCoverage=[a.cov(tuple(paired[k, n, q] for k, n in values))],
+                Substitute=[substitutions[g] for g in ordered_inputs],
+            )
+        )
+    pair_lookup = a.add(reverse, visible=(*ordered_inputs, *paired.values(), *slots), tag=None)
+
+    def prepare_step(step):
+        # Copy the previous row into each lane and seed that lane with its
+        # step-specific query and weight-four contribution.
+        a.replay(broadcast_lookup)
+        a.replay(expand_lookup)
+        arrive_map = {}
+        for h in range(DEC_HEADS):
+            for r in row_ids:
+                q = _binary_code(model.queries[step, r, h])
+                source = BOS_INDEX + r
+                key = _binary_code(model.keys[source, h])
+                value = int(model.values[source, h])
+                contribution = _contribution(key, value, 4, q)
+                arrive_map[arrived[h][r]] = [
+                    field(source, h, recent_key),
+                    paired[latest_term, contribution, q],
+                    slots[h],
+                ]
+        a.multi(arrive_map)
+        a.replay(pair_lookup)
+
+    prepare_step(0)
+    # Arithmetic and readout are shared across all sixteen positions.
+    arithmetic_start = len(a.features["rlig"])
+    paired_terms = {paired[ordinary_term, n, q]: n for n in terms for q in range(1 << KEY_DIM)}
+    paired_last = {paired[latest_term, n, q]: n for n in last for q in range(1 << KEY_DIM)}
+    bits = install_generator_sums(
+        a,
+        paired_terms,
+        paired_last,
+        {g: n for n, g in first.items()},
+        prefix + ".sum",
+        boundaries=slots,
+    )
+    stages = {"sums": len(a.features["rlig"]) - 1, "bits": len(a.features["rlig"])}
+    codes = [glyph(f"code.{i}") for i in range(1 << DEC_HEADS)]
+    stopped = glyph("stopped")
+    next_tokens = {tokenizer.EOS: stopped} | {r + tokenizer.EOS: prev[r] for r in row_ids if r}
+    _install_readout(a, bits, codes, read, next_tokens, model, stages)
+    inert = glyph("inert")
+    persistent = (*kv.values(), *slots, *(g for row in left for g in row))
+    # EOS replaces the read row with stopped. This forward scan makes all
+    # lane state inert, so later iterations cannot start or expand the record.
+    stop_action = a.single({g: inert for g in persistent})
+    a.add(
+        [a.rule(persistent, stop_action, back=[(stopped, inert)])],
+        visible=(stopped, inert, *persistent),
+    )
+    arithmetic_end = len(a.features["rlig"])
+    stages["pairs"] = arithmetic_start
+    stages["contributions"] = arithmetic_start
+    for step in range(1, MAX_OUTPUT):
+        prepare_step(step)
+        a.repeat(arithmetic_start, arithmetic_end)
+    a.multi(
+        {
+            **{g: [] for g in (start, end, stopped, inert, *persistent)},
+            **{prev[r]: ([output[r + tokenizer.EOS]] if r else []) for r in row_ids},
+        }
+    )
+    return GeneratorProgram(context, output, stages)

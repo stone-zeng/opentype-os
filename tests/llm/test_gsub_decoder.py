@@ -1,9 +1,9 @@
-"""HarfBuzz tests for the single-step GSUB decoder."""
+"""HarfBuzz tests for the GSUB decoder and complete generation."""
 
 from copy import deepcopy
 from dataclasses import replace
 from io import BytesIO
-from itertools import product
+from itertools import pairwise, product
 
 import numpy as np
 import pytest
@@ -20,9 +20,11 @@ from src.llm.compact import (
     MAX_OUTPUT,
     READOUT_ROWS,
     CompactDecoder,
+    CompactEncoder,
     context_ids,
 )
-from src.llm.gsub.decoder import install_decoder
+from src.llm.gsub.decoder import install_decoder, install_generator
+from src.llm.gsub.encoder import install_encoder
 from tests.support.fonts import GSUBFont
 
 
@@ -64,10 +66,13 @@ def check_sums(program, font, model, records):
     for trits, prefix in records:
         source.extend(program.glyphs(trits, tokenizer.encode(prefix, MAX_OUTPUT - 1)))
         expected.extend(model.step(trits, prefix).sums.tolist())
-    shaped = font.shape(source)
+    assert extract_sums(font.shape(source)) == expected
+
+
+def extract_sums(shaped):
     low = [int(g.rsplit(".", 1)[1]) for g in shaped if g.startswith("llm.decoder.sum.low.last.")]
     high = [int(g.rsplit(".", 1)[1]) for g in shaped if g.startswith("llm.decoder.sum.high.last.")]
-    assert [32 * (h - 16) + lo % 32 for h, lo in zip(high, low, strict=True)] == expected
+    return [32 * (h - 16) + lo % 32 for h, lo in zip(high, low, strict=True)]
 
 
 def check_records(program, font, model, records):
@@ -235,4 +240,152 @@ def test_contributions_fold_readout_and_capacity(frozen):
     for row, code in product(range(READOUT_ROWS), range(1 << DEC_HEADS)):
         source.extend((program.start, f"llm.decoder.prev.{row}", program.codes[code]))
         expected.extend((program.start, program.output[int(model.readout[row, code])]))
+    assert font.shape(source) == expected
+
+
+def generator_font(model, *, prune=True):
+    assembler = Assembler()
+    program = install_generator(assembler, model, prune=prune)
+    return program, GSUBFont(assembler)
+
+
+def check_generation(program, font, model, contexts):
+    source, expected = [], []
+    for context in contexts:
+        source.extend(program.glyphs(context))
+        expected.extend(
+            program.output[t] for t in tokenizer.encode(model.generate(context), MAX_OUTPUT)
+        )
+    assert font.shape(source) == expected
+
+
+def test_generator_frozen_all_contexts_and_pruning():
+    model = CompactDecoder.load(ROOT / "assets/llm")
+    contexts = [tokenizer.state_trits(i) for i in range(729)]
+    for prune in (False, True):
+        program, font = generator_font(model, prune=prune)
+        for first in range(0, len(contexts), 13):
+            check_generation(program, font, model, contexts[first : first + 13])
+
+
+def test_generator_random_weights():
+    model = random_model(42)
+    assembler = Assembler()
+    program = install_generator(assembler, model)
+    partial = deepcopy(assembler)
+    partial.features["rlig"] = partial.features["rlig"][: program.stages["sums"]]
+    font = GSUBFont(assembler)
+    contexts = [tokenizer.state_trits(i) for i in (0, 113, 364, 728)]
+    check_generation(program, font, model, contexts)
+    source = [glyph for context in contexts for glyph in program.glyphs(context)]
+    expected = [value for context in contexts for value in model.step(context, "").sums.tolist()]
+    assert extract_sums(GSUBFont(partial).shape(source)) == expected
+    for invalid in ((0,) * 5, (2,) * 6, (0.0,) * 6):
+        with pytest.raises(ValueError):
+            program.glyphs(invalid)
+
+
+def test_generator_stopping_spaces_and_reachable_rows():
+    base = random_model(642)
+    contexts = [tokenizer.state_trits(i) for i in range(729)]
+    by_code = {}
+    for context in contexts:
+        by_code.setdefault(base.step(context, "").code, context)
+    assert len(by_code) >= 4
+    spaced = next(
+        (code, context)
+        for code, context in by_code.items()
+        if base.step(context, " ").code != base.step(context, " $; ").code
+    )
+    others = [(code, context) for code, context in by_code.items() if code != spaced[0]]
+    chosen = [others[0], spaced, *others[1:3]]
+    readout = np.full_like(base.readout, tokenizer.EOS)
+    # Four paths stop at BOS, after punctuation, on the final step, or never.
+    paths = ("", " $; ", "abcdefghijklmno", "Z" * MAX_OUTPUT)
+    for (code, _), path in zip(chosen, paths, strict=True):
+        if path:
+            readout[0, code] = tokenizer.encode(path[0], 1)[0]
+            for first, second in pairwise(path):
+                row = tokenizer.encode(first, 1)[0] - tokenizer.EOS
+                token = tokenizer.encode(second, 1)[0]
+                if first == " ":
+                    readout[row, base.step(spaced[1], " ").code] = token
+                else:
+                    readout[row, :] = token
+    # This code never occurs at BOS for any context. Its two-hop path must
+    # still be retained by the all-code closure used for pruning.
+    unused_code = next(code for code in range(1 << DEC_HEADS) if code not in by_code)
+    tilde, pipe = tokenizer.encode("~|", 2)
+    readout[0, unused_code] = tilde
+    readout[tilde - tokenizer.EOS, :] = pipe
+    model = replace(base, readout=readout)
+    selected = [context for _, context in chosen]
+    assert [model.generate(context) for context in selected] == list(paths)
+    for prune in (False, True):
+        program, font = generator_font(model, prune=prune)
+        # Row names retain original token indices, even when earlier rows are pruned.
+        assert f"llm.decoder.prev.{tilde - tokenizer.EOS}" in font.names
+        assert f"llm.decoder.prev.{pipe - tokenizer.EOS}" in font.names
+        unused_row = tokenizer.encode("Q", 1)[0] - tokenizer.EOS
+        assert (f"llm.decoder.prev.{unused_row}" in font.names) is (not prune)
+        check_generation(program, font, model, selected * 3 + selected[:1])
+        check_generation(program, font, model, [selected[3]] * 13)
+
+
+def test_generator_eos_only_prunes_all_printable_rows():
+    base = random_model(17)
+    model = replace(base, readout=np.full_like(base.readout, tokenizer.EOS))
+    program, font = generator_font(model)
+    assert "llm.decoder.prev.0" in font.names
+    assert "llm.decoder.prev.1" not in font.names
+    check_generation(program, font, model, [(-1,) * 6, (1,) * 6])
+
+
+@pytest.mark.parametrize(("consume", "full"), [(False, False), (True, False), (True, True)])
+def test_encoder_generator_end_to_end(consume, full):
+    encoder = CompactEncoder.load(ROOT / "assets/llm")
+    decoder = CompactDecoder.load(ROOT / "assets/llm")
+    if full:
+        token = tokenizer.encode("Z", 1)[0]
+        decoder = replace(decoder, readout=np.full_like(decoder.readout, token))
+    assembler = Assembler()
+    owned = {chr(code): f"ascii.{code}" for code in range(32, 127)}
+    for glyph in ("llmStart", "llmEnd", "invalid", *owned.values()):
+        assembler.glyph(glyph, width=600, internal=False)
+    trits = install_encoder(assembler, owned, encoder, consume=consume)
+    program = install_generator(assembler, decoder, trits=trits)
+    font = GSUBFont(assembler)
+    prompts = ("", "a", "two words", "~" * 35, "x" * 36, "$; !")
+    prompts = prompts * 2 + ("end",)
+    source, expected = [], []
+    for prompt in prompts:
+        glyphs = ["llmStart", *(owned[c] for c in prompt), "llmEnd"]
+        source.extend(glyphs)
+        if len(prompt) > 35:
+            expected.extend(glyphs)
+        else:
+            answer = decoder.generate(encoder.encode(prompt))
+            expected.extend(
+                [
+                    "llmStart",
+                    *([] if consume else [owned[c] for c in prompt]),
+                    *(program.output[t] for t in tokenizer.encode(answer, MAX_OUTPUT)),
+                    "llmEnd",
+                ]
+            )
+    assert font.shape(source) == expected
+    invalid = ["llmStart", owned["a"], "invalid", owned["b"], "llmEnd"]
+    assert font.shape(invalid) == invalid
+
+    # The boundaries occupy the space and semicolon positions in an 80-cell command.
+    answer = decoder.generate(encoder.encode("a"))
+    reply = [program.output[t] for t in tokenizer.encode(answer, MAX_OUTPUT)]
+    if full:
+        assert len(reply) == MAX_OUTPUT
+    wrapper = [owned[c] for c in "llm"]
+    record = [*wrapper, "llmStart", owned["a"], "llmEnd"]
+    output = [*wrapper, "llmStart", *([] if consume else [owned["a"]]), *reply, "llmEnd"]
+    source = [owned["$"], *record * 13, owned["x"]]
+    expected = [owned["$"], *output * 13, owned["x"]]
+    assert len(source) == 80
     assert font.shape(source) == expected
