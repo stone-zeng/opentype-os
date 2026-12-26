@@ -3,6 +3,7 @@
 import json
 import sys
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -29,16 +30,16 @@ from src.llm.tools.train_decoder import (
 
 
 class Encoder:
-    def __init__(self, states):
+    def __init__(self, states: dict[str, int]) -> None:
         self.states = states
         self.calls = []
 
-    def encode(self, prompt):
+    def encode(self, prompt: str) -> list[int]:
         self.calls.append(prompt)
         return tokenizer.state_trits(self.states[prompt])
 
 
-def row(prompt, response, category="a", family="family"):
+def row(prompt: str, response: str, category: str = "a", family: str = "family") -> dict[str, str]:
     return {"prompt": prompt, "response": response, "category": category, "family": family}
 
 
@@ -56,10 +57,10 @@ def test_free_gen_metrics_caching():
     assert encoder.calls == ["a", "b", "c", "d", "e"]
 
     class Decoder:
-        def __init__(self):
+        def __init__(self) -> None:
             self.calls = []
 
-        def generate(self, context):
+        def generate(self, context: list[int]) -> str:
             state = tokenizer.state_id(context)
             self.calls.append(state)
             return ["abc", "x", "zzzzzz", ""][state]
@@ -152,7 +153,7 @@ def test_select_use_macros_tiebreakers():
     assert selection_key(base, 0.5) > selection_key(base, 1)
 
 
-def test_train_entrypoint_no_test_data(tmp_path, monkeypatch):
+def test_train_entrypoint_no_test_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     train = [row("train prompt", "a", family="train")]
     valid = [row("validation prompt", "b", family="validation")]
     for name, data in (("train", train), ("validation", valid)):
@@ -160,14 +161,16 @@ def test_train_entrypoint_no_test_data(tmp_path, monkeypatch):
     encoder = Encoder({"train prompt": 0, "validation prompt": 1})
 
     class TinyDecoder(torch.nn.Module):
-        def __init__(self, _model):
+        def __init__(self, _model) -> None:
             super().__init__()
             self.logits = torch.nn.Parameter(torch.zeros(READOUT_ROWS))
 
-        def forward(self, sources, step, positions):
+        def forward(
+            self, sources: torch.Tensor, step: torch.Tensor, positions: torch.Tensor
+        ) -> torch.Tensor:
             return self.logits.expand(len(step), -1)
 
-        def freeze(self):
+        def freeze(self) -> SimpleNamespace:
             return SimpleNamespace()
 
     names = (

@@ -5,7 +5,7 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import BUILD, color_layers, glyph_run
+from tests.support.fonts import BUILD, Machine, color_layers, glyph_run
 
 SOURCE_FONT = BUILD.parent / "assets" / "GeistMono-Regular.ttf"
 BOLD_FONT = BUILD.parent / "assets" / "GeistMono-Bold.ttf"
@@ -18,7 +18,7 @@ def outline(font: TTFont, name: str) -> tuple[object, ...]:
     return tuple(pen.value)
 
 
-def test_font_tables_and_metrics(fonts: tuple[TTFont, TTFont]) -> None:
+def test_font_tables_and_metrics(fonts: tuple[TTFont, TTFont]):
     mono, color = fonts
     assert "COLR" not in mono and "CPAL" not in mono
     assert "COLR" in color and "CPAL" in color
@@ -27,7 +27,7 @@ def test_font_tables_and_metrics(fonts: tuple[TTFont, TTFont]) -> None:
     assert mono["hmtx"].metrics == color["hmtx"].metrics
 
 
-def test_variation_axes(fonts):
+def test_variation_axes(fonts: tuple[TTFont, TTFont]):
     expected = [
         ("HIST", 33, 33),
         ("STEP", 65, 65),
@@ -45,7 +45,7 @@ def test_variation_axes(fonts):
             assert font["name"].getDebugName(record.AxisNameID)
 
 
-def test_visible_ascii_mono_outlines(fonts: tuple[TTFont, TTFont]) -> None:
+def test_visible_ascii_mono_outlines(fonts: tuple[TTFont, TTFont]):
     """Check every printable ASCII outline, including composite source glyphs."""
     with TTFont(SOURCE_FONT) as source:
         assert source["head"].unitsPerEm == 1000  # type: ignore
@@ -67,7 +67,7 @@ def test_visible_ascii_mono_outlines(fonts: tuple[TTFont, TTFont]) -> None:
                     assert outline(font, name) == expected, chr(codepoint)
 
 
-def test_cmd_glyphs_use_geist_mono_bold(fonts: tuple[TTFont, TTFont]) -> None:
+def test_cmd_glyphs_use_geist_mono_bold(fonts: tuple[TTFont, TTFont]):
     mono, color = fonts
     command_names = [name for name in mono.getGlyphOrder() if name.startswith("command_")]
     assert command_names
@@ -91,7 +91,7 @@ def test_cmd_glyphs_use_geist_mono_bold(fonts: tuple[TTFont, TTFont]) -> None:
 @pytest.mark.parametrize(
     "prefix", ["text_", "filename_", "write_filename_", "number_", "calc_number_"]
 )
-def test_noncommand_glyphs_remain_regular(prefix: str, fonts: tuple[TTFont, TTFont]) -> None:
+def test_noncommand_glyphs_remain_regular(prefix: str, fonts: tuple[TTFont, TTFont]):
     names = [name for name in fonts[0].getGlyphOrder() if name.startswith(prefix)]
     assert names
     with TTFont(SOURCE_FONT) as source:
@@ -109,9 +109,7 @@ def test_noncommand_glyphs_remain_regular(prefix: str, fonts: tuple[TTFont, TTFo
     ("name", "text"),
     [("separator", " | "), ("value0", "00"), ("full", "[OUTPUT LIMIT] ")],
 )
-def test_multicharacter_glyph_composition(
-    name: str, text: str, fonts: tuple[TTFont, TTFont]
-) -> None:
+def test_multicharacter_glyph_composition(name: str, text: str, fonts: tuple[TTFont, TTFont]):
     with TTFont(SOURCE_FONT) as source:
         cmap = source.getBestCmap()
         assert cmap is not None
@@ -139,7 +137,7 @@ def test_multicharacter_glyph_composition(
         '$write e [^YG"u$H;run e;calc 13 * 12;',
     ],
 )
-def test_font_variants_shape_identically(text: str, machine) -> None:
+def test_font_variants_shape_identically(text: str, machine: Machine):
     mono, color, mono_font, color_font = machine
     run = glyph_run(mono_font, text)
     assert run == glyph_run(color_font, text)

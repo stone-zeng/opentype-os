@@ -6,9 +6,9 @@ from numbers import Integral
 
 from fontTools.otlLib.builder import buildLigatureSubstSubtable
 
-from ...font.ot import Assembler, ot, record
-from .. import tokenizer
-from ..compact import (
+from src.font.ot import Assembler, ot, record
+from src.llm import tokenizer
+from src.llm.compact import (
     BOS_INDEX,
     CONTEXT_SIZE,
     DEC_HEADS,
@@ -17,7 +17,7 @@ from ..compact import (
     READOUT_ROWS,
     CompactDecoder,
 )
-from .arithmetic import install_generator_sums, install_sums
+from src.llm.gsub.arithmetic import install_generator_sums, install_sums
 
 
 def _binary_code(vector):

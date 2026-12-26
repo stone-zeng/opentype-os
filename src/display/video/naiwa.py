@@ -11,9 +11,9 @@ import numpy as np
 from cv2.typing import MatLike
 from numpy.typing import NDArray
 
-from ...font.color import Gradient
-from ..types import VideoPaths
-from .pixel import PixelMovie
+from src.display.types import VideoPaths
+from src.display.video.pixel import PixelMovie
+from src.font.color import Gradient
 
 PALETTE = {
     "gold": Gradient("f4b83f", "dc8e2d", "ae601e", clip_above=True),

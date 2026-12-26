@@ -7,8 +7,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from . import quant
-from .torch_model import Attention, Decoder, Encoder, QuantLinear, RMSNorm, TransformerModel
+from src.llm import quant
+from src.llm.torch_model import Attention, Decoder, Encoder, QuantLinear, RMSNorm, TransformerModel
 
 _SCALE = 32
 

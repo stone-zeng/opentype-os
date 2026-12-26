@@ -33,7 +33,7 @@ def shape(
 def replay(
     machine: Machine,
     text: str,
-    position: int,
+    position: float,
     features: dict[str, bool] | None = None,
     step: int = 65,
 ) -> list[tuple[str, int, int, int, int]]:

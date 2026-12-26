@@ -15,7 +15,7 @@ class GlyphData(Protocol):
 
 
 class GlyphTable(Protocol):
-    def __getitem__(self, name: str) -> GlyphData: ...
+    def __getitem__(self, name: str, /) -> GlyphData: ...
 
 
 WIDTH = HEIGHT = 256

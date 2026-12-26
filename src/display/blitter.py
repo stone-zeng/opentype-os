@@ -4,8 +4,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..machine.native.core import GlyphField
-    from .framebuffer import Framebuffer
+    from src.display.framebuffer import Framebuffer
+    from src.machine.native.core import GlyphField
 
 
 def transfers(

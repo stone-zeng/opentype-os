@@ -4,10 +4,11 @@ import pytest
 
 from src.machine.isa import BASE, addr
 from src.machine.shell import assemble
+from tests.support.fonts import Machine
 from tests.support.terminal import debug_rows
 
 
-def test_disassembly_waiting_receiver(machine):
+def test_disassembly_waiting_receiver(machine: Machine):
     rows = debug_rows(machine, "$write p ++?H;run p;", "ss04")
     assert rows[7] == "PROCESS B   WAIT RECV"
     assert rows[8] == "BANK  01"
@@ -16,7 +17,7 @@ def test_disassembly_waiting_receiver(machine):
     assert rows[11] == "LAST  3F RECV"
 
 
-def test_shell_waits_actual_input_instr(machine):
+def test_shell_waits_actual_input_instr(machine: Machine):
     rows = debug_rows(machine, "$", "ss04")
     assert rows[1] == "PROCESS A   WAIT INPUT"
     assert rows[3] == f"PC    {assemble().labels['read']:04X}"
@@ -26,21 +27,21 @@ def test_shell_waits_actual_input_instr(machine):
     assert all(n not in rows for n in range(8, 12))
 
 
-def test_child_shell_terminal_handover(machine):
+def test_child_shell_terminal_handover(machine: Machine):
     rows = debug_rows(machine, "$run sh;exit;pwd;", "ss04")
     assert "HALT" in rows[1] and rows[4] == "OP    48 HALT"
     assert "WAIT INPUT" in rows[7] and rows[10] == "OP    49 INPUT"
     assert rows[9] == f"PC    {assemble().labels['read']:04X}"
 
 
-def test_halted_procs_stop_addresses(machine):
+def test_halted_procs_stop_addresses(machine: Machine):
     rows = debug_rows(machine, "$write p ++?H;run p;write q -!H;exec q;", "ss04")
     assert rows[2] == "BANK  02" and rows[8] == "BANK  01"
     assert rows[3] == "PC    0002" and rows[9] == "PC    0003"
     assert rows[4] == rows[10] == "OP    48 HALT"
 
 
-def test_child_reuse_falls_off_end(machine):
+def test_child_reuse_falls_off_end(machine: Machine):
     rows = debug_rows(machine, "$write p H;run p;write p ++;run p;", "ss04")
     assert "HALT" in rows[7]
     assert rows[9] == "PC    0002"
@@ -58,7 +59,7 @@ def test_child_reuse_falls_off_end(machine):
         ("a", "61 JUMP 0A"),
     ],
 )
-def test_current_disk_fetched_opcode(machine, code, instruction):
+def test_current_disk_fetched_opcode(machine: Machine, code: str, instruction: str):
     # The rewritten program spans the old one-byte hole and the free space
     # after an unrelated bank. Decoding must not pick up bytes from file q.
     program = f"$write p H;run p;write q xyz;write p {code};"
@@ -69,7 +70,7 @@ def test_current_disk_fetched_opcode(machine, code, instruction):
 
 
 @pytest.mark.parametrize("delta", [0, 1])
-def test_patch_halt_shell_address(machine, delta):
+def test_patch_halt_shell_address(machine: Machine, delta: int):
     offset = assemble().labels["read"] + delta
     program = f'$write p [^{addr(BASE + offset)}"H$H;run p;echo hi;'
     rows = debug_rows(machine, program, "ss04")
@@ -78,7 +79,7 @@ def test_patch_halt_shell_address(machine, delta):
     assert rows[4] == "OP    48 HALT"
 
 
-def test_second_rom_replaces_first(machine):
+def test_second_rom_replaces_first(machine: Machine):
     offset = assemble().labels["read"]
     program = f'$write p [^{addr(BASE + offset)}"H$"I$H;run p;echo hi;'
     rows = debug_rows(machine, program, "ss04")

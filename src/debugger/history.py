@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
 from collections.abc import Iterable, Sequence
 

@@ -12,7 +12,7 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 
-from . import quant, tokenizer
+from src.llm import quant, tokenizer
 
 SCALE = 32
 

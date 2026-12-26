@@ -1,15 +1,16 @@
 """Check guest playback and the actual frames rendered by HarfBuzz."""
 
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import uharfbuzz as hb
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.pointInsidePen import PointInsidePen
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.otTables import PaintFormat
 
 from src.debugger import history
@@ -23,16 +24,26 @@ from src.display.video.codec import (
 )
 from src.font.color import Gradient
 from src.font.ot import Assembler
-from tests.support.fonts import at, color_layers, shape_buffer
+from tests.support.fonts import (
+    HBFace,
+    HBFont,
+    HBPaintFuncs,
+    Machine,
+    at,
+    color_layers,
+    shape_buffer,
+)
 from tests.support.terminal import screen, shape
 
 
-def movies(machine, command, features=None):
+def movies(
+    machine: Machine, command: str, features: dict[str, bool] | None = None
+) -> list[tuple[str, int, int, int, int]]:
     return [p for p in shape(machine, command, features) if p[0].startswith("video.")]
 
 
 @pytest.mark.parametrize("mode", ["pixel", "vector", "bad-apple", "naiwa"])
-def test_playback(machine, mode):
+def test_playback(machine: Machine, mode: str):
     command = f"$play {mode};"
     expected = [
         (f"video.{mode}.ui", 30000, -6100, 0, 0),
@@ -75,13 +86,13 @@ def test_playback(machine, mode):
         " unknown",
     ],
 )
-def test_bad_play_preserves_screen(machine, arg):
+def test_bad_play_preserves_screen(machine: Machine, arg: str):
     command = f"$play pixel;play{arg};"
     assert screen(machine, command)[0][-2] == "> ERR"
     assert movies(machine, command) == movies(machine, "$play pixel;")
 
 
-def test_calibration_cards_movie_assets(tmp_path):
+def test_calibration_cards_movie_assets(tmp_path: Path):
     clips = load_clips(tmp_path)
     assert set(clips) == {"p", "v", "b", "n"}
     assert [(key, clip.mode, clip.count) for key, clip in clips.items()] == [
@@ -112,13 +123,13 @@ def test_merge_identical_runs():
     }
 
 
-def draw(tt, font, name):
+def draw(tt: TTFont, font: HBFont, name: str):
     pen = RecordingPen()
     font.draw_glyph_with_pen(tt.getGlyphID(name), pen)
     return [(op, tuple((round(x), round(y)) for x, y in points)) for op, points in pen.value]
 
 
-def frame_time(i, count):
+def frame_time(i: int, count: int) -> float:
     if i == 0:
         return 0
     if i == count - 1:
@@ -129,7 +140,7 @@ def frame_time(i, count):
 @pytest.mark.parametrize(
     ("mode", "key"), [("pixel", "p"), ("vector", "v"), ("bad-apple", "b"), ("naiwa", "n")]
 )
-def test_rendered_frames(machine, mode, key):
+def test_rendered_frames(machine: Machine, mode: str, key: str):
     clip = CLIPS[key]
     tt, color = machine[:2]
     for i in sorted({0, clip.count // 3, clip.count // 2, clip.count - 1}):
@@ -166,7 +177,7 @@ def test_naiwa_hand_and_foot_outlines():
     frame = naiwa.trace(rgb)
     assert frame["mono"][: len(frame["gold"])] == frame["gold"]
 
-    def inside(layer, x, y):
+    def inside(layer: str, x: int, y: int) -> bool:
         pen = PointInsidePen(None, (100 * x, -100 * y))
         outline(frame[layer], 0).draw(pen, None)
         return pen.getResult()
@@ -177,7 +188,7 @@ def test_naiwa_hand_and_foot_outlines():
 
 
 @pytest.mark.skipif(not isinstance(CLIPS["n"].frame, naiwa.NaiwaMovie), reason="no naiwa.mp4")
-def test_naiwa_gradients(machine):
+def test_naiwa_gradients(machine: Machine):
     clip = CLIPS["n"]
     assert (clip.count, clip.fps) == (154, 10)
     assert clip.frame(0)["green"] and not clip.frame(4)["green"]
@@ -187,7 +198,7 @@ def test_naiwa_gradients(machine):
     tt = machine[1]
     colr = tt["COLR"].table
     paints = {r.BaseGlyph: r.Paint for r in colr.BaseGlyphList.BaseGlyphPaintRecord}
-    funcs = hb.PaintFuncs()
+    funcs = HBPaintFuncs()
     linear, radial = [], []
     funcs.set_linear_gradient_func(lambda line, *_: linear.append(line.color_stops))
     funcs.set_radial_gradient_func(lambda line, *_: radial.append(line.color_stops))
@@ -260,7 +271,7 @@ def test_custom_sources():
 
 
 @pytest.mark.parametrize("mode", ["pixel", "vector", "bad-apple", "naiwa"])
-def test_time_axis(machine, mode):
+def test_time_axis(machine: Machine, mode: str):
     tt = machine[0]
     first = at(machine, 128, 128, TIME=0)[2]
     middle = at(machine, 128, 128, TIME=500)[2]
@@ -311,7 +322,7 @@ def test_small_time_selector():
     history.install(font.font, playback_variations(font.font, selections))
     data = BytesIO()
     font.font.save(data)
-    shaped = hb.Font(hb.Face(data.getvalue()))
+    shaped = HBFont(HBFace(data.getvalue()))
     for text, mode in modes.items():
         for i, expected in enumerate(timelines[mode]):
             shaped.set_variations({"TIME": frame_time(i, len(timelines[mode]))})

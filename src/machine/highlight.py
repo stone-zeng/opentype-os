@@ -4,8 +4,8 @@ from collections.abc import Callable, Iterable
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from ..font.color import Color
-from ..font.ot import Assembler, GlyphSet
+from src.font.color import Color
+from src.font.ot import Assembler, GlyphSet
 
 
 def highlight_input(

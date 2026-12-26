@@ -5,9 +5,9 @@ from itertools import product
 
 from fontTools.otlLib.builder import buildLigatureSubstSubtable
 
-from ...font.ot import Assembler, ot, record
-from ..compact import CONTEXT_SIZE, DEC_HEADS, HEADS, MAX_SUM, VALUE_DIM
-from .layout import check_sources
+from src.font.ot import Assembler, ot, record
+from src.llm.compact import CONTEXT_SIZE, DEC_HEADS, HEADS, MAX_SUM, VALUE_DIM
+from src.llm.gsub.layout import check_sources
 
 
 def install_sums(

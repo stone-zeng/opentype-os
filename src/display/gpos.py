@@ -7,8 +7,8 @@ from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables.G_P_O_S_ import table_G_P_O_S_
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from ..font.ot import ot, record
-from .framebuffer import TILE, Framebuffer
+from src.display.framebuffer import TILE, Framebuffer
+from src.font.ot import ot, record
 
 
 def pixel_lookups(video: Framebuffer, font: TTFont) -> list[BaseTable]:

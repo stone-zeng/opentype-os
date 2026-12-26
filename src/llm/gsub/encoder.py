@@ -4,8 +4,8 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from ...font.ot import Assembler
-from ..compact import (
+from src.font.ot import Assembler
+from src.llm.compact import (
     ASCII_COUNT,
     CHUNK_SIZE,
     CONTEXT_SIZE,
@@ -16,8 +16,8 @@ from ..compact import (
     CompactEncoder,
     context_ids,
 )
-from .arithmetic import HeadReduction
-from .layout import ChunkInput, stage_chunks
+from src.llm.gsub.arithmetic import HeadReduction
+from src.llm.gsub.layout import ChunkInput, stage_chunks
 
 
 def _select_chunk(

@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 import torch
@@ -12,7 +13,7 @@ from src.llm.torch_model import TorchConfig, TransformerModel
 
 
 @pytest.fixture
-def assets(tmp_path):
+def assets(tmp_path: Path) -> tuple[Path, Path]:
     torch.manual_seed(14)
     config = TorchConfig(
         enc_len=8,
@@ -55,7 +56,7 @@ def assets(tmp_path):
     return directory, data
 
 
-def test_export_comparison_and_cli(assets, tmp_path):
+def test_export_comparison_and_cli(assets: tuple[Path, Path], tmp_path: Path):
     directory, data = assets
     report = verify.verify(directory, data, limit_per_category=2, batch_size=3)
     assert set(report["splits"]) == {"train", "validation", "test"}
@@ -90,7 +91,7 @@ def test_export_comparison_and_cli(assets, tmp_path):
     assert json.loads(output.read_text())["splits"]["test"]["overall"]["count"] == 2
 
 
-def test_discrepancy_fails_reported(assets, monkeypatch):
+def test_discrepancy_fails_reported(assets: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch):
     directory, data = assets
     original = verify.artifacts.load
 
@@ -111,7 +112,7 @@ def test_discrepancy_fails_reported(assets, monkeypatch):
         verify.verify(directory, data, limit_per_category=1)
 
 
-def test_reject_bad_hash_tampering(assets):
+def test_reject_bad_hash_tampering(assets: tuple[Path, Path]):
     directory, data = assets
     with pytest.raises(ValueError, match="positive"):
         verify.verify(directory, data, limit_per_category=0)
@@ -124,7 +125,9 @@ def test_reject_bad_hash_tampering(assets):
     assert verify.verify(directory, data, limit_per_category=1)["splits"]
 
 
-def test_float_discrepancy_does_not_fail(assets, monkeypatch):
+def test_float_discrepancy_does_not_fail(
+    assets: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+):
     directory, data = assets
     original = TransformerModel.forward
 

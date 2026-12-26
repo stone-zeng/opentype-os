@@ -12,7 +12,7 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables as _ot
 from fontTools.ttLib.tables.otBase import CountReference, OTTableWriter
 
-from .. import ROOT
+from src import ROOT
 
 # fontTools creates most otTables classes dynamically.
 ot = cast(Any, _ot)
@@ -179,9 +179,9 @@ class RomCapacity:
 
 def rom_capacity() -> RomCapacity:
     """Measure the current source images under the linker's strict boundary."""
-    from ..machine import brainfuck
-    from ..machine.isa import BASE, SIZE
-    from ..machine.shell import assemble
+    from src.machine import brainfuck
+    from src.machine.isa import BASE, SIZE
+    from src.machine.shell import assemble
 
     shell = len(assemble().link())
     bf = len(brainfuck.assemble().link(shell + 1))

@@ -3,15 +3,15 @@
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from ..machine.native import NativeMachine
-    from .bitmap import ColorGlyphs
+    from src.display.bitmap import ColorGlyphs
+    from src.machine.native import NativeMachine
 
 from fontTools.otlLib.builder import buildAnchor, buildLookup, buildMarkBasePosSubtable
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from ..font.color import Color
-from ..font.outlines import ADVANCE
+from src.font.color import Color
+from src.font.outlines import ADVANCE
 
 COLUMNS = 48
 ROWS = 16

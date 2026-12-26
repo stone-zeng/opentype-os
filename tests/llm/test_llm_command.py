@@ -1,27 +1,32 @@
 """Exercise the integrated shell, compact model and terminal display."""
 
+from collections.abc import Callable, Sequence
+
 import pytest
+from fontTools.ttLib import TTFont
 
 from src import ROOT
 from src.font.color import Color
 from src.llm.compact import CompactDecoder, CompactEncoder
-from tests.support.fonts import color_layers, instance, shape_buffer
+from tests.support.fonts import Machine, color_layers, instance, shape_buffer
 from tests.support.terminal import INK, LEADING, PITCH, screen, shape
 
 
 @pytest.fixture(scope="module")
-def answer():
+def answer() -> Callable[[str], str]:
     encoder = CompactEncoder.load(ROOT / "assets/llm")
     decoder = CompactDecoder.load(ROOT / "assets/llm")
     return lambda text: decoder.generate(encoder.encode(text))
 
 
-def reply_ink(run):
+def reply_ink(
+    run: Sequence[tuple[str, int, int, int, int]],
+) -> list[tuple[str, int, int, int, int]]:
     return [item for item in run if item[0].startswith(INK + "dout") and item[0].endswith(".text")]
 
 
 @pytest.mark.parametrize("prompt", ["hi", "Hello, World!", "Q", "Q ", "x" * 35])
-def test_reply_placement_advance(machine, answer, prompt):
+def test_reply_placement_advance(machine: Machine, answer: Callable[[str], str], prompt: str):
     expected = answer(prompt)
     program = f"$echo yo;llm {prompt};calc 3 + 4;"
     run = shape(machine, program)
@@ -40,7 +45,7 @@ def test_reply_placement_advance(machine, answer, prompt):
     assert "dout121" in advancing and "dout111" in advancing
 
 
-def test_prompt_boundaries_and_isolation(machine, answer):
+def test_prompt_boundaries_and_isolation(machine: Machine, answer: Callable[[str], str]):
     run = shape(machine, "$  llm  Q;")
     assert [g for g, *_ in reply_ink(run)] == [f"{INK}dout{ord(c)}.text" for c in answer("Q")]
     for role, text in [("command_", "llm"), ("text_", " Q")]:
@@ -58,7 +63,7 @@ def test_prompt_boundaries_and_isolation(machine, answer):
     ]
 
 
-def test_replay_suppression_requests(machine, answer):
+def test_replay_suppression_requests(machine: Machine, answer: Callable[[str], str]):
     first, second = "a", "Q"
     program = f"$llm {first};llm {second};"
     first_glyphs = [f"{INK}dout{ord(c)}.text" for c in answer(first)]
@@ -76,7 +81,9 @@ def test_replay_suppression_requests(machine, answer):
 @pytest.mark.parametrize(
     ("prompt", "suffix", "length"), [("a", "x", 80), ("Q", "x", 80), ("~", "", 79)]
 )
-def test_many_requests_without_padding(machine, answer, prompt, suffix, length):
+def test_many_requests_without_padding(
+    machine: Machine, answer: Callable[[str], str], prompt: str, suffix: str, length: int
+):
     full = "$" + f"llm {prompt};" * 13 + suffix
     assert len(full) == length
     lines = screen(machine, full)[0]
@@ -88,7 +95,7 @@ def test_many_requests_without_padding(machine, answer, prompt, suffix, length):
     ]
 
 
-def test_reply_colors(fonts):
+def test_reply_colors(fonts: tuple[TTFont, TTFont]):
     mono, color = fonts
     layers = color_layers(color)
     glyphs = {
@@ -105,7 +112,7 @@ def test_reply_colors(fonts):
             )
 
 
-def test_reply_clusters(machine, answer):
+def test_reply_clusters(machine: Machine, answer: Callable[[str], str]):
     mono, color, *fonts = machine
     program = "$llm a;llm Q;"
     for tt, font in zip((mono, color), fonts, strict=True):

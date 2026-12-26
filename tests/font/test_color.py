@@ -2,10 +2,10 @@
 
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import color_layers, shape_buffer
+from tests.support.fonts import Machine, color_layers, shape_buffer
 
 
-def test_color_layers_and_palettes(color_font: TTFont) -> None:
+def test_color_layers_and_palettes(color_font: TTFont):
     colr = color_font["COLR"]
     cpal = color_font["CPAL"]
     assert colr.version in (0, 1)
@@ -39,7 +39,7 @@ def test_color_layers_and_palettes(color_font: TTFont) -> None:
     assert not ({"literal65", "dout65"} & set(color_layers(color_font)))
 
 
-def test_color_glyphs_selected_shaping(machine) -> None:
+def test_color_glyphs_selected_shaping(machine: Machine):
     _, color_font, _, font = machine
     buffer = shape_buffer(font, "$write p -OH;run p;", {"calt": False})
     selected = [color_font.getGlyphName(info.codepoint) for info in buffer.glyph_infos]

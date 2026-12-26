@@ -1,11 +1,11 @@
 from collections import defaultdict
 
-from ... import debugger
-from ...display.framebuffer import Framebuffer
-from ..isa import ABC, BASE, BRANCH, BYTES, HIABC, IMM, ROM_BRANCHES
-from ..shell import OutputRole
-from .core import GlyphField, cached
-from .memory import MemoryMixin
+from src import debugger
+from src.display.framebuffer import Framebuffer
+from src.machine.isa import ABC, BASE, BRANCH, BYTES, HIABC, IMM, ROM_BRANCHES
+from src.machine.native.core import GlyphField, cached
+from src.machine.native.memory import MemoryMixin
+from src.machine.shell import OutputRole
 
 
 class ExecMixin(MemoryMixin):

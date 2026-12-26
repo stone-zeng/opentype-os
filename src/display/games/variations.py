@@ -8,7 +8,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-from ..types import Delta, VariationTerms
+from src.display.types import Delta, VariationTerms
 
 
 def ink_glyph(

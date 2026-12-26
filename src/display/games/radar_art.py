@@ -5,7 +5,7 @@ from math import cos, hypot, pi, sin
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-from ...font.outlines import rectangle
+from src.font.outlines import rectangle
 
 type Polygon = tuple[tuple[int, int], ...]
 type Layers = tuple[list[Polygon], ...]

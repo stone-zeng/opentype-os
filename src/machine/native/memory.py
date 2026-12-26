@@ -3,9 +3,9 @@ from collections.abc import Sequence
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from ..isa import ABC, BASE, BF_BANK, BRANCH, BYTES, HIABC, IMM, POOL, SIZE
-from .alu import ALUMixin
-from .core import GlyphField, GlyphInput, cached
+from src.machine.isa import ABC, BASE, BF_BANK, BRANCH, BYTES, HIABC, IMM, POOL, SIZE
+from src.machine.native.alu import ALUMixin
+from src.machine.native.core import GlyphField, GlyphInput, cached
 
 
 class MemoryMixin(ALUMixin):

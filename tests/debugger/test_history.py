@@ -2,6 +2,7 @@
 
 import pytest
 
+from tests.support.fonts import Machine
 from tests.support.terminal import replay, shape
 
 
@@ -13,7 +14,7 @@ from tests.support.terminal import replay, shape
         "$new A;pal 224 252 28;row 1 123.....;pal 0 3 255;save;type A;show A;",
     ],
 )
-def test_history_restores_draft_previews(machine, text):
+def test_history_restores_draft_previews(machine: Machine, text: str):
     # Later input suppresses automatic previews unless cut before the CPU sees it.
     ends = [1] + [i + 1 for i, char in enumerate(text) if char == ";"]
     for position, end in enumerate(ends):
@@ -21,14 +22,14 @@ def test_history_restores_draft_previews(machine, text):
 
 
 @pytest.mark.parametrize("view", ["ss01", "ss02", "ss03", "ss04", "ss05"])
-def test_history_restores_next_cmd(machine, view):
+def test_history_restores_next_cmd(machine: Machine, view: str):
     prefix = "$write p ++?H;run p;"
     features = {view: True}
     assert replay(machine, prefix + "ls;", 2, features) == shape(machine, prefix, features)
 
 
 @pytest.mark.parametrize("view", [None, "ss01", "ss02", "ss03", "ss04", "ss05"])
-def test_shutdown_cannot_be_rewound(machine, view):
+def test_shutdown_cannot_be_rewound(machine: Machine, view: str | None):
     text = "$write p ++?H;run p;  bye  ;echo ignored;"
     expected = shape(machine, text)
     assert any(name == "powerOff" for name, *_ in expected)
@@ -58,6 +59,6 @@ def test_shutdown_cannot_be_rewound(machine, view):
         ("$" + ";" * 33 + "ls;", 33, "$" + ";" * 33 + "ls;"),
     ],
 )
-def test_history_input_boundaries(machine, text, position, expected):
+def test_history_input_boundaries(machine: Machine, text: str, position: float, expected: str):
     features = {"calt": False}
     assert replay(machine, text, position, features) == shape(machine, expected, features)

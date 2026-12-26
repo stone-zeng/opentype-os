@@ -1,4 +1,4 @@
-from .core import (
+from src.machine.native.core import (
     BASE,
     BF_BANK,
     CAP,
@@ -18,8 +18,8 @@ from .core import (
     GlyphInput,
     MachineBase,
 )
-from .core import USER_STEPS as _USER_STEPS
-from .exec import ExecMixin
+from src.machine.native.core import USER_STEPS as _USER_STEPS
+from src.machine.native.exec import ExecMixin
 
 USER_STEPS = _USER_STEPS
 

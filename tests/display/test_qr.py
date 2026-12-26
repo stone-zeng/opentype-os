@@ -1,10 +1,12 @@
 """Check rendered QR modules against independent version 4-L references."""
 
+from collections.abc import Iterator
 from hashlib import sha256
 
 import pytest
+from fontTools.ttLib import TTFont
 
-from tests.support.fonts import color_layers
+from tests.support.fonts import Machine, color_layers
 from tests.support.terminal import screen, shape
 
 # Generated with qrcodegen's QrCode.encode_segments([QrSegment.make_bytes(
@@ -20,7 +22,7 @@ REFERENCES = {
 }
 
 
-def squares(font, name):
+def squares(font: TTFont, name: str) -> Iterator[tuple[int, int]]:
     """Read the outlines of one fixed pattern or positioned module."""
     coordinates, ends, _ = font["glyf"][name].getCoordinates(font["glyf"])
     start = 0
@@ -44,7 +46,7 @@ def squares(font, name):
         yield min(xs), max(ys)
 
 
-def modules(machine, text, features=None):
+def modules(machine: Machine, text: str, features: dict[str, bool] | None = None) -> str | None:
     """Each colored cell must be painted exactly once, in either paint order."""
     mono, color, *_ = machine
     result = shape(machine, text, features)
@@ -75,11 +77,11 @@ def modules(machine, text, features=None):
 
 @pytest.mark.parametrize("text", list(REFERENCES))
 @pytest.mark.parametrize("features", [None, {"calt": False}])
-def test_qr_matches_reference(machine, text, features):
+def test_qr_matches_reference(machine: Machine, text: str, features: dict[str, bool] | None):
     assert modules(machine, f"$qr {text};", features) == REFERENCES[text]
 
 
-def test_qr_color_background_and_advance(machine):
+def test_qr_color_background_and_advance(machine: Machine):
     _, color, _, _ = machine
     shaped = shape(machine, "$qr Hi;")
     names = [name for name, *_ in shaped]
@@ -91,7 +93,7 @@ def test_qr_color_background_and_advance(machine):
     assert machine[0]["glyf"]["qr.background"].numberOfContours == 0
 
 
-def test_streamed_argument_next_prompt(machine):
+def test_streamed_argument_next_prompt(machine: Machine):
     command = "$qr " + "x" * 78
     rows = ["$ qr " + "x" * 43, "  " + "x" * 35]
     assert screen(machine, command)[0] == rows
@@ -99,13 +101,13 @@ def test_streamed_argument_next_prompt(machine):
 
 
 @pytest.mark.parametrize("command", ["qr", "qr ", "qr " + "x" * 79])
-def test_bad_payload_previous_symbol(machine, command):
+def test_bad_payload_previous_symbol(machine: Machine, command: str):
     program = f"$qr Hi;{command};pwd;"
     assert screen(machine, program)[0][-4:] == ["> ERR", "$ pwd", "> /", "$"]
     assert modules(machine, program) == REFERENCES["Hi"]
 
 
-def test_replacement_and_clear(machine):
+def test_replacement_and_clear(machine: Machine):
     assert modules(machine, "$qr Hi;qr " + "x" * 78 + ";") == REFERENCES["x" * 78]
     assert modules(machine, "$vga;qr Hi;") == REFERENCES["Hi"]
     assert modules(machine, "$qr Hi;vga;") is None
@@ -113,25 +115,25 @@ def test_replacement_and_clear(machine):
     assert modules(machine, "$qr Hi;cls;") is None
 
 
-def test_pixel_access_replaces_the_symbol(machine):
+def test_pixel_access_replaces_the_symbol(machine: Machine):
     program = "$qr Hi;vga 127 128 23;vga 127 128;"
     assert screen(machine, program)[0][-2:] == ["> 23", "$"]
     assert not any(name.startswith("qr.") for name, *_ in shape(machine, program))
     assert modules(machine, "$qr Hi;vga;qr A;") == REFERENCES["A"]
 
 
-def test_qr_after_blit_snapshot(machine):
+def test_qr_after_blit_snapshot(machine: Machine):
     program = "$fill 0 0 15 15 73;blit 0 0 16 16 16 16;qr Hi;"
     assert modules(machine, program) == REFERENCES["Hi"]
     assert screen(machine, program)[0][-2:] == ["> OK", "$"]
 
 
-def test_blit_after_qr_then_reencode(machine):
+def test_blit_after_qr_then_reencode(machine: Machine):
     program = "$qr A;fill 0 0 15 15 73;blit 0 0 16 16 16 16;vga 16 16;qr Hi;"
     assert modules(machine, program) == REFERENCES["Hi"]
     assert "> 73" in screen(machine, program)[0]
 
 
 @pytest.mark.parametrize("text", ["$qr Hi", "$qr Hi;bye;", "qr Hi;", "x$qr Hi;"])
-def test_no_symbol_no_full_active_cmd(machine, text):
+def test_no_symbol_no_full_active_cmd(machine: Machine, text: str):
     assert modules(machine, text) is None

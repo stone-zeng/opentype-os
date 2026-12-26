@@ -8,13 +8,13 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-from . import ROOT
-from .debugger import history
-from .display import gpos
-from .display.framebuffer import Framebuffer
-from .display.video.codec import TIME_MAX, playback_variations
-from .font import color, outlines
-from .machine.native import NativeMachine
+from src import ROOT
+from src.debugger import history
+from src.display import gpos
+from src.display.framebuffer import Framebuffer
+from src.display.video.codec import TIME_MAX, playback_variations
+from src.font import color, outlines
+from src.machine.native import NativeMachine
 
 OUTPUT = ROOT / "build" / "opentype-os.ttf"
 COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")

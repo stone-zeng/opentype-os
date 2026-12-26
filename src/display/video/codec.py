@@ -11,10 +11,10 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.varLib import featureVars
 
-from ..types import Contour, VideoPaths
+from src.display.types import Contour, VideoPaths
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
 TIME_MAX = 1000
 _F2DOT14 = 1 << 14

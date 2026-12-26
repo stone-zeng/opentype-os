@@ -1,9 +1,9 @@
 """Exercise generated OpenType rules with a real shaping engine."""
 
 from io import BytesIO
+from pathlib import Path
 from struct import pack, unpack_from
 
-import uharfbuzz as hb
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
@@ -16,7 +16,7 @@ from src.font.packing import (
     lookup_head_bytes,
     post_name_capacity,
 )
-from tests.support.fonts import shape_buffer
+from tests.support.fonts import HBFace, HBFont, shape_buffer
 
 
 def make_test_font() -> TTFont:
@@ -37,12 +37,12 @@ def make_test_font() -> TTFont:
     return font.font
 
 
-def shape(assembler, text):
+def shape(assembler: Assembler, text: str) -> list[str]:
     with make_test_font() as font:
         assembler.install(font)
         data = BytesIO()
         font.save(data)
-        buffer = shape_buffer(hb.Font(hb.Face(data.getvalue())), text)
+        buffer = shape_buffer(HBFont(HBFace(data.getvalue())), text)
         return [font.getGlyphName(info.codepoint) for info in buffer.glyph_infos]
 
 
@@ -167,7 +167,7 @@ def test_lookup_head_omits_last_record():
     assert lookup_head_bytes(0, []) == 2
 
 
-def test_cap_counts_records_name_array(tmp_path):
+def test_cap_counts_records_name_array(tmp_path: Path):
     font = make_test_font()
     assembler = Assembler()
     nested = assembler.single({"A": "B"})

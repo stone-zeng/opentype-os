@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
-    from ..framebuffer import Framebuffer
-    from ..terminal import Terminal
+    from src.display.framebuffer import Framebuffer
+    from src.display.terminal import Terminal
+    from src.machine.native import NativeMachine
 
 from fontTools.misc.roundTools import otRound
 from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, buildValue
@@ -14,10 +14,10 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from ...font.outlines import ADVANCE, rectangle
-from .axis import LEVELS
-from .codec import ALPHABET, HEX
-from .transfer import pattern
+from src.display.bitmap.axis import LEVELS
+from src.display.bitmap.codec import ALPHABET, HEX
+from src.display.bitmap.transfer import pattern
+from src.font.outlines import ADVANCE, rectangle
 
 TRANSPARENT = 256
 FULL = TRANSPARENT + LEVELS

@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from . import ShellImage
+    from src.machine.shell import ShellImage
 
 
 def video_and_characters(sh: ShellImage) -> None:

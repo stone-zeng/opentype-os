@@ -1,5 +1,6 @@
 """Check capacity accounting against compiled table and source image sizes."""
 
+from pathlib import Path
 from struct import unpack_from
 
 import pytest
@@ -61,9 +62,10 @@ def test_gsub_region_glyph_groups():
 
 
 @pytest.mark.parametrize("path", [MONO_FONT, COLOR_FONT], ids=["monochrome", "color"])
-def test_font_capacity(path):
+def test_font_capacity(path: Path):
     report = inspect(path)
     assert 0 < report.glyphs <= 65535
+    assert report.post_custom_remaining is not None
     assert report.post_custom_remaining > 0
     assert 0 < report.lookup_records < report.lookup_indices
     assert report.referenced_subtables < 16384

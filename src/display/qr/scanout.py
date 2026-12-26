@@ -7,13 +7,13 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from ...font.outlines import rectangle
-from ..types import GlyphMap
-from .format import DATA, ECC, SIDE, layout
+from src.display.qr.format import DATA, ECC, SIDE, layout
+from src.display.types import GlyphMap
+from src.font.outlines import rectangle
 
 if TYPE_CHECKING:
-    from ..framebuffer import Framebuffer
-    from . import QRDisplay
+    from src.display.framebuffer import Framebuffer
+    from src.display.qr import QRDisplay
 
 MODULE = 310
 EXTENT = 12800

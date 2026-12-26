@@ -2,18 +2,19 @@
 
 import pytest
 from fontTools.misc.roundTools import otRound
+from fontTools.ttLib import TTFont
 
 from tests.support.bitmap import encoded, first_row, pixel_ids, rows, variable
-from tests.support.fonts import color_layers
+from tests.support.fonts import Machine, color_layers
 from tests.support.terminal import shape, terminal
 
 
-def test_first_select_existing_bitmap(machine):
+def test_first_select_existing_bitmap(machine: Machine):
     program = "$new A;row 1 ##......;master 2;save;cat A;"
     assert terminal(machine, program) == "OK | " * 4 + variable("33......")
 
 
-def test_edit_each_master_and_save_copy(machine):
+def test_edit_each_master_and_save_copy(machine: Machine):
     original = variable("132.....")
     changed = variable("133.....")
     program = (
@@ -23,7 +24,7 @@ def test_edit_each_master_and_save_copy(machine):
     assert terminal(machine, program) == "OK | " * 10 + f"{original} | {changed}"
 
 
-def test_switching_master_plane(machine):
+def test_switching_master_plane(machine: Machine):
     program = "$new A;row 1 #.......;master 1;set 2 1;master 2;set 3 1;save;cat A;"
     assert terminal(machine, program) == "OK | " * 7 + variable("312.....")
 
@@ -31,18 +32,18 @@ def test_switching_master_plane(machine):
 @pytest.mark.parametrize(
     "command", ["master", "master 0", "master 3", "master -1", "master 1 2", "master 4294967297"]
 )
-def test_invalid_master_preserves_draft(machine, command):
+def test_invalid_master_preserves_draft(machine: Machine, command: str):
     program = f"$new A;row 1 #.......;{command};save;cat A;"
     assert terminal(machine, program) == "OK | OK | ERR | OK | 8000000000000000"
 
 
-def test_master_reject_needs_draft(machine):
+def test_master_reject_needs_draft(machine: Machine):
     color = encoded((0, 224, 28), rows("123....."))
     program = "$master 1;new A;pal 0 224 28;row 1 123.....;master 2;save;cat A;"
     assert terminal(machine, program) == "ERR | OK | OK | OK | ERR | OK | " + color
 
 
-def test_type_master_pixel_identities(machine):
+def test_type_master_pixel_identities(machine: Machine):
     payload = variable("132.....")
     result = shape(machine, f"$write A {payload};cls;type A;")
     dots = [
@@ -58,7 +59,7 @@ def test_type_master_pixel_identities(machine):
 
 
 @pytest.mark.parametrize("view", ["edit A", "show A"])
-def test_preview_master_pixel_identities(machine, view):
+def test_preview_master_pixel_identities(machine: Machine, view: str):
     payload = variable("132.....")
     result = shape(machine, f"$write A {payload};{view};")
     tiles = [
@@ -73,7 +74,7 @@ def test_preview_master_pixel_identities(machine, view):
     ]
 
 
-def test_axis_config_snap_inline_output(machine):
+def test_axis_config_snap_inline_output(machine: Machine):
     payload = variable("132.....")
     program = (
         f"$write A {payload};cls;type A;axis wght 100 900 400;type A;"
@@ -84,13 +85,13 @@ def test_axis_config_snap_inline_output(machine):
     )
 
 
-def test_axis_value_changes_show_preview(machine):
+def test_axis_value_changes_show_preview(machine: Machine):
     payload = variable("132.....")
     program = f"$write A {payload};axis wght 100 900 400;axis wght 500;show A;"
     assert pixel_ids(machine, program, "paint.tile") == first_row(264, 264)
 
 
-def test_axis_rounds_signed_extremes(machine):
+def test_axis_rounds_signed_extremes(machine: Machine):
     payload = variable("132.....")
     program = (
         f"$write A {payload};cls;axis wght 0 32 0;axis wght 1;type A;"
@@ -124,15 +125,15 @@ def test_axis_rounds_signed_extremes(machine):
         "axis abcde 0 1 0",
     ],
 )
-def test_invalid_axis_commands_return_err(machine, command):
+def test_invalid_axis_commands_return_err(machine: Machine, command: str):
     assert terminal(machine, f"$axis wght 0 100 50;{command};") == "OK | ERR"
 
 
-def test_axis_tags_may_contain_digits(machine):
+def test_axis_tags_may_contain_digits(machine: Machine):
     assert terminal(machine, "$axis Wgt2 -10 10 0;axis Wgt2 10;axis wgt2 0;") == ("OK | OK | ERR")
 
 
-def test_variable_axis_color_glyphs(machine):
+def test_variable_axis_color_glyphs(machine: Machine):
     a = variable("132.....")
     b = encoded((0, 224, 28), rows("123....."))
     ordinary = [0, 224, 28] + [256] * 61
@@ -143,7 +144,7 @@ def test_variable_axis_color_glyphs(machine):
     )
 
 
-def test_axis_keeps_keeps_settings(machine):
+def test_axis_keeps_keeps_settings(machine: Machine):
     program = (
         "$mkdir d;cd d;write A hi;axis GROW 0 100 50;axis GROW 100;"
         "axis TEMP 1 1 1;axis GROW;pwd;cat A;"
@@ -151,7 +152,7 @@ def test_axis_keeps_keeps_settings(machine):
     assert terminal(machine, program) == "OK | " * 5 + "ERR | OK | /d | hi"
 
 
-def test_live_edits_until_explicit_show(machine):
+def test_live_edits_until_explicit_show(machine: Machine):
     program = "$axis SIZE 0 10 5;new A;row 1 #.......;master 2;flip x;"
     assert pixel_ids(machine, program, "paint.tile") == [256] * 7 + [272] + [256] * 56
     assert (
@@ -161,17 +162,17 @@ def test_live_edits_until_explicit_show(machine):
     assert pixel_ids(machine, program + "master 1;", "paint.tile") == [272] + [256] * 63
 
 
-def test_axis_snap_later_changes(machine):
+def test_axis_snap_later_changes(machine: Machine):
     program = "$new A;master 2;set 1 1;save;axis TEST 0 100 25;show A;axis TEST 100;"
     assert pixel_ids(machine, program, "paint.tile") == [260] + [256] * 63
 
 
-def test_axis_use_trailing_spaces(machine):
+def test_axis_use_trailing_spaces(machine: Machine):
     text = "$axis SIZE -8388608 8388607 0;axis SIZE 8388607 ;axis SIZE ;"
     assert terminal(machine, text) == "OK | OK | OK"
 
 
-def test_redef_replaces_axis(machine):
+def test_redef_replaces_axis(machine: Machine):
     text = "$axis size 1 9 3;axis MOOD -5 5 0;axis size 3;axis MOOD 5;"
     assert terminal(machine, text) == "OK | OK | ERR | OK"
 
@@ -188,7 +189,9 @@ def test_redef_replaces_axis(machine):
         ([".3......", "3X3.....", ".3......"], 9, 0),
     ],
 )
-def test_shared_neighbor_inline_preview(machine, changing, grid, changed_index, direction):
+def test_shared_neighbor_inline_preview(
+    machine: Machine, changing: str, grid: list[str], changed_index: int, direction: int
+):
     grid = [row.replace("X", changing) for row in grid] + ["........"] * (8 - len(grid))
     payload = variable(*grid)
     setup = f"$write A {payload};axis wght 0 16 8;"
@@ -199,7 +202,7 @@ def test_shared_neighbor_inline_preview(machine, changing, grid, changed_index, 
 
 
 @pytest.mark.parametrize("changing", ["1", "2"])
-def test_row_boundary_neighbor_search(machine, changing):
+def test_row_boundary_neighbor_search(machine: Machine, changing: str):
     payload = variable("......." + changing, "3.......")
     expected = [256] * 64
     expected[7], expected[8] = 264, 272
@@ -207,13 +210,13 @@ def test_row_boundary_neighbor_search(machine, changing):
 
 
 @pytest.mark.parametrize(("first", "last"), [("1", "2"), ("2", "1")])
-def test_entire_glyph_if_changes_mixed(machine, first, last):
+def test_entire_glyph_if_changes_mixed(machine: Machine, first: str, last: str):
     payload = variable("3" + first + "......", *(["........"] * 6), "......3" + last)
     expected = [272, 264] + [256] * 60 + [272, 264]
     assert pixel_ids(machine, f"$write A {payload};axis wght 0 16 8;cls;type A;") == expected
 
 
-def test_anchor_decision_output(machine):
+def test_anchor_decision_output(machine: Machine):
     # A contains only a disappearing pixel, B only an appearing pixel.
     # Their changes must not disable anchoring merely because they are adjacent.
     a, b = variable("......31"), variable("23......")
@@ -224,7 +227,7 @@ def test_anchor_decision_output(machine):
 
 
 @pytest.mark.parametrize(("a_row", "b_row"), [("3.......", "2......."), ("1.......", "3.......")])
-def test_neighbor_search_stops_glyph(machine, a_row, b_row):
+def test_neighbor_search_stops_glyph(machine: Machine, a_row: str, b_row: str):
     # Column 0 in the last row of A and the first row of B are eight
     # cells apart in the stream but are never vertical neighbors.
     a, b = variable(*(["........"] * 7), a_row), variable(b_row)
@@ -235,14 +238,14 @@ def test_neighbor_search_stops_glyph(machine, a_row, b_row):
 
 
 @pytest.mark.parametrize("changing", ["1", "2"])
-def test_anchored_pixels_endpoints(machine, changing):
+def test_anchored_pixels_endpoints(machine: Machine, changing: str):
     payload = variable("3" + changing + "......")
     program = f"$write A {payload};axis wght 0 16 0;cls;type A;axis wght 16;type A;"
     before, after = (272, 256) if changing == "1" else (256, 272)
     assert pixel_ids(machine, program) == ([272, before] + [256] * 62 + [272, after] + [256] * 62)
 
 
-def test_master_pixel_outlines(fonts):
+def test_master_pixel_outlines(fonts: tuple[TTFont, TTFont]):
     for font in fonts:
         for prefix, size in (("paint.dot", 70), ("paint.tile", 1600), ("tty.ink.paint.dot", 70)):
             for level in range(1, 17):
@@ -257,7 +260,7 @@ def test_master_pixel_outlines(fonts):
                     assert name not in color_layers(font)
 
 
-def test_edge_pixels_side_thickness(fonts):
+def test_edge_pixels_side_thickness(fonts: tuple[TTFont, TTFont]):
     for font in fonts:
         for prefix, size in (("paint.dot", 70), ("paint.tile", 1600), ("tty.ink.paint.dot", 70)):
             for level in range(1, 16):
@@ -277,7 +280,7 @@ def test_edge_pixels_side_thickness(fonts):
                         assert name not in color_layers(font)
 
 
-def test_weight_preview_grows_counter(machine):
+def test_weight_preview_grows_counter(machine: Machine):
     # The two shoulders touch the top as well as the sides. All ten new
     # pixels should extend the side strokes horizontally at half weight.
     program = (

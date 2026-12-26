@@ -8,23 +8,23 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..machine.native import NativeMachine
-    from ..machine.native.core import GlyphField, GlyphInput
+    from src.machine.native import NativeMachine
+    from src.machine.native.core import GlyphField, GlyphInput
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-from ..font import color
-from .bitmap import ColorGlyphs, codepoints, editor
-from .bitmap.axis import Axis
-from .bitmap.dma import BitmapDMA
-from .blitter import transfers
-from .games import Games
-from .llm import LanguageModel
-from .qr import QRDisplay
-from .terminal import Terminal
-from .video import Player
+from src.display.bitmap import ColorGlyphs, codepoints, editor
+from src.display.bitmap.axis import Axis
+from src.display.bitmap.dma import BitmapDMA
+from src.display.blitter import transfers
+from src.display.games import Games
+from src.display.llm import LanguageModel
+from src.display.qr import QRDisplay
+from src.display.terminal import Terminal
+from src.display.video import Player
+from src.font import color
 
 SIDE = 256
 TILE = 16

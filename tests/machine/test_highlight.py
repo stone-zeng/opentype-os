@@ -7,14 +7,14 @@ from src.font.ot import Assembler
 from src.machine.highlight import highlight_input
 from src.machine.isa import BASE, addr
 from src.machine.shell import assemble
-from tests.support.fonts import GSUBFont, color_layers, glyph_run
+from tests.support.fonts import GSUBFont, Machine, color_layers, glyph_run
 
 shell = assemble()
 MULTIPLY = addr(BASE + shell.labels["multiply"])
 OK_EMIT = addr(BASE + shell.code.index("E", shell.labels["ok"]))
 
 
-def shaped(text, machine):
+def shaped(text: str, machine: Machine) -> list[tuple[str, int]]:
     """Return the compact color font run, including zero-width delimiters."""
     _, tt, _, font = machine
     return [
@@ -170,7 +170,7 @@ def shaped(text, machine):
         ),
     ],
 )
-def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]], machine) -> None:
+def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]], machine: Machine):
     color_font = machine[1]
     glyphs = shaped(text, machine)
     names = [name for name, _ in glyphs]
@@ -212,7 +212,7 @@ def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]],
         "calc",
     ],
 )
-def test_command_names_are_highlighted(command: str, machine) -> None:
+def test_command_names_are_highlighted(command: str, machine: Machine):
     color_font = machine[1]
     names = [name for name, advance in shaped(f"${command};", machine) if advance]
     start, end = names.index("prompt") + 1, names.index("input_separator")
@@ -221,7 +221,7 @@ def test_command_names_are_highlighted(command: str, machine) -> None:
 
 
 @pytest.mark.parametrize("text", ["calc 3 + 4;", "x$echo 12;", "  x$calc 3 + 4;", "plain;echo hi;"])
-def test_plain_text_has_no_highlight(text: str, machine) -> None:
+def test_plain_text_has_no_highlight(text: str, machine: Machine):
     color_font = machine[1]
     glyphs = shaped(text, machine)
     names = [name for name, _ in glyphs]
@@ -230,13 +230,13 @@ def test_plain_text_has_no_highlight(text: str, machine) -> None:
     assert sum(advance for _, advance in glyphs) == 600 * len(text)
 
 
-def test_leading_spaces_prompt_kept(machine) -> None:
+def test_leading_spaces_prompt_kept(machine: Machine):
     glyphs = shaped("  $ echo hi;", machine)
     visible = [(name, advance) for name, advance in glyphs if advance]
     assert visible[:3] == [("literal32", 600), ("literal32", 600), ("prompt", 600)]
 
 
-def output_glyphs(text: str, machine) -> list[tuple[str, int | None]]:
+def output_glyphs(text: str, machine: Machine) -> list[tuple[str, int | None]]:
     """Return each visible output glyph and its COLR palette index."""
     color_font = machine[1]
     infos = shaped(text, machine)
@@ -300,7 +300,7 @@ def output_glyphs(text: str, machine) -> list[tuple[str, int | None]]:
         ("$echo;", []),
     ],
 )
-def test_output_colors(text: str, expected: list[tuple[str, int | None]], machine) -> None:
+def test_output_colors(text: str, expected: list[tuple[str, int | None]], machine: Machine):
     actual = output_glyphs(text, machine)
     expected_chars = [(char, color) for fragment, color in expected for char in fragment]
     actual_chars = [(char, color) for fragment, color in actual for char in fragment]
@@ -308,7 +308,7 @@ def test_output_colors(text: str, expected: list[tuple[str, int | None]], machin
 
 
 @pytest.fixture(scope="module")
-def highlighter():
+def highlighter() -> tuple[GSUBFont, dict[str, Color]]:
     assembler = Assembler()
     cmap = {}
     for code in range(32, 127):
@@ -322,7 +322,7 @@ def highlighter():
             cmap[char] = name
     colors = {}
 
-    def glyph(name, char):
+    def glyph(name: str, char: str) -> str:
         return assembler.glyph(name, char, 600, internal=False)
 
     highlight_input(assembler, colors, glyph, "separator")
@@ -330,7 +330,9 @@ def highlighter():
 
 
 @pytest.mark.parametrize("expression", ["3 * 2", "12 + -3", "+12 - 3", "-7 / 2"])
-def test_calc_expression_chars_colored(highlighter, expression):
+def test_calc_expression_chars_colored(
+    highlighter: tuple[GSUBFont, dict[str, Color]], expression: str
+):
     font, colors = highlighter
     glyphs, _ = font.shape_text(f"$calc {expression};")
     # The command prefix and separator retain their own colors.
@@ -338,14 +340,16 @@ def test_calc_expression_chars_colored(highlighter, expression):
         assert colors.get(glyph) == (None if char == " " else Color.NUMBER)
 
 
-def test_calc_punct_other_num_cmds(highlighter):
+def test_calc_punct_other_num_cmds(highlighter: tuple[GSUBFont, dict[str, Color]]):
     font, colors = highlighter
     glyphs, _ = font.shape_text("$vga 1 * 2;")
     assert colors.get(glyphs[7]) is None
 
 
 @pytest.mark.parametrize("expression", ["(4 + 2)", "4 % 2"])
-def test_unsupported_calc_not_colored(highlighter, expression):
+def test_unsupported_calc_not_colored(
+    highlighter: tuple[GSUBFont, dict[str, Color]], expression: str
+):
     font, colors = highlighter
     glyphs, _ = font.shape_text(f"$calc {expression};")
     for char, glyph in zip(expression, glyphs[6:-1], strict=True):

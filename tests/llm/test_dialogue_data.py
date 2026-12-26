@@ -35,7 +35,7 @@ def datasets():
     }
 
 
-def test_committed_data_matches_generator(tmp_path):
+def test_committed_data_matches_generator(tmp_path: Path):
     subprocess.run(
         [
             sys.executable,
@@ -73,7 +73,7 @@ def test_dataset_constraints_and_coverage(datasets):
         ({"prompt": "123 + 45", "response": "1", "category": "reasoning"}, "Arithmetic mismatch"),
     ],
 )
-def test_validator_rejects_invalid_data(change, error):
+def test_validator_rejects_invalid_data(change: dict[str, str], error: str):
     data = {
         "train": [
             {

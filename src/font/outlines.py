@@ -8,7 +8,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-from .. import ROOT
+from src import ROOT
 
 SOURCE = ROOT / "assets" / "GeistMono-Regular.ttf"
 BOLD_SOURCE = SOURCE.with_name("GeistMono-Bold.ttf")

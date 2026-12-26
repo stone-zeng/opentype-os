@@ -1,21 +1,30 @@
 """Check the web-font variants against the corresponding TrueType fonts."""
 
+from collections.abc import Mapping
 from io import BytesIO
+from pathlib import Path
 
 import pytest
-import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import COLOR_FONT, MONO_FONT, font_data, glyph_run
+from tests.support.fonts import (
+    COLOR_FONT,
+    MONO_FONT,
+    GlyphRecord,
+    HBFace,
+    HBFont,
+    font_data,
+    glyph_run,
+)
 
 
-def shape(font: hb.Font, text: str, variations: dict[str, float]) -> list[tuple]:
+def shape(font: HBFont, text: str, variations: Mapping[str, float]) -> list[GlyphRecord]:
     font.set_variations(variations)
     return glyph_run(font, text)
 
 
 @pytest.mark.parametrize("source", [MONO_FONT, COLOR_FONT], ids=["monochrome", "color"])
-def test_woff2_matches_ttf(source) -> None:
+def test_woff2_matches_ttf(source: Path):
     web_font = source.with_suffix(".woff2")
     with web_font.open("rb") as file:
         assert file.read(4) == b"wOF2"
@@ -56,8 +65,8 @@ def test_woff2_matches_ttf(source) -> None:
         compressed.save(output)
         decoded = output.getvalue()
         expected_data = font_data(source)
-        expected_font = hb.Font(hb.Face(expected_data))
-        decoded_font = hb.Font(hb.Face(decoded))
+        expected_font = HBFont(HBFace(expected_data))
+        decoded_font = HBFont(HBFace(decoded))
         for text, variations in (
             ("$echo hello;echo world;", {}),
             ("$echo hello;echo world;", {"HIST": 1}),

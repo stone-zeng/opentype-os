@@ -3,6 +3,7 @@
 import builtins
 import json
 from dataclasses import asdict
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -15,7 +16,7 @@ from src.llm.torch_model import TorchConfig, TransformerModel
 
 
 @pytest.fixture
-def checkpoint(tmp_path):
+def checkpoint(tmp_path: Path) -> tuple[Path, TorchConfig]:
     config = TorchConfig(
         enc_len=10,
         chunk_size=4,
@@ -42,7 +43,7 @@ def checkpoint(tmp_path):
     return path, config
 
 
-def test_repeated_exports_load_no_torch(checkpoint, tmp_path):
+def test_repeated_exports_load_no_torch(checkpoint: tuple[Path, TorchConfig], tmp_path: Path):
     path, config = checkpoint
     a, b = tmp_path / "a", tmp_path / "b"
     export(path, a, tmp_path)
@@ -56,7 +57,7 @@ def test_repeated_exports_load_no_torch(checkpoint, tmp_path):
     assert load(a, integer=True, data_directory=tmp_path).encode(prompt).shape == (1, 6)
 
 
-def test_tampering_is_detected(checkpoint, tmp_path):
+def test_tampering_is_detected(checkpoint: tuple[Path, TorchConfig], tmp_path: Path):
     path, _ = checkpoint
     output = tmp_path / "out"
     export(path, output, tmp_path)
@@ -65,7 +66,7 @@ def test_tampering_is_detected(checkpoint, tmp_path):
         load(output, data_directory=tmp_path)
 
 
-def test_data_must_match_manifest(checkpoint, tmp_path):
+def test_data_must_match_manifest(checkpoint: tuple[Path, TorchConfig], tmp_path: Path):
     path, _ = checkpoint
     output = tmp_path / "out"
     manifest = export(path, output, tmp_path)
@@ -76,7 +77,9 @@ def test_data_must_match_manifest(checkpoint, tmp_path):
         load(output, data_directory=tmp_path, verify_data=True)
 
 
-def test_reference_load_no_torch_import(checkpoint, tmp_path, monkeypatch):
+def test_reference_load_no_torch_import(
+    checkpoint: tuple[Path, TorchConfig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     path, _ = checkpoint
     output = tmp_path / "out"
     export(path, output, tmp_path)
@@ -91,7 +94,7 @@ def test_reference_load_no_torch_import(checkpoint, tmp_path, monkeypatch):
     assert isinstance(load(output, integer=True, data_directory=tmp_path).generate("a")[0], str)
 
 
-def test_export_reject_diff_data(checkpoint, tmp_path):
+def test_export_reject_diff_data(checkpoint: tuple[Path, TorchConfig], tmp_path: Path):
     path, _ = checkpoint
     saved = torch.load(path, weights_only=True)
     saved["provenance"] = {
@@ -106,7 +109,7 @@ def test_export_reject_diff_data(checkpoint, tmp_path):
         export(path, tmp_path / "bad", tmp_path)
 
 
-def test_manifest_keeps_local_paths(checkpoint, tmp_path):
+def test_manifest_keeps_local_paths(checkpoint: tuple[Path, TorchConfig], tmp_path: Path):
     path, _ = checkpoint
     saved = torch.load(path, weights_only=True)
     saved["provenance"] = {
@@ -135,7 +138,7 @@ def test_manifest_keeps_local_paths(checkpoint, tmp_path):
     assert "private" not in json.dumps(result)
 
 
-def test_export_records_hash_resume(checkpoint, tmp_path):
+def test_export_records_hash_resume(checkpoint: tuple[Path, TorchConfig], tmp_path: Path):
     path, _ = checkpoint
     saved = torch.load(path, weights_only=True)
     saved["provenance"] = {
@@ -148,7 +151,7 @@ def test_export_records_hash_resume(checkpoint, tmp_path):
     assert "resume_artifact_manifest" not in result["training_provenance"]
 
 
-def test_export_records_spec_hash(checkpoint, tmp_path):
+def test_export_records_spec_hash(checkpoint: tuple[Path, TorchConfig], tmp_path: Path):
     path, _ = checkpoint
     spec = tmp_path / "dataset_spec.json"
     spec.write_text(json.dumps({"source": "custom"}) + "\n", encoding="utf-8")

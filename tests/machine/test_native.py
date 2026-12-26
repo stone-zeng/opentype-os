@@ -5,12 +5,12 @@ import pytest
 from src.machine.isa import BASE, addr
 from src.machine.native import NativeMachine
 from src.machine.shell import assemble
-from tests.support.fonts import shape_buffer
+from tests.support.fonts import Machine, shape_buffer
 from tests.support.framebuffer import run as run_framebuffer
 from tests.support.terminal import shape
 
 
-def run_machine(text: str, machine) -> str:
+def run_machine(text: str, machine: Machine) -> str:
     mono, _, font, _ = machine
     glyph_order = mono.getGlyphOrder()
     buffer = shape_buffer(font, text, {"calt": False})
@@ -51,16 +51,16 @@ def run_machine(text: str, machine) -> str:
         ("$write p ?OH;run p;write q -!H;exec q;", "OK | OK | FFFFFFFF"),
     ],
 )
-def test_native_execution(text: str, expected: str, machine) -> None:
+def test_native_execution(text: str, expected: str, machine: Machine):
     assert run_machine(text, machine) == expected
 
 
-def test_shaping_run_initial_disk(machine) -> None:
+def test_shaping_run_initial_disk(machine: Machine):
     assert run_machine("$write f hi;cat f;", machine) == "OK | hi"
     assert run_machine("$cat f;", machine) == "NOT FOUND"
 
 
-def test_llm_command_without_model(machine) -> None:
+def test_llm_command_without_model(machine: Machine):
     if "llmStart" in machine[0].getGlyphOrder():
         pytest.skip("font was built with the language model")
     assert run_machine("$llm hello;echo ok;", machine) == "ERR | ok"
@@ -82,7 +82,7 @@ def test_llm_command_without_model(machine) -> None:
         "pwd",
     ],
 )
-def test_plain_text_not_start_machine(text: str, machine) -> None:
+def test_plain_text_not_start_machine(text: str, machine: Machine):
     mono, _, font, _ = machine
     glyph_order = mono.getGlyphOrder()
     buffer = shape_buffer(font, text)
@@ -122,7 +122,7 @@ def test_plain_text_not_start_machine(text: str, machine) -> None:
         ("$write p ++W_+++*OH;run p;", "OK | 00000006"),
     ],
 )
-def test_arithmetic(text: str, expected: str, machine) -> None:
+def test_arithmetic(text: str, expected: str, machine: Machine):
     assert run_machine(text, machine) == expected
 
 
@@ -137,11 +137,11 @@ def test_arithmetic(text: str, expected: str, machine) -> None:
         (r"-W_+\!OH", "00000000"),
     ],
 )
-def test_unsigned_division_instruction(machine, program, expected) -> None:
+def test_unsigned_division_instruction(machine: Machine, program: str, expected: str):
     assert run_machine(f"$write p {program};run p;", machine) == "OK | " + expected
 
 
-def test_arithmetic_against_reference(machine) -> None:
+def test_arithmetic_against_reference(machine: Machine):
     import random
 
     random_source = random.Random(42)
@@ -158,35 +158,35 @@ def test_arithmetic_against_reference(machine) -> None:
             assert run_machine(f"$calc {a} / {b};", machine) == str(quotient)
 
 
-def test_program_modify_shell_dispatch(machine) -> None:
+def test_program_modify_shell_dispatch(machine: Machine):
     shell = assemble()
     operand = shell.code.index("=s", shell.labels["prefix_l"]) + 1
     text = f'$write e [^{addr(BASE + operand)}"l$H;run e;ls;ll;'
     assert run_machine(text, machine) == "OK | ERR | sh bf e "
 
 
-def test_program_modify_multiplication(machine) -> None:
+def test_program_modify_multiplication(machine: Machine):
     offset = assemble().labels["multiply"]
     text = f'$write e [^{addr(BASE + offset)}"u$H;run e;calc 13 * 12;'
     assert run_machine(text, machine) == "OK | 25"
 
 
-def test_program_access_disk_address(machine) -> None:
+def test_program_access_disk_address(machine: Machine):
     assert run_machine('$write p [^eM"Q$@OH;run p;', machine) == "OK | 00000051"
 
 
-def test_last_rom_byte(machine) -> None:
+def test_last_rom_byte(machine: Machine):
     assert run_machine('$write p [^"V"X$@EH;run p;', machine) == "OK | X"
 
 
-def test_extended_user_budget(machine) -> None:
+def test_extended_user_budget(machine: Machine):
     # Load 12 and count down in a three-instruction loop. This takes 40
     # instructions total, more than the old 32-instruction watchdog.
     program = '$write loop "<r-`|03OH;run loop;echo finished;'
     assert run_machine(program, machine) == "OK | 00000000 | finished"
 
 
-def test_unterminated_command_waits(machine) -> None:
+def test_unterminated_command_waits(machine: Machine):
     assert run_machine("$echo hello", machine) == ""
     assert run_machine("$calc 3 + 2", machine) == ""
     assert run_machine("$calc 3 + 2;echo hello", machine) == "5"
@@ -211,24 +211,24 @@ def test_unterminated_command_waits(machine) -> None:
         ("$  calc 3 + 2 ; echo hello", "5"),
     ],
 )
-def test_spaces_around_command_delimiters(text: str, expected: str, machine) -> None:
+def test_spaces_around_command_delimiters(text: str, expected: str, machine: Machine):
     assert run_machine(text, machine) == expected
 
 
 @pytest.mark.parametrize("prefix", ["é", "\t", "🙂"])
-def test_unmapped_prefix_start_machine(prefix: str, machine) -> None:
+def test_unmapped_prefix_start_machine(prefix: str, machine: Machine):
     mono, _, font, _ = machine
     glyph_order = mono.getGlyphOrder()
     buffer = shape_buffer(font, prefix + "$echo hi;")
     assert "divider" not in [glyph_order[info.codepoint] for info in buffer.glyph_infos]
 
 
-def test_ram_stores_full_bytes(machine) -> None:
+def test_ram_stores_full_bytes(machine: Machine):
     # Store the low byte of -1, clear the accumulator, and load it back.
     assert run_machine("$write p -O._,OH;run p;", machine) == ("OK | FFFFFFFF | 000000FF")
 
 
-def test_shared_scratch_procs_blit_qr(machine) -> None:
+def test_shared_scratch_procs_blit_qr(machine: Machine):
     # Arithmetic and display operations reuse the same scratch lanes.
     prefix = (
         "$write p ++W_+++*OH;run p;calc 123 * 45;calc -2147483648 / -3;"
@@ -240,7 +240,7 @@ def test_shared_scratch_procs_blit_qr(machine) -> None:
     result = shape(machine, prefix + "qr Hi;")
     reference = shape(machine, "$qr Hi;")
 
-    def qr_names(glyphs):
+    def qr_names(glyphs: list[tuple[str, int, int, int, int]]) -> list[str]:
         return [entry[0] for entry in glyphs if entry[0].startswith("qr.")]
 
     assert qr_names(result) == qr_names(reference)
@@ -248,13 +248,13 @@ def test_shared_scratch_procs_blit_qr(machine) -> None:
     assert not any(entry[0].startswith(("transfer", "arith_")) for entry in result)
 
 
-def test_cpu_arithmetic_scratch_glyphs(machine) -> None:
+def test_cpu_arithmetic_scratch_glyphs(machine: Machine):
     names = set(machine[0].getGlyphOrder())
     assert not any(name.startswith("arith_") for name in names)
     assert all(f"transfer{lane}_{value}" in names for lane in range(16) for value in range(256))
 
 
-def test_machine_instances_isolated() -> None:
+def test_machine_instances_isolated():
     first = NativeMachine()
     second = NativeMachine()
     original = dict(second.a.glyphs)

@@ -4,9 +4,9 @@ from string import hexdigits
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
-from . import codec, transfer
+from src.display.bitmap import codec, transfer
 
 
 class BitmapDMA:

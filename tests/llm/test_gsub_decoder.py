@@ -1,12 +1,15 @@
 """HarfBuzz tests for the GSUB decoder and complete generation."""
 
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import replace
 from io import BytesIO
 from itertools import pairwise, product
+from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from src import ROOT
 from src.font.ot import Assembler
@@ -23,15 +26,24 @@ from src.llm.compact import (
     CompactEncoder,
     context_ids,
 )
-from src.llm.gsub.decoder import install_decoder, install_generator
+from src.llm.gsub.decoder import (
+    DecoderProgram,
+    GeneratorProgram,
+    install_decoder,
+    install_generator,
+)
 from src.llm.gsub.encoder import install_encoder
 from tests.support.fonts import GSUBFont
 
+type FrozenFixture = tuple[CompactDecoder, DecoderProgram, GSUBFont, GSUBFont, GSUBFont]
+type RandomFixture = tuple[CompactDecoder, DecoderProgram, GSUBFont, GSUBFont]
+type Record = tuple[Sequence[int], str]
 
-def random_model(seed):
+
+def random_model(seed: int) -> CompactDecoder:
     rng = np.random.default_rng(seed)
 
-    def binary(shape):
+    def binary(shape: tuple[int, ...]) -> NDArray[np.int8]:
         return rng.choice(np.array([-1, 1], dtype=np.int8), size=shape)
 
     return CompactDecoder(
@@ -44,12 +56,12 @@ def random_model(seed):
     )
 
 
-def compile_model(model, *, primitives=False):
+def compile_model(model: CompactDecoder, *, primitives: bool = False):
     assembler = Assembler()
     program = install_decoder(assembler, model)
     features = assembler.features["rlig"][:]
 
-    def sliced(start, end):
+    def sliced(start: int, end: int) -> GSUBFont:
         partial = deepcopy(assembler)
         partial.features["rlig"] = features[start:end]
         return GSUBFont(partial)
@@ -61,7 +73,9 @@ def compile_model(model, *, primitives=False):
     return program, GSUBFont(assembler), pre_sign
 
 
-def check_sums(program, font, model, records):
+def check_sums(
+    program: DecoderProgram, font: GSUBFont, model: CompactDecoder, records: Sequence[Record]
+) -> None:
     source, expected = [], []
     for trits, prefix in records:
         source.extend(program.glyphs(trits, tokenizer.encode(prefix, MAX_OUTPUT - 1)))
@@ -69,13 +83,15 @@ def check_sums(program, font, model, records):
     assert extract_sums(font.shape(source)) == expected
 
 
-def extract_sums(shaped):
+def extract_sums(shaped: list[str]) -> list[int]:
     low = [int(g.rsplit(".", 1)[1]) for g in shaped if g.startswith("llm.decoder.sum.low.last.")]
     high = [int(g.rsplit(".", 1)[1]) for g in shaped if g.startswith("llm.decoder.sum.high.last.")]
     return [32 * (h - 16) + lo % 32 for h, lo in zip(high, low, strict=True)]
 
 
-def check_records(program, font, model, records):
+def check_records(
+    program: DecoderProgram, font: GSUBFont, model: CompactDecoder, records: Sequence[Record]
+) -> None:
     source, expected = [], []
     for trits, prefix in records:
         tokens = tokenizer.encode(prefix, MAX_OUTPUT - 1)
@@ -98,7 +114,7 @@ def random_font():
     return model, *compile_model(model)
 
 
-def test_freeze_model_adjacent_records(frozen):
+def test_freeze_model_adjacent_records(frozen: FrozenFixture):
     model, program, font, pre_sign, _ = frozen
     records = []
     for length in range(MAX_OUTPUT):
@@ -111,7 +127,7 @@ def test_freeze_model_adjacent_records(frozen):
     check_sums(program, pre_sign, model, records)
 
 
-def test_contexts_history_lengths(random_font):
+def test_contexts_history_lengths(random_font: RandomFixture):
     model, program, font, pre_sign = random_font
     records = []
     for state in range(729):
@@ -144,7 +160,7 @@ def test_zero_sums_bit_explicit_eos():
     check_records(program, font, eos, [(trits, "")])
 
 
-def test_input_record_model_indep(frozen, random_font):
+def test_input_record_model_indep(frozen: FrozenFixture, random_font: RandomFixture):
     _, a, *_ = frozen
     _, b, *_ = random_font
     context = (-1, 0, 1, -1, 0, 1)
@@ -158,7 +174,7 @@ def test_input_record_model_indep(frozen, random_font):
     )
 
 
-def test_decoder_valid_gen_boundaries(frozen, tmp_path):
+def test_decoder_valid_gen_boundaries(frozen: FrozenFixture, tmp_path: Path):
     model, program, *_ = frozen
     for trits, prefix in [
         ([0] * 5, ""),
@@ -212,7 +228,7 @@ def test_extreme_positive_negative_sums():
         check_sums(program, pre_sign, constant, records)
 
 
-def test_contrib_fold_readout_cap(frozen):
+def test_contrib_fold_readout_cap(frozen: FrozenFixture):
     model, program, font, _, contribution = frozen
     capacity = inspect(BytesIO(font.font.face.blob.data))
     assert capacity.lookup_head_bytes <= 1316
@@ -243,13 +259,18 @@ def test_contrib_fold_readout_cap(frozen):
     assert font.shape(source) == expected
 
 
-def generator_font(model, *, prune=True):
+def generator_font(model: CompactDecoder, *, prune: bool = True):
     assembler = Assembler()
     program = install_generator(assembler, model, prune=prune)
     return program, GSUBFont(assembler)
 
 
-def check_generation(program, font, model, contexts):
+def check_generation(
+    program: GeneratorProgram,
+    font: GSUBFont,
+    model: CompactDecoder,
+    contexts: Sequence[Sequence[int]],
+) -> None:
     source, expected = [], []
     for context in contexts:
         source.extend(program.glyphs(context))
@@ -342,7 +363,7 @@ def test_generator_eos_printable_rows():
 
 
 @pytest.mark.parametrize(("consume", "full"), [(False, False), (True, False), (True, True)])
-def test_encoder_generator_end_to_end(consume, full):
+def test_encoder_generator_end_to_end(consume: bool, full: bool):
     encoder = CompactEncoder.load(ROOT / "assets/llm")
     decoder = CompactDecoder.load(ROOT / "assets/llm")
     if full:

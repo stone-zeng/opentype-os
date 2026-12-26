@@ -1,9 +1,9 @@
 from collections.abc import Callable, Mapping, Sequence
 from itertools import product
 
-from ...font.ot import GlyphSet
-from ..isa import BYTES
-from .core import GlyphField, MachineBase, cached
+from src.font.ot import GlyphSet
+from src.machine.isa import BYTES
+from src.machine.native.core import GlyphField, MachineBase, cached
 
 
 class ALUMixin(MachineBase):

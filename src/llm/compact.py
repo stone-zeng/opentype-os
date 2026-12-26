@@ -8,8 +8,8 @@ from typing import Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from . import tokenizer
-from .artifacts import sha256
+from src.llm import tokenizer
+from src.llm.artifacts import sha256
 
 ENC_LEN = 35
 CHUNK_SIZE = 8

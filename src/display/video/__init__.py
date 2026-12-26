@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING, Self
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-from ... import ROOT
-from ...font.color import Gradient, rgba
-from ..types import VideoPaths
-from . import controls, naiwa, pixel, vector
-from .codec import outline, pixel_layers, select_frames
+from src import ROOT
+from src.display.types import VideoPaths
+from src.display.video import controls, naiwa, pixel, vector
+from src.display.video.codec import outline, pixel_layers, select_frames
+from src.font.color import Gradient, rgba
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
-    from ..framebuffer import Framebuffer
+    from src.display.framebuffer import Framebuffer
+    from src.machine.native import NativeMachine
 
 
 @dataclass(frozen=True)

@@ -7,8 +7,8 @@ from pathlib import Path
 import cv2
 from cv2.typing import MatLike
 
-from ..types import VideoPaths
-from .codec import pixel_layers
+from src.display.types import VideoPaths
+from src.display.video.codec import pixel_layers
 
 
 class PixelMovie:

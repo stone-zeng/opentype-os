@@ -1,5 +1,7 @@
 """Behavioral checks for the trainable transformer."""
 
+from pathlib import Path
+
 import pytest
 import torch
 from torch.nn import functional as F
@@ -8,7 +10,7 @@ from src.llm.torch_model import BOS, EOS, TorchConfig, TransformerModel, fake_qu
 
 
 @pytest.fixture
-def config():
+def config() -> TorchConfig:
     return TorchConfig(
         enc_len=10,
         chunk_size=4,
@@ -27,7 +29,7 @@ def config():
     )
 
 
-def test_shapes_masks_and_gradients(config):
+def test_shapes_masks_and_gradients(config: TorchConfig):
     torch.manual_seed(2)
     model = TransformerModel(config)
     prompt = torch.tensor([[4, 5, 6, 0, 0, 0, 0, 0, 0, 0], [0] * 10])
@@ -44,7 +46,7 @@ def test_shapes_masks_and_gradients(config):
     assert model.decoder.attention.q.weight.grad.abs().sum() > 0
 
 
-def test_causal_and_padding(config):
+def test_causal_and_padding(config: TorchConfig):
     torch.manual_seed(3)
     model = TransformerModel(config).eval()
     prompt = torch.tensor([[4, 5, 6, 0, 0, 0, 0, 0, 0, 0]])
@@ -56,7 +58,7 @@ def test_causal_and_padding(config):
     torch.testing.assert_close(first[:, :2], third[:, :2])
 
 
-def test_generation_respects_eos_and_cap(config):
+def test_generation_respects_eos_and_cap(config: TorchConfig):
     model = TransformerModel(config).eval()
     prompt = torch.zeros(2, config.enc_len, dtype=torch.long)
     with torch.no_grad():
@@ -79,7 +81,7 @@ def test_quantization_boundaries_and_ste():
     assert ternary(torch.tensor([-0.5, -0.49, 0.49, 0.5])).tolist() == [-1, 0, 0, 1]
 
 
-def test_chunk_order_changes_encoder(config):
+def test_chunk_order_changes_encoder(config: TorchConfig):
     # Observe the continuous pre-threshold signal. Trit collisions are expected.
     torch.manual_seed(5)
     model = TransformerModel(config)
@@ -168,7 +170,7 @@ def test_binary_decoder_keeps_gradients():
         assert parameter.grad.abs().sum() > 0
 
 
-def test_length_teacher_include_eos(config):
+def test_length_teacher_include_eos(config: TorchConfig):
     from src.llm.tools.train import batch_tensors
 
     row = {"prompt": "hello", "response": "12345"}
@@ -178,7 +180,7 @@ def test_length_teacher_include_eos(config):
     assert targets[0, -1].item() == EOS
 
 
-def test_balanced_sampling_metrics(config):
+def test_balanced_sampling_metrics(config: TorchConfig):
     import random
 
     from src.llm.tools.train import balanced_order, evaluate
@@ -193,16 +195,16 @@ def test_balanced_sampling_metrics(config):
     assert 800 < rare < 1200
 
     class FixedModel:
-        def __init__(self):
+        def __init__(self) -> None:
             self.config = config
 
-        def eval(self):
+        def eval(self) -> None:
             pass
 
-        def encode(self, prompt):
+        def encode(self, prompt: torch.Tensor) -> torch.Tensor:
             return torch.zeros(len(prompt), config.context_size)
 
-        def generate(self, prompt):
+        def generate(self, prompt: torch.Tensor) -> torch.Tensor:
             return torch.tensor([[ord("A") - 32 + 3, EOS]] * len(prompt))
 
     metrics = evaluate(FixedModel(), rows, torch.device("cpu"), 7)
@@ -214,7 +216,7 @@ def test_balanced_sampling_metrics(config):
     assert metrics["categories"]["rare"]["conflicting_state_rate"] == 1
 
 
-def test_evaluate_generates_batches(config):
+def test_evaluate_generates_batches(config: TorchConfig):
     from src.llm import tokenizer
     from src.llm.tools.train import evaluate
 
@@ -226,14 +228,14 @@ def test_evaluate_generates_batches(config):
     ]
 
     class Model:
-        def __init__(self):
+        def __init__(self) -> None:
             self.config = config
             self.generated = []
 
-        def eval(self):
+        def eval(self) -> None:
             pass
 
-        def encode(self, prompt):
+        def encode(self, prompt: torch.Tensor) -> torch.Tensor:
             result = torch.zeros((len(prompt), config.context_size))
             ids = prompt[:, 0].tolist()
             for index, token in enumerate(ids):
@@ -242,7 +244,7 @@ def test_evaluate_generates_batches(config):
                 }[token]
             return result
 
-        def generate(self, prompt):
+        def generate(self, prompt: torch.Tensor) -> torch.Tensor:
             ids = prompt[:, 0].tolist()
             self.generated.extend(ids)
             outputs = {
@@ -266,7 +268,7 @@ def test_evaluate_generates_batches(config):
     assert result["conflicting_states"] == 1
 
 
-def test_evaluate_deduplication_model(config, monkeypatch):
+def test_evaluate_deduplication_model(config: TorchConfig, monkeypatch: pytest.MonkeyPatch):
     from src.llm.exact import ExactTransformer
     from src.llm.tools.train import batch_tensors, evaluate
 
@@ -289,7 +291,7 @@ def test_evaluate_deduplication_model(config, monkeypatch):
     generate = model.generate
     seen = []
 
-    def count(batch):
+    def count(batch: torch.Tensor) -> torch.Tensor:
         seen.extend(batch.tolist())
         return generate(batch)
 
@@ -302,13 +304,13 @@ def test_evaluate_deduplication_model(config, monkeypatch):
     assert result["eos_rate"] == sum(EOS in tokens for tokens in generated) / len(rows)
 
 
-def test_dataset_validation_and_hashes(tmp_path):
+def test_dataset_validation_and_hashes(tmp_path: Path):
     import hashlib
     import json
 
     from src.llm.tools.train import load_data
 
-    def write(split, prompt, response, family):
+    def write(split: str, prompt: str, response: str, family: str) -> str:
         row = {"prompt": prompt, "response": response, "category": "x", "family": family}
         content = (json.dumps(row) + "\n").encode()
         (tmp_path / f"{split}.jsonl").write_bytes(content)
@@ -339,7 +341,9 @@ def test_dataset_validation_and_hashes(tmp_path):
         load_data(tmp_path)
 
 
-def test_restore_artifact_and_cli_resume(config, tmp_path, monkeypatch):
+def test_restore_artifact_and_cli_resume(
+    config: TorchConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     import hashlib
     import json
     import sys

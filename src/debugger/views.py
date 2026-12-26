@@ -2,10 +2,10 @@
 
 from collections.abc import Callable, Mapping
 
-from ..display.framebuffer import Framebuffer
-from ..font.color import Color
-from ..font.outlines import ADVANCE
-from . import disasm, disk
+from src.debugger import disasm, disk
+from src.display.framebuffer import Framebuffer
+from src.font.color import Color
+from src.font.outlines import ADVANCE
 
 CPU, RAM, DISK, DISASM, IPC = VIEWS = ("ss01", "ss02", "ss03", "ss04", "ss05")
 

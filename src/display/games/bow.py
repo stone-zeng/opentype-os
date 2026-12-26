@@ -6,14 +6,14 @@ from typing import TYPE_CHECKING
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
-from ...font.color import rgba
-from . import bow_art as art
-from . import trail
-from .variations import ink_glyph, ink_variations
+from src.display.games import bow_art as art
+from src.display.games import trail
+from src.display.games.variations import ink_glyph, ink_variations
+from src.font.color import rgba
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
-    from ..framebuffer import Framebuffer
+    from src.display.framebuffer import Framebuffer
+    from src.machine.native import NativeMachine
 
 # Two independent four-bit coordinates. Adjacent hit bands never overlap.
 RANGES = range(15, 241, 15)

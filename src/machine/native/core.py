@@ -4,12 +4,12 @@ from typing import TYPE_CHECKING, Concatenate, cast
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from ... import debugger
-from ...font.color import Color
-from ...font.ot import Assembler, GlyphSet
-from .. import brainfuck
-from ..highlight import highlight_input
-from ..isa import (
+from src import debugger
+from src.font.color import Color
+from src.font.ot import Assembler, GlyphSet
+from src.machine import brainfuck
+from src.machine.highlight import highlight_input
+from src.machine.isa import (
     ABC,
     BANKS,
     BASE,
@@ -23,12 +23,12 @@ from ..isa import (
     ROM_BRANCHES,
     SIZE,
 )
-from ..shell import OutputRole, image
-from ..shell import assemble as shell_image
+from src.machine.shell import OutputRole, image
+from src.machine.shell import assemble as shell_image
 
 if TYPE_CHECKING:
-    from ...display.bitmap.dma import BitmapDMA
-    from ...display.framebuffer import Framebuffer
+    from src.display.bitmap.dma import BitmapDMA
+    from src.display.framebuffer import Framebuffer
 
 type GlyphField = dict[int, str]
 type GlyphInput = str | Iterable[str] | Mapping[int, str] | Mapping[str, str]

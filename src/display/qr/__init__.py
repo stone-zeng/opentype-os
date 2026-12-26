@@ -5,12 +5,12 @@ from typing import TYPE_CHECKING, Any
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from . import encoding, scanout
-from .format import CAPACITY
+from src.display.qr import encoding, scanout
+from src.display.qr.format import CAPACITY
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
-    from ..framebuffer import Framebuffer
+    from src.display.framebuffer import Framebuffer
+    from src.machine.native import NativeMachine
 
 
 class QRDisplay:

@@ -1,6 +1,6 @@
 """A Brainfuck interpreter assembled entirely from guest CPU instructions."""
 
-from .isa import Image
+from src.machine.isa import Image
 
 
 def assemble() -> Image:

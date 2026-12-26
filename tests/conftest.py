@@ -6,7 +6,7 @@ from io import BytesIO
 import pytest
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import COLOR_FONT, MONO_FONT, HBFaceType, HBFontType, Machine, font_data
+from tests.support.fonts import COLOR_FONT, MONO_FONT, HBFace, HBFont, Machine, font_data
 
 
 @pytest.fixture(scope="session")
@@ -24,8 +24,8 @@ def machine(fonts: tuple[TTFont, TTFont]) -> Machine:
     return (
         mono,
         color,
-        HBFontType(HBFaceType(font_data(MONO_FONT))),
-        HBFontType(HBFaceType(font_data(COLOR_FONT))),
+        HBFont(HBFace(font_data(MONO_FONT))),
+        HBFont(HBFace(font_data(COLOR_FONT))),
     )
 
 

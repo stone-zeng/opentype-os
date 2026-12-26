@@ -5,7 +5,7 @@ from itertools import groupby
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-from ...font.outlines import rectangle
+from src.font.outlines import rectangle
 
 PIXEL = 100
 # Back to front. The same colors are shared by every round.

@@ -10,12 +10,12 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-from ...font.color import gradient
-from .bow_art import PIXEL
-from .variations import axis_terms, normalize
+from src.display.games.bow_art import PIXEL
+from src.display.games.variations import axis_terms, normalize
+from src.font.color import gradient
 
 if TYPE_CHECKING:
-    from ..framebuffer import Framebuffer
+    from src.display.framebuffer import Framebuffer
 
 type Contact = tuple[int, int, int] | None
 type Region = dict[str, tuple[float, float, float]]

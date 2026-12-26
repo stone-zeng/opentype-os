@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .reference import Reference, _integer
+from src.llm.reference import Reference, _integer
 
 ARTIFACT_VERSION = 1
 

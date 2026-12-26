@@ -1,7 +1,7 @@
 """Optional machine debugger."""
 
-from . import history
-from .disasm import StopAddresses
-from .views import install
+from src.debugger import history
+from src.debugger.disasm import StopAddresses
+from src.debugger.views import install
 
 __all__ = ["StopAddresses", "history", "install"]

@@ -5,6 +5,7 @@ import pytest
 from src.machine import brainfuck
 from src.machine.isa import BASE, BF_BANK, HIABC, SIZE, Image, addr
 from src.machine.shell import ShellImage, assemble, image
+from tests.support.fonts import Machine
 from tests.support.terminal import screen, terminal
 
 
@@ -32,11 +33,11 @@ from tests.support.terminal import screen, terminal
         (3007, " V"),
     ],
 )
-def test_address_encoding(value: int, encoded: str) -> None:
+def test_address_encoding(value: int, encoded: str):
     assert addr(value) == encoded
 
 
-def test_forward_and_backward_branches() -> None:
+def test_forward_and_backward_branches():
     program = Image()
     program.mark("start")
     program.branch("J", "end")
@@ -47,7 +48,7 @@ def test_forward_and_backward_branches() -> None:
     assert program.link() == "J04+|00"
 
 
-def test_compact_branches_per_opcode() -> None:
+def test_compact_branches_per_opcode():
     program = ShellImage()
     program.mark("start")
     program.branch("J", "end")
@@ -69,7 +70,9 @@ def test_compact_branches_per_opcode() -> None:
     ("label", "opcode", "target", "expected"),
     [("check_chr", "&", "next_operand", "AB"), ("chr_next", "|", "chr_missing", "□□")],
 )
-def test_patched_compact_branch(machine, label, opcode, target, expected):
+def test_patched_compact_branch(
+    machine: Machine, label: str, opcode: str, target: str, expected: str
+):
     shell = assemble()
     operand = shell.code.index(opcode, shell.labels[label]) + 1
     value = HIABC[shell.compact_targets[opcode].index(target)]
@@ -91,7 +94,7 @@ def test_patched_compact_branch(machine, label, opcode, target, expected):
         ("check_new", "3", "new A;"),
     ],
 )
-def test_patched_rom_match_original(machine, label, vector, command):
+def test_patched_rom_match_original(machine: Machine, label: str, vector: str, command: str):
     # Writing the same byte forces dynamic decoding of the original instruction.
     shell = assemble()
     offset = shell.code.index(vector, shell.labels[label])
@@ -101,7 +104,7 @@ def test_patched_rom_match_original(machine, label, vector, command):
     assert actual[-len(expected) :] == expected
 
 
-def test_invalid_programs() -> None:
+def test_invalid_programs():
     program = Image()
     program.mark("start")
     with pytest.raises(AssertionError):
@@ -120,7 +123,7 @@ def test_invalid_programs() -> None:
         invalid.link()
 
 
-def test_image_capacity() -> None:
+def test_image_capacity():
     program = Image()
     program.emit("X" * (SIZE - BASE - 1))
     assert len(program.link()) == SIZE - BASE - 1
@@ -129,7 +132,7 @@ def test_image_capacity() -> None:
         program.link()
 
 
-def test_shell_image() -> None:
+def test_shell_image():
     shell = assemble()
     code = shell.link()
     assert BASE + len(code) + 1 + len(brainfuck.assemble().code) < SIZE
@@ -146,7 +149,7 @@ def test_shell_image() -> None:
     assert image(shell)[0] == "sh".ljust(BASE, "\0") + code
 
 
-def test_resident_program_relocation() -> None:
+def test_resident_program_relocation():
     files = image()
     bf = brainfuck.assemble()
     origin = len(files[0]) - BASE + 1
@@ -160,7 +163,7 @@ def test_resident_program_relocation() -> None:
         bf.link(SIZE - BASE - len(bf.code))
 
 
-def test_shell_output_roles() -> None:
+def test_shell_output_roles():
     shell = assemble()
     code = shell.link()
     roles = shell.output_roles

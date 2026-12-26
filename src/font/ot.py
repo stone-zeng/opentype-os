@@ -14,7 +14,7 @@ from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables import otTables as _ot
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from .packing import PackedLookupList, SharedCoverage
+from src.font.packing import PackedLookupList, SharedCoverage
 
 # fontTools creates most otTables classes dynamically.
 ot = cast(Any, _ot)

@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import cache
 from io import BytesIO
 from pathlib import Path
-from typing import Protocol, cast
+from typing import NamedTuple, Protocol, cast
 
 import uharfbuzz as hb
 from fontTools.fontBuilder import FontBuilder
@@ -22,35 +22,101 @@ type GlyphRecord = tuple[int, int, int, int, int, int]
 type Machine = tuple[TTFont, TTFont, HBFont, HBFont]
 
 
-class HBFace(Protocol):
-    """The HarfBuzz face interface used by the test helpers."""
+class HBBlob:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    def __len__(self) -> int:
+        return len(self.data)
 
 
-class HBGlyphInfo(Protocol):
+class HBFace:
+    def __init__(self, data: bytes) -> None:
+        self._face = hb.Face(data)  # type: ignore
+        self.blob = HBBlob(data)
+
+    def reference_table(self, tag: str) -> HBBlob:
+        return HBBlob(cast(bytes, self._face.reference_table(tag).data))
+
+
+class HBGlyphInfo(NamedTuple):
     codepoint: int
     cluster: int
 
 
-class HBGlyphPosition(Protocol):
+class HBGlyphPosition(NamedTuple):
     x_advance: int
     y_advance: int
     x_offset: int
     y_offset: int
 
 
-class HBBuffer(Protocol):
-    glyph_infos: Sequence[HBGlyphInfo]
-    glyph_positions: Sequence[HBGlyphPosition]
-
-    def add_str(self, text: str) -> None: ...
-
-    def guess_segment_properties(self) -> None: ...
+class HBGlyphExtents(NamedTuple):
+    x_bearing: int
+    y_bearing: int
+    width: int
+    height: int
 
 
-class HBFont(Protocol):
-    face: HBFace
+class HBBuffer:
+    def __init__(self) -> None:
+        self._buffer = hb.Buffer()  # type: ignore
 
-    def set_variations(self, variations: Mapping[str, float]) -> None: ...
+    def add_str(self, text: str) -> None:
+        self._buffer.add_str(text)
+
+    def guess_segment_properties(self) -> None:
+        self._buffer.guess_segment_properties()
+
+    def set_message_func(self, callback: Callable[[str], bool]) -> None:
+        self._buffer.set_message_func(callback)
+
+    @property
+    def glyph_infos(self) -> list[HBGlyphInfo]:
+        return [HBGlyphInfo(info.codepoint, info.cluster) for info in self._buffer.glyph_infos]
+
+    @property
+    def glyph_positions(self) -> list[HBGlyphPosition]:
+        return [
+            HBGlyphPosition(pos.x_advance, pos.y_advance, pos.x_offset, pos.y_offset)
+            for pos in self._buffer.glyph_positions
+        ]
+
+
+class HBPaintFuncs:
+    def __init__(self) -> None:
+        self._funcs = hb.PaintFuncs()  # type: ignore
+
+    def set_linear_gradient_func(self, callback: Callable[..., None]) -> None:
+        self._funcs.set_linear_gradient_func(callback)
+
+    def set_radial_gradient_func(self, callback: Callable[..., None]) -> None:
+        self._funcs.set_radial_gradient_func(callback)
+
+
+class HBFont:
+    def __init__(self, face: HBFace) -> None:
+        self.face = face
+        self._font = hb.Font(face._face)  # type: ignore
+
+    def set_variations(self, variations: Mapping[str, float]) -> None:
+        self._font.set_variations(variations)
+
+    def draw_glyph_with_pen(self, glyph: int, pen: object) -> None:
+        self._font.draw_glyph_with_pen(glyph, pen)
+
+    def get_glyph_extents(self, glyph: int) -> HBGlyphExtents | None:
+        extents = self._font.get_glyph_extents(glyph)
+        if extents is None:
+            return None
+        return HBGlyphExtents(extents.x_bearing, extents.y_bearing, extents.width, extents.height)
+
+    def paint_glyph(self, glyph: int, funcs: HBPaintFuncs, data: object) -> None:
+        self._font.paint_glyph(glyph, funcs._funcs, data)
+
+
+def hb_shape(font: HBFont, buffer: HBBuffer, features: Mapping[str, bool] | None = None) -> None:
+    hb.shape(font._font, buffer._buffer, features)  # type: ignore
 
 
 class ColorLayer(Protocol):
@@ -66,12 +132,6 @@ class ColorTable(Protocol):
     def _decompileColorLayersV0(self, table: object) -> Mapping[str, Sequence[ColorLayer]]: ...
 
 
-HBFaceType = cast(Callable[[bytes], HBFace], hb.__dict__["Face"])
-HBFontType = cast(Callable[[HBFace], HBFont], hb.__dict__["Font"])
-HBBufferType = cast(Callable[[], HBBuffer], hb.__dict__["Buffer"])
-hb_shape = cast(Callable[[HBFont, HBBuffer, object], None], hb.__dict__["shape"])
-
-
 @cache
 def font_data(path: Path) -> bytes:
     return path.read_bytes()
@@ -85,7 +145,7 @@ def color_layers(tt: TTFont) -> Mapping[str, Sequence[ColorLayer]]:
 
 
 def shape_buffer(font: HBFont, text: str, features: Mapping[str, bool] | None = None) -> HBBuffer:
-    buffer = HBBufferType()
+    buffer = HBBuffer()
     buffer.add_str(text)
     buffer.guess_segment_properties()
     hb_shape(font, buffer, features)
@@ -114,7 +174,7 @@ class GSUBFont:
         assembler.install(builder.font)
         data = BytesIO()
         builder.font.save(data)
-        self.font = HBFontType(HBFaceType(data.getvalue()))
+        self.font = HBFont(HBFace(data.getvalue()))
 
     def shape_text(self, text: str) -> tuple[list[str], HBBuffer]:
         buffer = shape_buffer(self.font, text)
@@ -138,7 +198,7 @@ def glyph_run(
 def instance(machine: Machine, **axes: float) -> Machine:
     """Vary new fonts while keeping the session's shared faces and defaults intact."""
     tt, color_tt, mono, color = machine
-    fonts = HBFontType(mono.face), HBFontType(color.face)
+    fonts = HBFont(mono.face), HBFont(color.face)
     for font in fonts:
         font.set_variations(axes)
     return tt, color_tt, *fonts

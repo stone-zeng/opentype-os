@@ -1,17 +1,19 @@
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
-import uharfbuzz as hb
 
 from src import ROOT
 from src.font.ot import Assembler
 from src.llm.compact import POSITION_WEIGHTS, CompactEncoder
 from src.llm.gsub.encoder import install_encoder
-from tests.support.fonts import GSUBFont
+from tests.support.fonts import GSUBFont, HBBuffer, hb_shape
 
 
-def input_glyphs(assembler, markers=("start", "end")):
+def input_glyphs(
+    assembler: Assembler, markers: tuple[str, ...] = ("start", "end")
+) -> dict[str, str]:
     owned = {chr(code): f"ascii.{code}" for code in range(32, 127)}
     for glyph in [*markers, *owned.values()]:
         assembler.glyph(glyph, width=600, internal=False)
@@ -19,10 +21,11 @@ def input_glyphs(assembler, markers=("start", "end")):
 
 
 START, END = "\ue000", "\ue001"
+type EncoderFixture = tuple[GSUBFont, CompactEncoder, dict[str, str], tuple[tuple[str, ...], ...]]
 
 
 @pytest.fixture(scope="module")
-def compact_font():
+def compact_font() -> EncoderFixture:
     model = CompactEncoder.load(ROOT / "assets/llm")
     assembler = Assembler()
     owned = input_glyphs(assembler, ("llmStart", "llmEnd"))
@@ -31,7 +34,7 @@ def compact_font():
     return font, model, owned, trit_glyphs
 
 
-def test_compact_encoder_isolation(compact_font):
+def test_compact_encoder_isolation(compact_font: EncoderFixture):
     font, model, owned, trit_glyphs = compact_font
     assert len(trit_glyphs) == 6
     assert all(len(row) == 3 for row in trit_glyphs)
@@ -39,7 +42,7 @@ def test_compact_encoder_isolation(compact_font):
     assert len(font.names) <= 1700
     assert len(font.font.face.reference_table("GSUB")) < 800_000
 
-    def check(*texts):
+    def check(*texts: str) -> None:
         text = "".join(START + prompt + END for prompt in texts)
         expected = []
         clusters = []
@@ -83,7 +86,7 @@ def test_compact_encoder_isolation(compact_font):
     assert different > 0
 
 
-def test_consuming_encoder_chunks(compact_font):
+def test_consuming_encoder_chunks(compact_font: EncoderFixture):
     _, base, _, _ = compact_font
     residual = np.zeros_like(base.residual)
     residual[ord("a") - 32, 0] = 1
@@ -108,21 +111,21 @@ def test_consuming_encoder_chunks(compact_font):
 @pytest.mark.parametrize(
     "text", ["~", "copy a b", "read file", "0123456789abcdefghijklmnopqrstuvwxy"]
 )
-def test_harfbuzz_match_attn_head_chunk(compact_font, text):
+def test_harfbuzz_match_attn_head_chunk(compact_font: EncoderFixture, text: str):
     font, model, _, trit_glyphs = compact_font
-    buf = hb.Buffer()
+    buf = HBBuffer()
     buf.add_str(START + text + END)
     buf.guess_segment_properties()
     patterns, totals, heads, projections, contexts = [], [], [], [], []
     lengths = []
 
-    def observe(message):
+    def observe(message: str) -> bool:
         if not message.startswith("end lookup"):
             return True
         names = [font.names[info.codepoint] for info in buf.glyph_infos]
         lengths.append(len(names))
 
-        def values(family):
+        def values(family: str) -> list[int]:
             return [int(g.rsplit(".", 1)[1]) for g in names if g.startswith(f"llm.{family}.")]
 
         pattern = [int(g.split(".")[3]) for g in names if g.startswith("llm.pattern.")]
@@ -140,7 +143,7 @@ def test_harfbuzz_match_attn_head_chunk(compact_font, text):
         return True
 
     buf.set_message_func(observe)
-    hb.shape(font.font, buf)
+    hb_shape(font.font, buf)
     assert max(lengths) <= 350
     chunks = zip(model.trace(text), patterns, totals, heads, projections, contexts, strict=True)
     for expected, weights, mass, head, projection, trits in chunks:
@@ -160,7 +163,7 @@ def test_harfbuzz_match_attn_head_chunk(compact_font, text):
     assert names[-7:-1] == [row[int(v) + 1] for row, v in zip(trit_glyphs, trits, strict=True)]
 
 
-def test_compact_encoder_mixed_weights(compact_font, tmp_path):
+def test_compact_encoder_mixed_weights(compact_font: EncoderFixture, tmp_path: Path):
     _, model, _, _ = compact_font
     for text in ("x" * 36, "é", "\n"):
         with pytest.raises(ValueError):

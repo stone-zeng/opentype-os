@@ -5,14 +5,14 @@ from typing import TYPE_CHECKING
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-from ...font.color import gradient, rgba
-from ...font.outlines import rectangle
-from .radar_art import fireworks, label, rings
-from .variations import ink_glyph, ink_variations
+from src.display.games.radar_art import fireworks, label, rings
+from src.display.games.variations import ink_glyph, ink_variations
+from src.font.color import gradient, rgba
+from src.font.outlines import rectangle
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
-    from ..framebuffer import Framebuffer
+    from src.display.framebuffer import Framebuffer
+    from src.machine.native import NativeMachine
 
 TARGET = (190, 94)
 TARGETS = (

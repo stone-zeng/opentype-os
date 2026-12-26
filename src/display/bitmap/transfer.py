@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
-from .codec import ALPHABET, HEX
+from src.display.bitmap.codec import ALPHABET, HEX
 
 
 def pattern(field: dict[int, str]) -> list[str | list[str]]:

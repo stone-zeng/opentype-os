@@ -2,8 +2,8 @@
 
 from collections.abc import Callable
 
-from ..display.framebuffer import Framebuffer
-from ..font.color import Color
+from src.display.framebuffer import Framebuffer
+from src.font.color import Color
 
 TAG = "ss03"
 

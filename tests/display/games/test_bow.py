@@ -6,15 +6,17 @@ import pytest
 from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.recordingPen import RecordingPen
 
-from tests.support.fonts import at, color_layers
+from tests.support.fonts import HBFont, Machine, at, color_layers
 from tests.support.terminal import screen, shape
 
 
-def boards(machine, program, features=None):
+def boards(
+    machine: Machine, program: str, features: dict[str, bool] | None = None
+) -> list[tuple[str, int, int, int, int]]:
     return [p for p in shape(machine, program, features) if p[0].startswith("bow.")]
 
 
-def test_bow_commands_and_screen_lifetime(machine):
+def test_bow_commands_and_screen_lifetime(machine: Machine):
     expected = [
         ("bow.offset210", 30000, 0, 6500, 0),
         ("bow.board210_190", 36500, -6100, 6300, 0),
@@ -38,19 +40,19 @@ def test_bow_commands_and_screen_lifetime(machine):
     "command",
     ["game bow -1", "game bow +1", "game bow 2 3", "game bow 42a", "game bow radar"],
 )
-def test_invalid_bow_preserves_game(machine, command):
+def test_invalid_bow_preserves_game(machine: Machine, command: str):
     text = f"$game bow;{command};"
     assert screen(machine, text)[0][-2] == "> ERR"
     assert boards(machine, text) == boards(machine, "$game bow;")
 
 
-def target(seed):
+def target(seed: int) -> tuple[int, int]:
     mixed = 79 * seed * (10 * seed + 3)
     folded = mixed ^ (mixed >> 4)
     return 15 + 15 * (folded & 15), 10 + 15 * ((folded >> 8) & 15)
 
 
-def test_seeded_double_hits(machine):
+def test_seeded_double_hits(machine: Machine):
     seeds = {}
     for seed in range(65536):
         seeds.setdefault(target(seed), seed)
@@ -80,7 +82,7 @@ def test_seeded_double_hits(machine):
                 assert (abs(pen.value) > 1) == hit, (x, y, a, b)
 
 
-def test_ring_and_trail_paint_order(machine):
+def test_ring_and_trail_paint_order(machine: Machine):
     mono, color = machine[:2]
     board = "bow.board210_190"
     parts = mono["glyf"][board].getComponentNames(mono["glyf"])
@@ -109,7 +111,7 @@ def test_ring_and_trail_paint_order(machine):
         assert colors[0].blue > colors[0].red and colors[-1].red > colors[-1].blue
 
 
-def dashes(machine, font, tx, ty):
+def dashes(machine: Machine, font: HBFont, tx: int, ty: int):
     parts = [f"bow.start{tx}", *(f"bow.trail{tx}_{ty}.{i}" for i in range(3))]
     pen = RecordingPen()
     for part in parts:
@@ -124,10 +126,10 @@ def dashes(machine, font, tx, ty):
 @pytest.mark.parametrize(
     "x,y", [(0, 0), (0, 255), (255, 0), (255, 255), (128, 128), (50.5, 183), (210, 190)]
 )
-def test_bezier_and_integrated_tip(machine, x, y):
+def test_bezier_and_integrated_tip(machine: Machine, x: float, y: int):
     reach, height = 4000 + 20 * x, 2000 + 20 * y
 
-    def point(v):
+    def point(v: float) -> tuple[float, float]:
         return -4100 + reach * v, -2350 + 4 * height * v * (1 - v)
 
     for font in at(machine, x, y)[2:]:
@@ -170,7 +172,7 @@ def test_bezier_and_integrated_tip(machine, x, y):
         (53279, 0, 146, 20),
     ],
 )
-def test_rim_stops_arrow_no_hairlines(machine, seed, x, y, visible):
+def test_rim_stops_arrow_no_hairlines(machine: Machine, seed: int, x: int, y: int, visible: int):
     tx, ty = target(seed)
     for font in at(machine, x, y)[2:]:
         arc = list(dashes(machine, font, tx, ty))

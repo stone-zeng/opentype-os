@@ -4,18 +4,21 @@ import pytest
 from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.recordingPen import RecordingPen
+from fontTools.ttLib import TTFont
 
 from src.display.games.radar import METER_COLORS, TARGETS
-from tests.support.fonts import at, color_layers
+from tests.support.fonts import Machine, at, color_layers
 from tests.support.framebuffer import COLORS, PALETTE_START
 from tests.support.terminal import screen, shape
 
 
-def radar(machine, text="$game radar;", features=None):
+def radar(
+    machine: Machine, text: str = "$game radar;", features: dict[str, bool] | None = None
+) -> list[tuple[str, int, int, int, int]]:
     return [item for item in shape(machine, text, features) if item[0].startswith("radar.")]
 
 
-def signal_level(machine, seed):
+def signal_level(machine: Machine, seed: int) -> int:
     index = seed * (10 * seed + 3) % 64
     gid = machine[0].getGlyphID(f"radar.signal{index}")
     widths = []
@@ -32,7 +35,7 @@ def signal_level(machine, seed):
     return level
 
 
-def expected_level(x, y, tx, ty):
+def expected_level(x: float, y: float, tx: float, ty: float) -> int:
     distance = max(abs(x - tx), abs(y - ty))
     return next(
         (
@@ -45,7 +48,7 @@ def expected_level(x, y, tx, ty):
 
 
 @pytest.mark.parametrize("x,y", [(0, 0), (255, 255), (128, 128), (195, 94), (30.5, 210.5)])
-def test_cursor_translation(machine, x, y):
+def test_cursor_translation(machine: Machine, x: float, y: float):
     # Only the outline moves. The layout origin and total width stay fixed.
     instance = at(machine, x, y)
     result = shape(instance, "$game radar;")
@@ -54,6 +57,7 @@ def test_cursor_translation(machine, x, y):
     gid = machine[0].getGlyphID("radar.cursor0")
     for font in instance[2:]:
         box = font.get_glyph_extents(gid)
+        assert box is not None
         assert box.x_bearing + box.width / 2 == 1800 + 36 * x
         assert box.y_bearing + box.height / 2 == 5450 - 36 * y
         assert box.width == -box.height > 0
@@ -75,7 +79,9 @@ def test_cursor_translation(machine, x, y):
     ],
 )
 @pytest.mark.parametrize("features", [None, {"calt": False}])
-def test_signal_bands(machine, x, y, level, features):
+def test_signal_bands(
+    machine: Machine, x: int, y: int, level: int, features: dict[str, bool] | None
+):
     instance = at(machine, x, y)
     result = radar(instance, features=features)
     positions = {name: (px, py) for name, px, py, *_ in result}
@@ -85,17 +91,19 @@ def test_signal_bands(machine, x, y, level, features):
     assert sum(item[3] for item in result) == 12800
 
 
-def target(seed):
+def target(seed: int) -> tuple[int, int]:
     # Reference calculation for the shell's quadratic congruential step.
     return TARGETS[seed * (10 * seed + 3) % 64]
 
 
-def ink_names(seed):
+def ink_names(seed: int) -> list[str]:
     index = TARGETS.index(target(seed))
     return [f"radar.ink{index}_{layer}" for layer in range(3)]
 
 
-def visible_contours(tt, name, x, y, center=None):
+def visible_contours(
+    tt: TTFont, name: str, x: float, y: float, center: tuple[float, float] | None = None
+) -> tuple[bool, ...]:
     """Detect collapsed contours by measuring their area in the instantiated glyph."""
     glyphset = tt.getGlyphSet(location={"CURX": x, "CURY": y})
     recording = RecordingPen()
@@ -118,7 +126,7 @@ def visible_contours(tt, name, x, y, center=None):
     return tuple(areas)
 
 
-def test_seed_has_playable_target(machine):
+def test_seed_has_playable_target(machine: Machine):
     assert len(set(TARGETS)) == len(TARGETS) == 64
     assert target(0) == (190, 94)
     assert len({target(seed) for seed in range(64)}) == 64
@@ -142,7 +150,7 @@ def test_seed_has_playable_target(machine):
             assert f"radar.cursor{TARGETS.index(target(seed))}" in positions
 
 
-def test_fireworks_rings_seed(machine):
+def test_fireworks_rings_seed(machine: Machine):
     tt = machine[0]
     for seed in range(64):
         x, y = target(seed)
@@ -165,14 +173,14 @@ def test_fireworks_rings_seed(machine):
         assert any(visible_contours(tt, cursor, x + 5, y))
 
 
-def test_treasure_appears_locked_cursor(machine):
+def test_treasure_appears_locked_cursor(machine: Machine):
     x, y = target(0)
     center = (1800 + 36 * x, 5450 - 36 * y)
     for name in ink_names(0):
         assert any(visible_contours(machine[0], name, x, y, center))
 
 
-def test_fireworks_across_axis_default(machine):
+def test_fireworks_across_axis_default(machine: Machine):
     # A target at x=130 straddles the default axis coordinate inside its lock.
     seed = next(n for n in range(64) if target(n)[0] == 130)
     _, y = target(seed)
@@ -183,14 +191,14 @@ def test_fireworks_across_axis_default(machine):
         assert not any(visible_contours(machine[0], names[1], x, yy))
 
 
-def test_signal_across_default_extremes(machine):
+def test_signal_across_default_extremes(machine: Machine):
     seed = next(n for n in range(64) if target(n)[0] == 130)
     tx, ty = target(seed)
     for x in (0, 50, 80, 102, 118, 125, 126, 128, 130, 134, 135, 142, 158, 180, 210, 255):
         assert signal_level(at(machine, x, ty), seed) == expected_level(x, ty, tx, ty)
 
 
-def test_text_seed_and_replay(machine):
+def test_text_seed_and_replay(machine: Machine):
     assert radar(machine, "$game radar 0;") == radar(machine)
     x, y = target(42)
     instance = at(machine, x, y)
@@ -204,8 +212,8 @@ def test_text_seed_and_replay(machine):
     assert not radar(instance, "$game radar 42;cls;")
 
 
-def test_games_replace_each_other(machine):
-    def game_ink(program, prefix):
+def test_games_replace_each_other(machine: Machine):
+    def game_ink(program: str, prefix: str) -> list[tuple[str, int, int, int, int]]:
         return [item for item in shape(machine, program) if item[0].startswith(prefix)]
 
     radar_42 = radar(machine, "$game radar 42;")
@@ -230,13 +238,13 @@ def test_games_replace_each_other(machine):
         "radar42",
     ],
 )
-def test_invalid_seed_preserves_display(machine, argument):
+def test_invalid_seed_preserves_display(machine: Machine, argument: str):
     program = f"$game radar 42;game {argument};"
     assert screen(machine, program)[0][-2:] == ["> ERR", "$"]
     assert radar(machine, program) == radar(machine, "$game radar 42;")
 
 
-def test_game_with_replay_and_debugger(machine):
+def test_game_with_replay_and_debugger(machine: Machine):
     locked = at(machine, 190, 94)
     assert radar(machine) == radar(at(machine, 128, 128))
     assert radar(at(machine, 190, 94, HIST=1, STEP=0), "$game radar;cls;") == radar(locked)
@@ -245,7 +253,7 @@ def test_game_with_replay_and_debugger(machine):
     assert shape(locked, "$qr Hi;") == shape(machine, "$qr Hi;")
 
 
-def test_radar_layers(fonts):
+def test_radar_layers(fonts: tuple[TTFont, TTFont]):
     mono, color = fonts
     layers = color_layers(color)
     inks = ink_names(0)
@@ -257,7 +265,7 @@ def test_radar_layers(fonts):
     assert len({layers[name][0].colorID for name in inks}) == len(inks)
 
 
-def test_signal_gradient_and_track(machine):
+def test_signal_gradient_and_track(machine: Machine):
     mono, color, *_ = machine
     palette_start = PALETTE_START + COLORS
     assert len(METER_COLORS) == 81
@@ -311,7 +319,7 @@ def test_signal_gradient_and_track(machine):
                 assert (y0, y1) == (-5040, -4460)
 
 
-def test_game_display_switches(machine):
+def test_game_display_switches(machine: Machine):
     assert screen(machine, "$game radar;")[0] == ["$ game radar", "> OK", "$"]
     assert screen(machine, "$game extra;")[0] == ["$ game extra", "> ERR", "$"]
     for text in (

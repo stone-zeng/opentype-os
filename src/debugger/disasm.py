@@ -5,11 +5,11 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
-from ..display.framebuffer import Framebuffer
-from ..font.color import Color
-from ..machine.isa import BRANCH, IMM
+from src.display.framebuffer import Framebuffer
+from src.font.color import Color
+from src.machine.isa import BRANCH, IMM
 
 TAG = "ss04"
 

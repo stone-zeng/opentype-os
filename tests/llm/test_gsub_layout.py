@@ -10,7 +10,7 @@ from tests.support.fonts import GSUBFont
 ASCII = {chr(code): f"ascii.{code}" for code in range(32, 127)}
 
 
-def make_assembler():
+def make_assembler() -> Assembler:
     assembler = Assembler()
     for name in ("start", "end", "other", *ASCII.values()):
         assembler.glyph(name, internal=False)
@@ -59,7 +59,7 @@ def test_stage_chunks_when_requested():
 @pytest.mark.parametrize(
     "source", [["start", "end"], ["start", ASCII["A"]], ["start", ASCII["A"], "other", "end"]]
 )
-def test_stage_chunks_records_untouched(source):
+def test_stage_chunks_records_untouched(source: list[str]):
     assembler = make_assembler()
     stage_chunks(assembler, "start", "end", ASCII, "llm")
     shaped = GSUBFont(assembler).shape(source)

@@ -3,12 +3,12 @@
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from .bow import Bow
-from .radar import METER_COLORS, Radar
+from src.display.games.bow import Bow
+from src.display.games.radar import METER_COLORS, Radar
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
-    from ..framebuffer import Framebuffer
+    from src.display.framebuffer import Framebuffer
+    from src.machine.native import NativeMachine
 
 
 class Games:

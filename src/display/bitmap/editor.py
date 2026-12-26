@@ -5,10 +5,10 @@ from itertools import product
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
-    from ...machine.native.core import GlyphField
+    from src.machine.native import NativeMachine
+    from src.machine.native.core import GlyphField
 
-from . import codec, transfer
+from src.display.bitmap import codec, transfer
 
 
 def instructions(cpu: NativeMachine) -> dict[str, list[int]]:

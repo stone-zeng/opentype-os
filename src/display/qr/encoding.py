@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
-from .format import CAPACITY, DATA, ECC, GENERATOR, multiply
+from src.display.qr.format import CAPACITY, DATA, ECC, GENERATOR, multiply
 
 
 def pack(cpu: NativeMachine, start: str, payload: dict[int, str], data: dict[int, str]) -> None:

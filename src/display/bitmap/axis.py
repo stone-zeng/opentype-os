@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
-from .codec import symbol_lane
+from src.display.bitmap.codec import symbol_lane
 
 LEVELS = 16
 

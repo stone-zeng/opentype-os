@@ -2,10 +2,10 @@
 
 from typing import TYPE_CHECKING
 
-from ..isa import BF_BANK
+from src.machine.isa import BF_BANK
 
 if TYPE_CHECKING:
-    from . import ShellImage
+    from src.machine.shell import ShellImage
 
 
 def directory(sh: ShellImage) -> None:

@@ -2,9 +2,9 @@
 
 from typing import Literal, NamedTuple
 
-from .. import brainfuck
-from ..isa import BASE, BF_BANK, BRANCH, HIABC, ROM_BRANCHES, Image
-from . import draw, files, glyphs
+from src.machine import brainfuck
+from src.machine.isa import BASE, BF_BANK, BRANCH, HIABC, ROM_BRANCHES, Image
+from src.machine.shell import draw, files, glyphs
 
 VECTORS = {branch: byte for byte, branch in ROM_BRANCHES.items()}
 

@@ -10,7 +10,7 @@ from src.llm.reference import Reference
 from src.llm.torch_model import TorchConfig, TransformerModel
 
 
-def make_pair(seed, fake_quant):
+def make_pair(seed: int, fake_quant: bool) -> tuple[TransformerModel, Reference]:
     torch.manual_seed(seed)
     variant = seed % 3
     config = TorchConfig(
@@ -37,7 +37,7 @@ def make_pair(seed, fake_quant):
 
 @pytest.mark.parametrize("fake_quant", [False, True])
 @pytest.mark.parametrize("seed", [2, 11, 47])
-def test_reference_match_decoder(fake_quant, seed):
+def test_reference_match_decoder(fake_quant: bool, seed: int):
     model, ref = make_pair(seed, fake_quant)
     prompt = np.array([[3, 40, 8, 0, 0], [90, 12, 3, 40, 21], [0, 0, 0, 0, 0]])
     tokens = np.array([[1, 3, 6, 0, 0], [1, 97, 6, 25, 42], [1, 0, 0, 0, 0]])
@@ -51,7 +51,7 @@ def test_reference_match_decoder(fake_quant, seed):
 
 
 @pytest.mark.parametrize("fake_quant", [False, True])
-def test_all_states_and_position_swaps(fake_quant):
+def test_all_states_and_position_swaps(fake_quant: bool):
     model, ref = make_pair(21, fake_quant)
     states = np.array(list(product((-1, 0, 1), repeat=6)))
     assert len({tokenizer.state_id(t) for t in states}) == 729
@@ -103,7 +103,7 @@ def test_shape_and_range_constraints():
         tokenizer.state_trits(729)
 
 
-def test_gen_eos_length_boundary(monkeypatch):
+def test_gen_eos_length_boundary(monkeypatch: pytest.MonkeyPatch):
     _, ref = make_pair(8, False)
     monkeypatch.setattr(ref, "encode", lambda prompt: np.zeros((1, 6), dtype=np.int8))
 

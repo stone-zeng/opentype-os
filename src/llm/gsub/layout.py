@@ -3,8 +3,8 @@
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from ...font.ot import Assembler
-from ..compact import CONTEXT_SIZE, ENC_LEN
+from src.font.ot import Assembler
+from src.llm.compact import CONTEXT_SIZE, ENC_LEN
 
 
 def check_sources(assembler: Assembler, names: Iterable[str]) -> None:

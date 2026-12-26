@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
-from .. import ROOT
+from src import ROOT
 
 ASSETS = ROOT / "assets/llm"
 
@@ -35,10 +35,10 @@ class LanguageModel:
         if not self.enabled:
             return {}
 
-        from ..llm import tokenizer
-        from ..llm.compact import MAX_OUTPUT, CompactDecoder, CompactEncoder
-        from ..llm.gsub.decoder import install_generator
-        from ..llm.gsub.encoder import install_encoder
+        from src.llm import tokenizer
+        from src.llm.compact import MAX_OUTPUT, CompactDecoder, CompactEncoder
+        from src.llm.gsub.decoder import install_generator
+        from src.llm.gsub.encoder import install_encoder
 
         start = self.cpu.g("llmStart", internal=False)
         end = self.cpu.g("llmEnd", internal=False)

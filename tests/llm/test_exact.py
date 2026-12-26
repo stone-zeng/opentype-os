@@ -1,5 +1,6 @@
 from dataclasses import asdict
 from itertools import product
+from typing import Never
 
 import numpy as np
 import pytest
@@ -11,7 +12,7 @@ from src.llm.reference import Reference
 from src.llm.torch_model import TorchConfig, TransformerModel
 
 
-def make_models(seed, fake_quant=True):
+def make_models(seed: int, fake_quant: bool = True) -> tuple[ExactTransformer, Reference]:
     torch.manual_seed(seed)
     v = seed % 3
     config = TorchConfig(
@@ -42,7 +43,7 @@ def make_models(seed, fake_quant=True):
 
 @pytest.mark.parametrize("seed", [2, 11, 47])
 @pytest.mark.parametrize("fake_quant", [False, True])
-def test_exact_end_to_end(seed, fake_quant):
+def test_exact_end_to_end(seed: int, fake_quant: bool):
     model, ref = make_models(seed, fake_quant)
     prompt = torch.tensor([[3, 40, 8, 0, 0], [90, 12, 3, 40, 21], [0, 0, 0, 0, 0]])
     tokens = torch.tensor([[1, 3, 6, 0, 0], [1, 97, 6, 25, 42], [1, 0, 0, 0, 0]])
@@ -126,7 +127,7 @@ def test_linear_float_bounds_rounding():
     assert integer.tolist() == [[16_129_000_000, -16_129_000_000]]
 
 
-def test_constraints_and_eos(monkeypatch):
+def test_constraints_and_eos(monkeypatch: pytest.MonkeyPatch):
     model, _ = make_models(5)
     with pytest.raises(ValueError):
         model.encode(torch.tensor([[1, 0, 0, 0, 0]]))
@@ -180,14 +181,14 @@ def test_random_softmax_masks():
     )
 
 
-def test_no_grad_match_reference(monkeypatch):
+def test_no_grad_match_reference(monkeypatch: pytest.MonkeyPatch):
     model, ref = make_models(14)
     prompt = torch.tensor([[3, 4, 5, 0, 0]])
     tokens = torch.tensor([[1, 3, 4]])
     expected_trits = ref.encode(prompt.numpy())
     expected_logits = ref.decode(expected_trits, tokens.numpy())
 
-    def fail(*args, **kwargs):
+    def fail(*args, **kwargs) -> Never:
         raise AssertionError("surrogate ran in inference")
 
     monkeypatch.setattr(model.model, "forward", fail)

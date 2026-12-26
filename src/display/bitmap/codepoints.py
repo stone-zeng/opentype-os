@@ -4,10 +4,10 @@ from string import hexdigits
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ...machine.native import NativeMachine
+    from src.machine.native import NativeMachine
 
-from .codec import HEX
-from .dma import BitmapDMA
+from src.display.bitmap.codec import HEX
+from src.display.bitmap.dma import BitmapDMA
 
 
 def names(cpu: NativeMachine, dma: BitmapDMA) -> tuple[int, int]:
