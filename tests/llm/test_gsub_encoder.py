@@ -36,7 +36,7 @@ def test_compact_encoder_boundaries_and_record_isolation(compact_font):
     assert len(trit_glyphs) == 6
     assert all(len(row) == 3 for row in trit_glyphs)
     assert len({glyph for row in trit_glyphs for glyph in row}) == 18
-    assert len(font.names) <= 1600
+    assert len(font.names) <= 1700
     assert len(font.font.face.reference_table("GSUB")) < 800_000
 
     def check(*texts):
@@ -129,7 +129,8 @@ def test_harfbuzz_matches_each_attention_head_and_chunk(compact_font, text):
         if pattern:
             patterns.append(np.reshape(pattern, (14, 4)))
         if (mass := values("total")) and not values("sum"):
-            totals.append(np.reshape(mass, (4, 5)))
+            denominator = values("denom")
+            totals.append(np.column_stack((np.reshape(mass, (4, 4)), denominator)))
         if len(digits := values("digit")) == 16:
             heads.append(np.reshape(digits, (4, 4)) - 1)
         if (output := values("output")) and not values("projected"):

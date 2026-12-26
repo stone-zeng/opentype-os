@@ -497,19 +497,17 @@ def install_generator(
     stopped = glyph("stopped")
     next_tokens = {tokenizer.EOS: stopped} | {r + tokenizer.EOS: prev[r] for r in row_ids if r}
     _install_readout(a, bits, codes, read, next_tokens, model, stages)
-    inert = glyph("inert")
     persistent = (
         *kv.values(),
         *slots,
         *(g for row in left for g in row),
         *(g for row in right for g in row),
     )
-    # EOS replaces the read row with stopped. This forward scan makes all
-    # lane state inert, so later iterations cannot start or expand the record.
-    stop_action = a.single({g: inert for g in persistent})
+    # EOS immediately removes all lane state for the stopped record.
+    drop = a.multi({g: [] for g in persistent}, tag=None)
     a.add(
-        [a.rule(persistent, stop_action, back=[(stopped, inert)])],
-        visible=(stopped, inert, *persistent),
+        [a.rule(persistent, drop, back=[stopped])],
+        visible=(stopped, *persistent),
     )
     arithmetic_end = len(a.features["rlig"])
     stages["pairs"] = arithmetic_start
@@ -519,7 +517,7 @@ def install_generator(
         a.repeat(arithmetic_start, arithmetic_end)
     a.multi(
         {
-            **{g: [] for g in (start, end, stopped, inert, *persistent)},
+            **{g: [] for g in (start, end, stopped, *persistent)},
             **{prev[r]: ([output[r + tokenizer.EOS]] if r else []) for r in row_ids},
         }
     )

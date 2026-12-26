@@ -13,7 +13,7 @@ def test_shared_normalization_both_ties_and_all_reachable_masses():
         for mass in range(denominator + 1):
             numerator = 2 * mass - denominator
             digit = 0 if 4 * numerator < -denominator else 2 if 4 * numerator >= denominator else 1
-            row = [reduction.totals[mass]] * 4 + [reduction.totals[denominator]]
+            row = [reduction.totals[mass]] * 4 + [reduction.denoms[denominator]]
             assert shape(row) == [reduction.codes[digit * (1 + 3 + 9 + 27)]]
 
 

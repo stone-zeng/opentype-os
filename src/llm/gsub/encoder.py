@@ -62,7 +62,7 @@ def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
                 # Padding contributes nothing and need not enter the reduction scans.
                 expansion[glyph] = (
                     [terms[weight if mask & (1 << i) else 0] for i in range(VALUE_DIM)]
-                    + [terms[weight]]
+                    + [reduction.last_denom[weight] if last else terms[weight]]
                     if weight
                     else []
                 )

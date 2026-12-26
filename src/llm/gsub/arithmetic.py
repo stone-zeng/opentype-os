@@ -1,6 +1,9 @@
 """GSUB arithmetic for compact fixed-point attention."""
 
 from collections.abc import Mapping, Sequence
+from itertools import product
+
+from fontTools.otlLib.builder import buildLigatureSubstSubtable
 
 from ...font.ot import Assembler, ot, record
 from ..compact import CONTEXT_SIZE, DEC_HEADS, HEADS, MAX_SUM, VALUE_DIM
@@ -218,6 +221,8 @@ class HeadReduction:
         self.last = family("last", 9)
         self.running = family("sum", MAX_SUM + 1)
         self.totals = family("total", MAX_SUM + 1)
+        self.last_denom = family("last.denom", 9)
+        self.denoms = family("denom", MAX_SUM + 1)
         self.digits = family("digit", 3)
         # Each head emits an 81-entry base-3 intermediate code table.
         self.codes = family("code", 3**VALUE_DIM)
@@ -233,6 +238,7 @@ class HeadReduction:
             for inputs, results in (
                 (self.term, self.running),
                 (self.last, self.totals),
+                (self.last_denom, self.denoms),
                 (self.partial, self.projected),
                 (self.residual, self.output),
             ):
@@ -250,14 +256,20 @@ class HeadReduction:
                     mapping[glyph] = self.digits[min(2, max(0, digit))]
             self.bank.append(assembler.single(mapping))
         self.clear = assembler.multi({g: [] for g in (*self.running, *self.projected)}, tag=None)
-        drop = assembler.multi({g: [] for g in self.digits}, tag=None)
-        rules = []
-        for d, digit in enumerate(self.digits):
-            shift = assembler.single(
-                {self.codes[i]: self.codes[3 * i + d] for i in range(len(self.codes) // 3)}
-            )
-            rules.append(assembler.chain([digit, self.codes], [(1, shift), (0, drop)]))
-        self.fold = assembler.add(rules, visible=(*self.digits, *self.codes), tag=None)
+        self.fold = assembler.add(
+            [
+                buildLigatureSubstSubtable(
+                    {
+                        tuple(self.digits[d] for d in digits): self.codes[
+                            sum(d * 3**i for i, d in enumerate(digits))
+                        ]
+                        for digits in product(range(3), repeat=VALUE_DIM)
+                    }
+                )
+            ],
+            visible=self.digits,
+            tag=None,
+        )
 
     def _scan(self, terms, sums, totals, width, *, skip_marks=False):
         """Add a row to the previous row as HarfBuzz scans from left to right."""
@@ -272,25 +284,23 @@ class HeadReduction:
         """Reduce interleaved (positive mass × 4, denominator) rows for all heads."""
         a = self.assembler
         self._scan(
-            (*self.term, *self.last),
+            (*self.term, *self.last, *self.last_denom),
             self.running,
-            self.totals,
+            (*self.totals, *self.denoms),
             HEADS * (VALUE_DIM + 1),
             skip_marks=True,
         )
-        init = a.single(dict.fromkeys(self.totals, self.codes[0]))
+        drop_denom = a.multi({g: [] for g in self.denoms}, tag=None)
         rules = [
             a.chain(
                 [self.totals] * VALUE_DIM + [glyph],
-                [(i, self.bank[d]) for i in range(VALUE_DIM)] + [(VALUE_DIM, init)],
+                [(i, self.bank[d]) for i in range(VALUE_DIM)] + [(VALUE_DIM, drop_denom)],
             )
-            for d, glyph in enumerate(self.totals)
+            for d, glyph in enumerate(self.denoms)
             if d
         ]
-        norm = a.add(rules, tag=None)
-        a.add([a.rule(self.totals, norm)])
-        for _ in range(VALUE_DIM):
-            a.replay(self.fold)
+        a.add(rules)
+        a.replay(self.fold)
 
     def project(self, trits):
         """Sum the four head-local projections and query residual, then apply sign."""
