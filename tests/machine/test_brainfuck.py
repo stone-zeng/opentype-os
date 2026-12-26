@@ -85,7 +85,7 @@ def test_directory_and_shell_continuation(machine):
 
 
 def test_builtin_is_read_only_and_other_commands_work(machine):
-    program = "$rm bf;write bf test;add 2 3;echo ok;"
+    program = "$rm bf;write bf test;calc 2 + 3;echo ok;"
     assert terminal(machine, program) == "BUSY | BUSY | 5 | ok"
 
 

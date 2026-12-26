@@ -6,7 +6,7 @@ For build instructions, see the [README](../README.md#build). Install either TTF
 
 1. Select OpenType OS in a text area. Turn off line wrapping and leave contextual alternates (`calt`) enabled for the multiline terminal view.
 2. Type a single `$` at the start of a line, followed by a command and `;`. For example, type `$echo hello;`.
-3. Append more commands to the same line, each ending in `;`: `$echo hello;add 3 2;`. Do not type the displayed prompts or output into the text.
+3. Append more commands to the same line, each ending in `;`: `$echo hello;calc 3 + 2;`. Do not type the displayed prompts or output into the text.
 
 The rendered screen is generated from that line. It is not a system terminal: commands do not access the host filesystem, and the apparent files and other state exist only as a result of replaying the text. Editing the line starts again from the initial state, so removing or changing an earlier command also changes what follows. Save the input text if you want to restore the session later.
 
@@ -34,8 +34,8 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$ord ABC;` | `U+0041 U+0042 U+0043` |
 | `$chr 41 U+0042 43 20 4E2D;` | `ABC □` |
 | `$glyph H 0066FFFF7E3C1800;map 2665 H;chr 41 2665 42;` | `A♥B` with a custom heart |
-| `$add 3 2;` | `5` |
-| `$add 12 34;sub 3 8;mul 7 9;` | `46`<br>`-5`<br>`63` |
+| `$calc 3 + 2;` | `5` |
+| `$calc 12 + 34;calc 3 - 8;calc 7 * 9;` | `46`<br>`-5`<br>`63` |
 | `$write f hi;cat f;` | `OK`<br>`hi` |
 | `$mkdir d;cd d;pwd;` | `OK`<br>`OK`<br>`/d` |
 | `$write p -OH;run p;` | `OK`<br>`FFFFFFFF` |
@@ -128,7 +128,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | `exit` | Stop the current shell. |
 | `cls` | Clear the terminal and display, then continue in the same directory with files, drafts and processes intact. |
 | `bye` | Shut down both processes, clear the screen and ignore later commands. A complete `bye;` command anywhere in the input disables both replay axes for that line. The original text stays visible. |
-| `add a b`, `sub a b`, `mul a b` | Add, subtract or multiply signed decimal integers. |
+| `calc expression` | Evaluate a signed decimal integer expression using `+`, `-` and `*`. Spaces are required around the operator; 32-bit results wrap around. |
 
 ### Graphics
 

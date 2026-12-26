@@ -23,28 +23,28 @@ def shaped(text, machine):
 @pytest.mark.parametrize(
     ("text", "runs"),
     [
-        ("$add 3 -2;", [("add", 1), (" ", None), ("3", 2), (" ", None), ("-2", 2), (";", 0)]),
-        ("$add", [("add", 1)]),
-        ("$  add", [("  ", None), ("add", 1)]),
-        ("$addx 3 4;", [("addx 3 4", None), (";", 0)]),
-        ("$add 1 x;", [("add", 1), (" ", None), ("1", 2), (" x", None), (";", 0)]),
+        ("$calc 3 + -2;", [("calc", 1), (" ", None), ("3", 2), (" ", None), ("+", 2), (" ", None), ("-2", 2), (";", 0)]),
+        ("$calc", [("calc", 1)]),
+        ("$  calc", [("  ", None), ("calc", 1)]),
+        ("$calcx 3 + 4;", [("calcx 3 + 4", None), (";", 0)]),
+        ("$calc 1 + x;", [("calc", 1), (" ", None), ("1", 2), (" + x", None), (";", 0)]),
         (
-            "  $  add 3 2 ;  sub 8 5;",
+            "  $  calc 3 + 2 ;  calc 8 - 5;",
             [
                 ("  ", None),
-                ("add", 1),
+                ("calc", 1),
                 (" ", None),
                 ("3", 2),
                 (" ", None),
-                ("2", 2),
+                ("+", 2),
                 (" ", None),
                 (";", 0),
                 ("  ", None),
-                ("sub", 1),
+                ("calc", 1),
                 (" ", None),
                 ("8", 2),
                 (" ", None),
-                ("5", 2),
+                ("-", 2),
                 (";", 0),
             ],
         ),
@@ -75,17 +75,17 @@ def shaped(text, machine):
             ],
         ),
         (
-            "$echo 12;add 3 4;",
+            "$echo 12;calc 3 + 4;",
             [
                 ("echo", 1),
                 (" ", None),
                 ("12", 4),
                 (";", 0),
-                ("add", 1),
+                ("calc", 1),
                 (" ", None),
                 ("3", 2),
                 (" ", None),
-                ("4", 2),
+                ("+", 2),
                 (";", 0),
             ],
         ),
@@ -109,7 +109,7 @@ def shaped(text, machine):
             ],
         ),
         (
-            f'$write e [^{MULTIPLY}"u$H;run e;mul 13 12;',
+            f'$write e [^{MULTIPLY}"u$H;run e;calc 13 * 12;',
             [
                 ("write", 1),
                 (" ", None),
@@ -121,7 +121,7 @@ def shaped(text, machine):
                 (" ", None),
                 ("e", 3),
                 (";", 0),
-                ("mul", 1),
+                ("calc", 1),
                 (" ", None),
                 ("13", 2),
                 (" ", None),
@@ -170,9 +170,7 @@ def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]],
         "cls",
         "game",
         "play",
-        "add",
-        "sub",
-        "mul",
+        "calc",
     ],
 )
 def test_command_names_are_highlighted(command: str, machine) -> None:
@@ -183,7 +181,7 @@ def test_command_names_are_highlighted(command: str, machine) -> None:
     assert all(color_layers(color_font)[name][0].colorID == 1 for name in names[start:end])
 
 
-@pytest.mark.parametrize("text", ["add 3 4;", "x$echo 12;", "  x$add 3 4;", "plain;echo hi;"])
+@pytest.mark.parametrize("text", ["calc 3 + 4;", "x$echo 12;", "  x$calc 3 + 4;", "plain;echo hi;"])
 def test_plain_text_has_no_highlight(text: str, machine) -> None:
     color_font = machine[1]
     glyphs = shaped(text, machine)
@@ -232,8 +230,8 @@ def output_glyphs(text: str, machine) -> list[tuple[str, int | None]]:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("$echo ERR;add 1 x;", [("ERR", None), (" | ", 0), ("ERR", 6)]),
-        ("$echo 5;add 2 3;", [("5", None), (" | ", 0), ("5", 2)]),
+        ("$echo ERR;calc 1 + x;", [("ERR", None), (" | ", 0), ("ERR", 6)]),
+        ("$echo 5;calc 2 + 3;", [("5", None), (" | ", 0), ("5", 2)]),
         (
             "$echo OK;write f OK;cat f;",
             [("OK", None), (" | ", 0), ("OK", 5), (" | ", 0), ("OK", None)],
@@ -256,7 +254,7 @@ def output_glyphs(text: str, machine) -> list[tuple[str, int | None]]:
             '$write p -E"AE#H;run p;echo q;',
             [("OK", 5), (" | ", 0), ("A", None), (" | ", 0), ("q", None)],
         ),
-        (f'$write e [^{MULTIPLY}"u$H;run e;mul 13 12;', [("OK", 5), (" | ", 0), ("25", 2)]),
+        (f'$write e [^{MULTIPLY}"u$H;run e;calc 13 * 12;', [("OK", 5), (" | ", 0), ("25", 2)]),
         (f'$write e [^{OK_EMIT}"E$H;run e;mkdir d;', [("OK", 5), (" | ", 0), ("OK", 5)]),
         (f'$write e [^{OK_EMIT}"H$H;run e;mkdir d;', [("OK", 5)]),
         ("$add 1 2;echo;", [("3", 2), (" | ", 0)]),

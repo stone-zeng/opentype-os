@@ -107,6 +107,7 @@ def command_loop(sh: ShellImage) -> None:
         "cat",
         "rm",
         "echo",
+        "calc",
         "run",
         "exec",
         "help",
@@ -115,7 +116,7 @@ def command_loop(sh: ShellImage) -> None:
     jump("J", "input")
     label("help")
     sh.puts("Files   ls;write f hi;cat f;")
-    sh.puts("Math    mul 13 12;")
+    sh.puts("Math    calc 13 + 12 * 2;")
     jump("J", "help_video")
 
     # Read one whole line. NUL separates the filename and payload, so keep a
@@ -157,6 +158,9 @@ def command_loop(sh: ShellImage) -> None:
     def dispatch(prefix: str) -> None:
         if prefix in commands:
             if prefix not in actions:
+                if prefix == "calc":
+                    jump("J", "calc")
+                    return
                 if prefix != "echo":
                     jump("&", "require_end")
                     emit("U")
@@ -323,6 +327,36 @@ def arithmetic(sh: ShellImage) -> None:
     def expect(c: str) -> None:
         emit("=" + c)
         jump("|", "error")
+
+    # Evaluate a signed binary integer expression.
+    label("calc")
+    emit("},")
+    expect(" ")
+    jump("&", "number")
+    emit("w")
+    emit("},")
+    expect(" ")
+    emit("=+")
+    jump("T", "calc_add")
+    emit("=-")
+    jump("T", "calc_sub")
+    emit("=*")
+    jump("T", "calc_mul")
+    jump("J", "error")
+
+    def calc_operand(operation: str, target: str) -> None:
+        label(operation)
+        expect(" ")
+        jump("&", "number")
+        emit("W")
+        jump("&", "require_end")
+        emit("UUy,=a")
+        jump("J", target)
+
+    calc_operand("calc_add", "do_add")
+    calc_operand("calc_sub", "do_sub")
+    calc_operand("calc_mul", "multiply")
+
 
     label("math_cmd")
     emit("=a")

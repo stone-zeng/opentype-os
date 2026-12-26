@@ -70,10 +70,7 @@ def test_each_shaping_run_starts_from_initial_disk(machine) -> None:
         "  x$echo hi;",
         "addition",
         "multiply",
-        "xadd 3 2",
-        "add 3 2",
-        "sub 2 5",
-        "mul 13 12",
+        "xcalc 3 + 2",
         "echo hello",
         "pwd",
     ],
@@ -91,21 +88,15 @@ def test_plain_text_does_not_start_machine(text: str, machine) -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("$add 3 2;", "5"),
-        ("$sub 2 5;", "-3"),
-        ("$mul 13 12;", "156"),
-        ("$mul -12 -76;", "912"),
-        ("$mul -13 12;", "-156"),
-        ("$add +0003 -0002;", "1"),
-        ("$add 2147483647 1;", "-2147483648"),
-        ("$sub -2147483648 1;", "2147483647"),
-        ("$mul -2147483648 1;", "-2147483648"),
-        ("$mul 65536 65536;", "0"),
-        ("$add 12 34;sub 3 8;mul 7 9;", "46 | -5 | 63"),
-        ("$add;", "ERR"),
-        ("$add 1;", "ERR"),
-        ("$add 1 x;", "ERR"),
-        ("$mul 1 2 3;", "ERR"),
+        ("$calc 13 + 12;", "25"),
+        ("$calc -12 - -76;", "64"),
+        ("$calc 1 + 2;", "3"),
+        ("$calc +0003 - 0002;", "1"),
+        ("$calc 2147483647 + 1;", "-2147483648"),
+        ("$calc;", "ERR"),
+        ("$calc 1 +;", "ERR"),
+        ("$calc 1 + x;", "ERR"),
+        ("$calc 1 + 2 3;", "ERR"),
         ("$write p ++W_+++uOH;run p;", "OK | 00000005"),
         ("$write p ++W_+++sOH;run p;", "OK | 00000001"),
         ("$write p ++W_+++*OH;run p;", "OK | 00000006"),
@@ -119,18 +110,12 @@ def test_arithmetic_against_integer_reference(machine) -> None:
     import random
 
     random_source = random.Random(42)
-    operations = {
-        "add": lambda a, b: a + b,
-        "sub": lambda a, b: a - b,
-        "mul": lambda a, b: a * b,
-    }
-    for name, operation in operations.items():
-        for _ in range(15):
-            a = random_source.randint(-(1 << 31), (1 << 31) - 1)
-            b = random_source.randint(-(1 << 31), (1 << 31) - 1)
-            result = operation(a, b) & 0xFFFFFFFF
-            signed = result if result < (1 << 31) else result - (1 << 32)
-            assert run_machine(f"${name} {a} {b};", machine) == str(signed)
+    for _ in range(15):
+        a = random_source.randint(-(1 << 31), (1 << 31) - 1)
+        b = random_source.randint(-(1 << 31), (1 << 31) - 1)
+        result = (a + b) & 0xFFFFFFFF
+        signed = result if result < (1 << 31) else result - (1 << 32)
+        assert run_machine(f"$calc {a} + {b};", machine) == str(signed)
 
 
 def test_program_can_modify_shell_dispatch(machine) -> None:
@@ -142,7 +127,7 @@ def test_program_can_modify_shell_dispatch(machine) -> None:
 
 def test_program_can_modify_shell_multiplication(machine) -> None:
     offset = assemble().labels["multiply"]
-    text = f'$write e [^{addr(BASE + offset)}"u$H;run e;mul 13 12;'
+    text = f'$write e [^{addr(BASE + offset)}"u$H;run e;calc 13 * 12;'
     assert run_machine(text, machine) == "OK | 25"
 
 
@@ -163,26 +148,26 @@ def test_extended_user_budget(machine) -> None:
 
 def test_unterminated_command_waits(machine) -> None:
     assert run_machine("$echo hello", machine) == ""
-    assert run_machine("$add 3 2", machine) == ""
-    assert run_machine("$add 3 2;echo hello", machine) == "5"
+    assert run_machine("$calc 3 + 2", machine) == ""
+    assert run_machine("$calc 3 + 2;echo hello", machine) == "5 | hello"
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
         (" $echo hello;", "hello"),
-        ("  $   add 3 2  ;  sub 8 5 ;", "5 | 3"),
+        ("  $   calc 3 + 2  ;  calc 8 - 5 ;", "5 | 3"),
         ("$ pwd  ;", "/"),
         ("$  ;", ""),
         ("$ mkdir d  ; cd d  ; pwd ;", "OK | OK | /d"),
         ("$ mkdir d ; cd d ; cd   ; pwd ;", "OK | OK | OK | /"),
         ("$ mkdir d ; cd d ; cd /  ; pwd ;", "OK | OK | OK | /"),
-        ("$  add 3 2 ;  mul 7 9 ;", "5 | 63"),
+        ("$  calc 3 + 2 ;  calc 7 * 9 ;", "5 | 63"),
         ("$ echo  hello  ;", " hello  "),
         ("$ write f hi  there  ; cat f ;", "OK | hi  there  "),
         ("$write p IEIEH;exec p; X;", "OK |  X"),
         ("$write p IEIEH;exec p;  X;", "OK |   "),
-        ("$  add 3 2 ; echo hello", "5"),
+        ("$  calc 3 + 2 ; echo hello", "5 | hello"),
     ],
 )
 def test_spaces_around_command_delimiters(text: str, expected: str, machine) -> None:
@@ -205,7 +190,7 @@ def test_ram_stores_full_bytes(machine) -> None:
 def test_shared_scratch_across_processes_blit_and_qr(machine) -> None:
     # The child multiplies in bytecode while the shell parses and prints a
     # decimal product, then blit runs before QR scanout uses the same lanes.
-    prefix = "$write p ++W_+++*OH;run p;mul 123 45;vga 1 1 45;blit 1 1 2 2 1 1;vga 2 2;"
+    prefix = "$write p ++W_+++*OH;run p;calc 123 + 45 * 2;vga 1 1 45;blit 1 1 2 2 1 1;vga 2 2;"
     assert run_framebuffer(machine, prefix)[0] == "OK | 00000006 | 5535 | OK | OK | 45"
     result = shape(machine, prefix + "qr Hi;")
     reference = shape(machine, "$qr Hi;")

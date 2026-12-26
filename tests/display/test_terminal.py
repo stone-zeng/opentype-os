@@ -7,7 +7,7 @@ from tests.support.terminal import A as BITMAP_A
 
 
 def test_interleaved_input_and_output(machine):
-    program = "$mkdir d;cd d;pwd;write f hello;cat f;mul 13 12;"
+    program = "$mkdir d;cd d;pwd;write f hello;cat f;calc 13 * 12;"
     rows, _ = screen(machine, program)
     assert rows == [
         "$ mkdir d",
@@ -27,8 +27,8 @@ def test_interleaved_input_and_output(machine):
 
 
 def test_incomplete_command_stays_at_input_prompt(machine):
-    rows, _ = screen(machine, "$echo hello;add 3")
-    assert rows == ["$ echo hello", "> hello", "$ add 3"]
+    rows, _ = screen(machine, "$echo hello;calc 3")
+    assert rows == ["$ echo hello", "> hello", "$ calc 3"]
 
 
 def test_clear_keeps_the_filesystem_and_restarts_the_terminal(machine):
@@ -120,7 +120,7 @@ def test_help_examples_repeat_and_clear(machine):
     help_rows = [
         "$ help",
         "> Files   ls;write f hi;cat f;",
-        "> Math    mul 13 12;",
+        "> Math    calc 13 + 12 * 2;",
         "> Video   vga;",
         "> Glyph   new A;row 4 .######.;show;",
     ]

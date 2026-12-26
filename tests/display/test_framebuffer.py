@@ -160,7 +160,7 @@ def test_overwrite_and_boundaries(machine):
 
 
 def test_terminal_is_unchanged_until_power_on(machine):
-    assert run(machine, "$mkdir d;cd d;pwd;mul 13 12;") == ("OK | OK | /d | 156", {}, [])
+    assert run(machine, "$mkdir d;cd d;pwd;calc 13 * 12;") == ("OK | OK | /d | 156", {}, [])
     assert run(machine, r"$echo \P;") == (r"\P", {}, [])
 
 

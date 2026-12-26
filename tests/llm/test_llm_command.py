@@ -23,7 +23,7 @@ def reply_ink(run):
 @pytest.mark.parametrize("prompt", ["hi", "Hello, World!", "Q", "Q ", "x" * 35])
 def test_reply_placement_and_compact_advance(machine, answer, prompt):
     expected = answer(prompt)
-    program = f"$echo yo;llm {prompt};add 3 4;"
+    program = f"$echo yo;llm {prompt};calc 3 + 4;"
     run = shape(machine, program)
     assert reply_ink(run) == [
         (f"{INK}dout{ord(c)}.text", (i + 2) * PITCH, -3 * LEADING, 0, 0)

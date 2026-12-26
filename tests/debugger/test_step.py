@@ -107,6 +107,6 @@ def test_step_freezes_pending_video_request(machine, command, row):
     assert after[row + 2] == "PC    0002"
 
 
-@pytest.mark.parametrize("text", ["text; $run p;", "$echo hello;add 3 4;"])
+@pytest.mark.parametrize("text", ["text; $run p;", "$echo hello;calc 3 + 4;"])
 def test_step_ignores_plain_text_and_shell_instructions(machine, text):
     assert shape(stepped(machine, 0), text) == shape(machine, text)

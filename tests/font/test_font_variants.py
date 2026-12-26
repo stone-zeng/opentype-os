@@ -139,13 +139,13 @@ def test_multicharacter_glyph_composition(
     [
         "ordinary text;",
         "$echo hello;",
-        "$add 12 34;sub 3 8;mul 7 9;",
+        "$calc 12 + 34;calc 3 - 8;calc 7 * 9;",
         "$write f hi;cat f;",
         "$echo hello",
-        "$add 3 2;echo hello",
-        "  $  add 3 2 ;  sub 8 5 ;",
+        "$calc 3 + 2;echo hello",
+        "  $  calc 3 + 2 ;  calc 8 - 5 ;",
         "$ write f hi  there  ; cat f ;",
-        '$write e [^YG"u$H;run e;mul 13 12;',
+        '$write e [^YG"u$H;run e;calc 13 * 12;',
     ],
 )
 def test_font_variants_shape_identically(text: str, machine) -> None:
