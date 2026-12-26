@@ -131,7 +131,7 @@ def install_decoder(
         (k, v, w): glyph(f"kv.{k}.{v}.{w}")
         for k in range(1 << KEY_DIM)
         for v in (-1, 1)
-        for w in (1, 2, 4)
+        for w in ((0, 1, 2, 4) if model.version == 2 else (1, 2, 4))
     }
     # Contributions live in a separate namespace because install_sums reserves
     # every glyph below its own prefix for carry and bit stages.
@@ -139,6 +139,8 @@ def install_decoder(
         v: glyph(f"contribution.term.{v}") for v in (-32, -16, -8, -4, -2, -1, 1, 2, 4, 8, 16, 32)
     }
     last = {v: glyph(f"contribution.last.{v}") for v in (-64, -32, -16, -8, -4, 4, 8, 16, 32, 64)}
+    if model.version == 2:
+        last.update({v: glyph(f"contribution.last.{v}") for v in (-2, -1, 1, 2)})
     code_count = 1 << DEC_HEADS
     codes = tuple(glyph(f"code.{i}") for i in range(code_count))
     stages = {}
@@ -182,7 +184,12 @@ def install_decoder(
     for source_glyph, row in rows.items():
         expansion[source_glyph] = [source_glyph, *fields(BOS_INDEX + row, 1)]
         expansion[second[source_glyph]] = [source_glyph, *fields(BOS_INDEX + row, 2)]
-        expansion[latest[source_glyph]] = [source_glyph, prev[row], *fields(BOS_INDEX + row, 4)]
+        weight = 0 if model.version == 2 and row == 0 else 4
+        expansion[latest[source_glyph]] = [
+            source_glyph,
+            prev[row],
+            *fields(BOS_INDEX + row, weight),
+        ]
     assembler.multi(expansion)
 
     # Each head's next slot is DEC_HEADS visible positions to the right.
@@ -203,8 +210,8 @@ def install_decoder(
     contributions = {}
     for (key, value, weight), source in kv.items():
         for q, qglyph in enumerate(query):
-            value_sum = _contribution(key, value, weight, q)
-            contributions[source, qglyph] = (last if weight == 4 else terms)[value_sum]
+            value_sum = _contribution(key, value, weight or 1, q)
+            contributions[source, qglyph] = (last if weight in (0, 4) else terms)[value_sum]
     assembler.add([buildLigatureSubstSubtable(contributions)])
     assembler.multi({q: [] for q in query})
     stages["contributions"] = len(assembler.features["rlig"])
@@ -368,6 +375,8 @@ def install_generator(
 
     terms = (-32, -16, -8, -4, -2, -1, 1, 2, 4, 8, 16, 32)
     last = (-64, -32, -16, -8, -4, 4, 8, 16, 32, 64)
+    if model.version == 2:
+        last = (*last, -2, -1, 1, 2)
 
     def context_half(offset, name):
         """Share work glyphs with identical contributions for every query."""
@@ -464,7 +473,7 @@ def install_generator(
 
     def prepare_step(step):
         # Copy the previous row into each lane and seed that lane with its
-        # step-specific query and weight-four contribution.
+        # step-specific query and latest-source contribution.
         assembler.replay(broadcast_lookup)
         assembler.replay(expand_lookup)
         arrive_map = {}
@@ -474,7 +483,8 @@ def install_generator(
                 source = BOS_INDEX + r
                 key = _binary_code(model.keys[source, h])
                 value = int(model.values[source, h])
-                contribution = _contribution(key, value, 4, q)
+                weight = 1 if step == 0 and model.version == 2 else 4
+                contribution = _contribution(key, value, weight, q)
                 arrive_map[arrived[h][r]] = [
                     field(source, h, recent_key),
                     paired[latest_term, contribution, q],

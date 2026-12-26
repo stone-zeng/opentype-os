@@ -54,11 +54,19 @@ class CompactEncoder:
     values: np.ndarray
     projection: np.ndarray
     residual: np.ndarray
+    version: int = 1
+
+    @property
+    def max_sum(self) -> int:
+        return MAX_SUM if self.version == 1 else 4 * (CONTEXT_SIZE + CHUNK_SIZE)
 
     def __post_init__(self) -> None:
+        if self.version not in (1, 2):
+            raise ValueError("unsupported compact encoder version")
+        sources = SOURCES if self.version == 1 else 3 * CONTEXT_SIZE + CHUNK_SIZE * ASCII_COUNT
         for name, shape, bound in (
-            ("scores", (ASCII_COUNT, SOURCES, HEADS), 1),
-            ("values", (SOURCES, HEADS, VALUE_DIM), 1),
+            ("scores", (ASCII_COUNT, sources, HEADS), 1),
+            ("values", (sources, HEADS, VALUE_DIM), 1),
             ("projection", (HEADS, 3**VALUE_DIM, CONTEXT_SIZE), 2),
             ("residual", (ASCII_COUNT, CONTEXT_SIZE), 2),
         ):
@@ -66,35 +74,51 @@ class CompactEncoder:
             if (
                 data.shape != shape
                 or data.dtype != np.int8
-                or data.min() < -bound
+                or data.min() < (-2 if name == "scores" and self.version == 2 else -bound)
                 or data.max() > bound
             ):
                 raise ValueError(f"invalid compact encoder tensor: {name}")
         if not self.values.all():
             raise ValueError("V must be binary (-1 or +1)")
+        if self.version == 2:
+            q = np.arange(ASCII_COUNT)
+            if (self.scores[q, 3 * CONTEXT_SIZE + (CHUNK_SIZE - 1) * ASCII_COUNT + q] < -1).any():
+                raise ValueError("final query must have nonzero self attention")
 
     @classmethod
     def load(cls, directory: str | Path) -> Self:
         directory = Path(directory)
         with np.load(directory / "encoder.npz", allow_pickle=False) as data:
-            if data["version"].item() != 1:
+            version = int(data["version"].item())
+            if version not in (1, 2):
                 raise ValueError("unsupported compact encoder version")
-            if data["teacher"].item() != sha256(directory / "model.npz"):
+            if (version == 1 or "teacher" in data) and data["teacher"].item() != sha256(
+                directory / "model.npz"
+            ):
                 raise ValueError("encoder and model weights do not match")
-            return cls(data["scores"], data["values"], data["projection"], data["residual"])
+            return cls(
+                data["scores"], data["values"], data["projection"], data["residual"], version
+            )
 
     def step(self, text: str, trits: ArrayLike) -> Chunk:
         """Evaluate one active chunk with its six ordered context keys."""
         ids = tokenizer.encode(text, CHUNK_SIZE)
         if not ids:
             raise ValueError("empty chunks preserve the prior state")
-        context = ASCII_COUNT + context_ids(trits)
+        context = context_ids(trits) + (ASCII_COUNT if self.version == 1 else 0)
         tokens = np.asarray(ids) - tokenizer.FIRST
+        if self.version == 2:
+            tokens = (
+                3 * CONTEXT_SIZE
+                + np.arange(CHUNK_SIZE - len(tokens), CHUNK_SIZE) * ASCII_COUNT
+                + tokens
+            )
         sources = np.concatenate((context, tokens))
-        query = tokens[-1]
+        query = ids[-1] - tokenizer.FIRST
         scores = self.scores[query, sources]
-        weights = 1 << (scores.astype(np.int64) + 1)
-        weights[CONTEXT_SIZE:] *= POSITION_WEIGHTS[-len(tokens) :]
+        weights = np.where(scores == -2, 0, 1 << np.maximum(scores.astype(np.int64) + 1, 0))
+        if self.version == 1:
+            weights[CONTEXT_SIZE:] *= POSITION_WEIGHTS[-len(tokens) :]
         den = weights.sum(axis=0)
         num = (weights[:, :, None] * self.values[sources]).sum(axis=0)
         # Nearest ternary quantization of 2 * attention, with ties toward +infinity.
@@ -128,9 +152,13 @@ READOUT_ROWS = ASCII_COUNT + 1
 DEC_SOURCES = BOS_INDEX + READOUT_ROWS
 
 
-def history_weights(step: int) -> tuple[int, ...]:
+def history_weights(step: int, version: int = 1) -> tuple[int, ...]:
     """Bias attention toward the six context tokens and the two most recent inputs."""
-    return (2,) * CONTEXT_SIZE + (1,) * max(0, step - 1) + ((2, 4) if step else (4,))
+    return (
+        (2,) * CONTEXT_SIZE
+        + (1,) * max(0, step - 1)
+        + ((2, 4) if step else (4 if version == 1 else 1,))
+    )
 
 
 @dataclass(frozen=True)
@@ -148,8 +176,11 @@ class CompactDecoder:
     keys: np.ndarray
     values: np.ndarray
     readout: np.ndarray
+    version: int = 1
 
     def __post_init__(self) -> None:
+        if self.version not in (1, 2):
+            raise ValueError("unsupported compact decoder version")
         for name, shape in (
             ("queries", (MAX_OUTPUT, READOUT_ROWS, DEC_HEADS, KEY_DIM)),
             ("keys", (DEC_SOURCES, DEC_HEADS, KEY_DIM)),
@@ -170,11 +201,14 @@ class CompactDecoder:
     def load(cls, directory: str | Path) -> Self:
         directory = Path(directory)
         with np.load(directory / "decoder.npz", allow_pickle=False) as data:
-            if data["version"].item() != 1:
+            version = int(data["version"].item())
+            if version not in (1, 2):
                 raise ValueError("unsupported compact decoder version")
-            if data["encoder"].item() != sha256(directory / "encoder.npz"):
+            if (version == 1 or "encoder" in data) and data["encoder"].item() != sha256(
+                directory / "encoder.npz"
+            ):
                 raise ValueError("decoder and encoder weights do not match")
-            return cls(data["queries"], data["keys"], data["values"], data["readout"])
+            return cls(data["queries"], data["keys"], data["values"], data["readout"], version)
 
     def step(self, trits: ArrayLike, prefix: str) -> DecodeStep:
         """Attend to the ordered context, BOS and all previous characters."""
@@ -186,7 +220,9 @@ class CompactDecoder:
         scores = (query * self.keys[sources]).sum(axis=-1)
         # Binary four-wide dot products are even. Multiplication by four makes
         # exp2(score / sqrt(4)) integral. Normalization cannot change the sign.
-        weights = (1 << (2 + scores // 2)) * np.array(history_weights(len(tokens)))[:, None]
+        weights = (1 << (2 + scores // 2)) * np.array(history_weights(len(tokens), self.version))[
+            :, None
+        ]
         sums = (weights * self.values[sources]).sum(axis=0)
         code = int((sums >= 0) @ (1 << np.arange(DEC_HEADS)))
         return DecodeStep(sums, code, int(self.readout[rows[-1], code]))

@@ -57,28 +57,36 @@ def _attention_rows(
     """Fuse each Q/K pair into four weight/V patterns, independent of other tokens."""
     context = [g for row in staged.trits for g in row]
     sources: list[tuple[str, int, int | None]] = [
-        (g, ASCII_COUNT + i, None) for i, g in enumerate(context)
+        (g, (ASCII_COUNT if model.version == 1 else 0) + i, None) for i, g in enumerate(context)
     ]
     for position, role in enumerate(roles[:-1]):
-        sources.extend((g, i, position) for i, g in enumerate(role))
+        sources.extend(
+            (
+                g,
+                i if model.version == 1 else 3 * CONTEXT_SIZE + position * ASCII_COUNT + i,
+                position,
+            )
+            for i, g in enumerate(role)
+        )
     bias = [assembler.glyph(f"{prefix}.skip.{i}") for i in range(ASCII_COUNT)]
     patterns = {}
     expansion = {}
     bits = (model.values > 0).astype(int) @ (1 << np.arange(VALUE_DIM))
     for last, terms in enumerate((reduction.term, reduction.last)):
-        for weight in (0, 1, 2, 4, 8):
+        for weight in (0, 1, 2, 4, 8) if model.version == 1 else (0, 1, 2, 4):
             for mask in range(1 << VALUE_DIM) if weight else [0]:
                 key = last, weight, mask
                 glyph = assembler.glyph(f"{prefix}.pattern.{last}.{weight}.{mask}")
                 patterns[key] = glyph
-                # Padding contributes nothing and need not enter the reduction scans.
-                expansion[glyph] = (
-                    [terms[weight if mask & (1 << i) else 0] for i in range(VALUE_DIM)]
-                    + [reduction.last_denom[weight] if last else terms[weight]]
-                    if weight
-                    else []
-                )
-    weights = 1 << (model.scores.astype(np.int64) + 1)
+                # Individual masked heads retain zero slots so the interleaved
+                # reduction rows stay aligned across all four heads.
+                expansion[glyph] = [
+                    terms[weight if mask & (1 << i) else 0] for i in range(VALUE_DIM)
+                ] + [reduction.last_denom[weight] if last else terms[weight]]
+                if not weight and model.version == 1:
+                    expansion[glyph] = []
+    scores = model.scores.astype(np.int64)
+    weights = np.where(scores == -2, 0, 1 << np.maximum(scores + 1, 0))
     keys = [pad, *(g for row in roles[:-1] for g in row)]
     # In a consumed record the keys are contiguous. For an active chunk with
     # zero context, seed each head with the six keys' combined positive mass
@@ -93,17 +101,27 @@ def _attention_rows(
             [assembler.chain(zeros, [(i, reset) for i in range(CONTEXT_SIZE)], ahead=[keys])]
         )
         context.extend((prior, stub))
-        neutral_ids = ASCII_COUNT + context_ids([0] * CONTEXT_SIZE)
+        neutral_ids = (ASCII_COUNT if model.version == 1 else 0) + context_ids([0] * CONTEXT_SIZE)
         neutral = prior, stub, neutral_ids
     rules = []
     for q, query in enumerate(roles[-1]):
-        entries = {pad: [patterns[0, 0, 0]] * HEADS}
-        for glyph, key, pos in [*sources, (query, q, CHUNK_SIZE - 1)]:
+        entries = {pad: [patterns[0, 0, 0]] * HEADS if model.version == 1 else []}
+        query_key = (
+            q if model.version == 1 else 3 * CONTEXT_SIZE + (CHUNK_SIZE - 1) * ASCII_COUNT + q
+        )
+        for glyph, key, pos in [*sources, (query, query_key, CHUNK_SIZE - 1)]:
             row = weights[q, key]
-            if pos is not None:
+            if pos is not None and model.version == 1:
                 row = row * POSITION_WEIGHTS[pos]
             last = glyph == query
-            entries[glyph] = [patterns[last, int(row[h]), int(bits[key, h])] for h in range(HEADS)]
+            entries[glyph] = (
+                [
+                    patterns[last, int(row[h]), int(bits[key, h]) if row[h] else 0]
+                    for h in range(HEADS)
+                ]
+                if row.any()
+                else []
+            )
         entries[query].append(bias[q])
         if neutral is not None:
             prior, stub, neutral_ids = neutral
@@ -161,7 +179,7 @@ def install_encoder(
     trigger and end markers remain. Invalid records are left unchanged.
     """
     staged = stage_chunks(assembler, trigger, end, owned, prefix, consume=consume)
-    reduction = HeadReduction(assembler, prefix)
+    reduction = HeadReduction(assembler, prefix, model.max_sum, 8 if model.version == 1 else 4)
     roles = [
         tuple(assembler.glyph(f"{prefix}.key.{p}.{i}") for i in range(ASCII_COUNT))
         for p in range(CHUNK_SIZE)

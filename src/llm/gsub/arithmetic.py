@@ -27,8 +27,10 @@ def install_sums(
         raise ValueError("prefix must be a nonempty string")
     if set(terms) != {s * n for s in (-1, 1) for n in (1, 2, 4, 8, 16, 32)}:
         raise ValueError("terms must contain signed powers of two from 1 through 32")
-    if set(last) != {s * n for s in (-1, 1) for n in (4, 8, 16, 32, 64)}:
-        raise ValueError("last must contain signed powers of two from 4 through 64")
+    required_last = {s * n for s in (-1, 1) for n in (4, 8, 16, 32, 64)}
+    extra_last = {s * n for s in (-1, 1) for n in (1, 2)}
+    if set(last) not in (required_last, required_last | extra_last):
+        raise ValueError("invalid last contributions")
     check_sources(a, [*terms.values(), *last.values()])
     if any(g.startswith(prefix + ".") for g in a.glyphs):
         raise ValueError("prefix is already in use")
@@ -211,18 +213,20 @@ def install_generator_sums(
 class HeadReduction:
     """Shared integer scans for attention and the final six-coordinate projection."""
 
-    def __init__(self, assembler: Assembler, prefix: str):
+    def __init__(
+        self, assembler: Assembler, prefix: str, max_sum: int = MAX_SUM, max_weight: int = 8
+    ) -> None:
         self.assembler = assembler
 
         def family(name, size):
             return tuple(assembler.glyph(f"{prefix}.{name}.{i}") for i in range(size))
 
-        self.term = family("term", 9)
-        self.last = family("last", 9)
-        self.running = family("sum", MAX_SUM + 1)
-        self.totals = family("total", MAX_SUM + 1)
-        self.last_denom = family("last.denom", 9)
-        self.denoms = family("denom", MAX_SUM + 1)
+        self.term = family("term", max_weight + 1)
+        self.last = family("last", max_weight + 1)
+        self.running = family("sum", max_sum + 1)
+        self.totals = family("total", max_sum + 1)
+        self.last_denom = family("last.denom", max_weight + 1)
+        self.denoms = family("denom", max_sum + 1)
         self.digits = family("digit", 3)
         # Each head emits an 81-entry base-3 intermediate code table.
         self.codes = family("code", 3**VALUE_DIM)
@@ -233,7 +237,7 @@ class HeadReduction:
         self.output = family("output", bound + 1)
         self.bank = []
         # One action per possible carry also implements normalization by that denominator.
-        for offset in range(MAX_SUM + 1):
+        for offset in range(max_sum + 1):
             mapping = {}
             for inputs, results in (
                 (self.term, self.running),
