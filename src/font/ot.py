@@ -97,7 +97,7 @@ class Assembler:
             self.replay(index)
 
     def single(self, mapping: dict[str, str], tag: FeatureTags = None) -> int:
-        key = tuple(mapping.items())
+        key = tuple(sorted(mapping.items()))
         if tag or key not in self.actions:
             self.actions[key] = self.add([buildSingleSubstSubtable(mapping)], tag=tag)
         return self.actions[key]
@@ -150,22 +150,70 @@ class Assembler:
             and len(lookup.SubTable) == 1
             and isinstance(lookup.SubTable[0].ExtSubTable, (ot.SingleSubst, ot.MultipleSubst))
         }
+        local_cache: dict[int, bool] = {}
+        visiting: set[int] = set()
+
+        def _is_local_1to1(k: int) -> bool:
+            if k in local_cache:
+                return local_cache[k]
+            if k in visiting:
+                return False
+            visiting.add(k)
+            lookup = self.lookups[k]
+            result = bool(lookup.SubTable)
+            for st in lookup.SubTable:
+                sub = st.ExtSubTable
+                if isinstance(sub, ot.SingleSubst):
+                    continue
+                elif isinstance(sub, ot.MultipleSubst):
+                    if all(len(seq) == 1 for seq in sub.mapping.values()):
+                        continue
+                elif (
+                    isinstance(sub, ot.ChainContextSubst)
+                    and sub.Format == 3
+                    and len(sub.InputCoverage) == 1
+                    and all(
+                        action.SequenceIndex == 0 and _is_local_1to1(action.LookupListIndex)
+                        for action in sub.SubstLookupRecord
+                    )
+                ):
+                    continue
+                result = False
+                break
+            visiting.remove(k)
+            local_cache[k] = result
+            return result
+
         for lookup in self.lookups:
             for st in lookup.SubTable:
                 rule = st.ExtSubTable
-                touched = set()
-                uncertain = False
-                for action in getattr(rule, "SubstLookupRecord", []):
+                records = getattr(rule, "SubstLookupRecord", [])
+                if not records or not hasattr(rule, "InputCoverage"):
+                    continue
+                possible: list[set[str] | None] = [set(cov.glyphs) for cov in rule.InputCoverage]
+                for action in records:
                     pos, k = action.SequenceIndex, action.LookupListIndex
                     if k in eligible and (
-                        uncertain
-                        or pos in touched
-                        or not all(g in eligible[k] for g in rule.InputCoverage[pos].glyphs)
+                        pos >= len(possible)
+                        or possible[pos] is None
+                        or not possible[pos] <= eligible[k].keys()
                     ):
                         del eligible[k]
-                    touched.add(pos)
-                    if not isinstance(self.lookups[k].SubTable[0].ExtSubTable, ot.SingleSubst):
-                        uncertain = True
+                    target = self.lookups[k]
+                    if (
+                        not target.LookupFlag
+                        and len(target.SubTable) == 1
+                        and isinstance(target.SubTable[0].ExtSubTable, ot.SingleSubst)
+                    ):
+                        mapping = target.SubTable[0].ExtSubTable.mapping
+                        if pos < len(possible) and possible[pos] is not None:
+                            possible[pos] = {mapping.get(g, g) for g in possible[pos]}
+                    elif _is_local_1to1(k):
+                        if pos < len(possible):
+                            possible[pos] = None
+                    else:
+                        for p in range(pos, len(possible)):
+                            possible[p] = None
 
         def size(kind, mapping):
             # Bound coverage and sequence offsets as well as mapping data.
@@ -173,29 +221,32 @@ class Assembler:
                 return 4 * len(mapping)
             return sum(6 + 2 * len(seq) for seq in mapping.values())
 
-        positions, groups, sizes = defaultdict(dict), defaultdict(list), defaultdict(list)
         retained, index = [], {}
-        for old, lookup in enumerate(self.lookups):
-            if old in eligible:
-                mapping = eligible[old]
-                kind = type(lookup.SubTable[0].ExtSubTable)
-                ranks, kind_groups = positions[kind], groups[kind]
-                rank = max(ranks.get(key, 0) for key in mapping)
+        bins: dict[type, list[tuple[int, dict[str, Any], int]]] = defaultdict(list)
+        for kind in (ot.SingleSubst, ot.MultipleSubst):
+            items = [
+                (old, eligible[old])
+                for old in eligible
+                if type(self.lookups[old].SubTable[0].ExtSubTable) is kind
+            ]
+            for old, mapping in sorted(items, key=lambda item: (-len(item[1]), item[0])):
                 mapping_size = size(kind, mapping)
-                while rank < len(kind_groups) and (
-                    sizes[kind][rank] + mapping_size > _SUBTABLE_PAYLOAD_LIMIT
-                ):
-                    rank += 1
-                ranks.update(dict.fromkeys(mapping, rank + 1))
-                if rank == len(kind_groups):
-                    kind_groups.append(len(retained))
-                    sizes[kind].append(0)
-                    retained.append(lookup)
-                sizes[kind][rank] += mapping_size
-                index[old] = kind_groups[rank]
-                shared = retained[index[old]].SubTable[0].ExtSubTable.mapping
-                shared.update(mapping)
-            else:
+                for bin_no, (retained_idx, bin_mapping, bin_size) in enumerate(bins[kind]):
+                    if all(g not in bin_mapping or bin_mapping[g] == v for g, v in mapping.items()):
+                        added = {g: v for g, v in mapping.items() if g not in bin_mapping}
+                        added_size = size(kind, added)
+                        if bin_size + added_size <= _SUBTABLE_PAYLOAD_LIMIT:
+                            bin_mapping.update(added)
+                            bins[kind][bin_no] = (retained_idx, bin_mapping, bin_size + added_size)
+                            index[old] = retained_idx
+                            break
+                else:
+                    retained_idx = len(retained)
+                    retained.append(self.lookups[old])
+                    bins[kind].append((retained_idx, mapping, mapping_size))
+                    index[old] = retained_idx
+        for old, lookup in enumerate(self.lookups):
+            if old not in index:
                 index[old] = len(retained)
                 retained.append(lookup)
         self._remap_lookups(retained, index)
@@ -218,28 +269,72 @@ class Assembler:
                         reachable.add(action.LookupListIndex)
                         pending.append(action.LookupListIndex)
 
-        retained, index, multiples = [], {}, {}
-        for old, lookup in enumerate(self.lookups):
-            if old not in reachable:
-                continue
-            key = None
-            if id(lookup) not in direct and len(lookup.SubTable) == 1:
-                sub = lookup.SubTable[0].ExtSubTable
-                if isinstance(sub, ot.MultipleSubst):
-                    key = (
-                        lookup.LookupFlag,
-                        getattr(lookup, "MarkFilteringSet", None),
-                        tuple(sorted((g, tuple(seq)) for g, seq in sub.mapping.items())),
-                    )
-            if key is not None and key in multiples:
-                index[old] = multiples[key]
-            else:
-                index[old] = len(retained)
-                retained.append(lookup)
-                if key is not None:
-                    multiples[key] = index[old]
-
-        self._remap_lookups(retained, index)
+        while True:
+            retained, index, canonical = [], {}, {}
+            for old, lookup in enumerate(self.lookups):
+                if old not in reachable:
+                    continue
+                key = None
+                if id(lookup) not in direct and lookup.SubTable:
+                    sub = lookup.SubTable[0].ExtSubTable if len(lookup.SubTable) == 1 else None
+                    if isinstance(sub, ot.SingleSubst):
+                        key = (
+                            "single",
+                            lookup.LookupFlag,
+                            getattr(lookup, "MarkFilteringSet", None),
+                            tuple(sorted(sub.mapping.items())),
+                        )
+                    elif isinstance(sub, ot.MultipleSubst):
+                        key = (
+                            "multiple",
+                            lookup.LookupFlag,
+                            getattr(lookup, "MarkFilteringSet", None),
+                            tuple(sorted((g, tuple(seq)) for g, seq in sub.mapping.items())),
+                        )
+                    elif all(
+                        isinstance(st.ExtSubTable, ot.ChainContextSubst)
+                        and st.ExtSubTable.Format == 3
+                        for st in lookup.SubTable
+                    ):
+                        key = (
+                            "chain",
+                            lookup.LookupFlag,
+                            getattr(lookup, "MarkFilteringSet", None),
+                            tuple(
+                                (
+                                    tuple(c.glyphs for c in st.ExtSubTable.BacktrackCoverage),
+                                    tuple(c.glyphs for c in st.ExtSubTable.InputCoverage),
+                                    tuple(c.glyphs for c in st.ExtSubTable.LookAheadCoverage),
+                                    tuple(
+                                        (a.SequenceIndex, a.LookupListIndex)
+                                        for a in st.ExtSubTable.SubstLookupRecord
+                                    ),
+                                )
+                                for st in lookup.SubTable
+                            ),
+                        )
+                if key is not None and key in canonical:
+                    index[old] = canonical[key]
+                else:
+                    index[old] = len(retained)
+                    retained.append(lookup)
+                    if key is not None:
+                        canonical[key] = index[old]
+            before = len(self.lookups)
+            self._remap_lookups(retained, index)
+            if len(retained) == before:
+                break
+            roots = {i for entries in self.features.values() for i in entries}
+            direct = {id(self.lookups[i]) for i in roots}
+            reachable = set(roots)
+            pending = list(roots)
+            while pending:
+                lookup = self.lookups[pending.pop()]
+                for st in lookup.SubTable:
+                    for action in getattr(st.ExtSubTable, "SubstLookupRecord", []):
+                        if action.LookupListIndex not in reachable:
+                            reachable.add(action.LookupListIndex)
+                            pending.append(action.LookupListIndex)
 
     def _remap_lookups(self, retained: list[Any], index: dict[int, int]) -> None:
         """Update feature and nested references once, including shared replays."""

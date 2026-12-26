@@ -195,3 +195,96 @@ def test_post_remaining_counts_unreferenced_names():
     post = pack(">I", 0x20000) + bytes(28) + pack(">3H", 2, 258, 258) + b"\x01a\x01b"
     assert post_name_capacity(post) == 65536 - 258 - 2
     assert post_name_capacity(pack(">I", 0x30000)) is None
+
+
+def test_compact_right_to_left_and_local_1to1_context():
+    assembler = Assembler()
+    multi_expand = assembler.multi({"B": ["C", "D"]}, tag=None)
+    single_a = assembler.single({"A": "Z"}, tag=None)
+    single_b = assembler.single({"D": "C"}, tag=None)
+    local_a = assembler.single({"A": "A"}, tag=None)
+    local_z = assembler.single({"Z": "Z"}, tag=None)
+    local = assembler.add(
+        [assembler.rule("A", local_a), assembler.rule("Z", local_z)],
+        tag=None,
+    )
+    first = assembler.chain(["A", "B"], [(1, multi_expand), (0, single_a)])
+    second = assembler.chain(["A", "D"], [(0, local), (1, single_b)])
+    assembler.add([first, second])
+    assert shape(assembler, "AB AD") == ["Z", "C", "D", "space", "A", "C"]
+    # single_a ({"A": "Z"}) conflicts with local_a ({"A": "A"}), while single_b ({"D": "C"})
+    # and local_z ({"Z": "Z"}) compact into those two SingleSubst bins.
+    assert (
+        sum(
+            type(st.ExtSubTable).__name__ == "SingleSubst"
+            for lookup in assembler.lookups
+            for st in lookup.SubTable
+        )
+        == 2
+    )
+
+
+def test_compact_sequential_single_subst_tracks_image():
+    assembler = Assembler()
+    a_to_b = assembler.single({"A": "B"}, tag=None)
+    b_to_z = assembler.single({"B": "Z"}, tag=None)
+    c_to_d = assembler.single({"C": "D"}, tag=None)
+    assembler.add([assembler.chain(["A"], [(0, a_to_b), (0, b_to_z)])])
+    assembler.add([assembler.rule("C", c_to_d)])
+    assert shape(assembler, "AC") == ["Z", "D"]
+    assert (
+        sum(
+            type(st.ExtSubTable).__name__ == "SingleSubst"
+            for lookup in assembler.lookups
+            for st in lookup.SubTable
+        )
+        == 1
+    )
+
+
+def test_compact_first_fit_reuses_bins_and_shares_agreeing_keys():
+    assembler = Assembler()
+    first = assembler.single({"A": "B"}, tag=None)
+    second = assembler.single({"A": "C", "D": "Z"}, tag=None)
+    third = assembler.single({"D": "B"}, tag=None)
+    agreeing = assembler.single({"A": "B", "C": "Z"}, tag=None)
+    assembler.add([assembler.rule("A", second, ahead=["Z"]), assembler.rule("A", first)])
+    assembler.add([assembler.rule("D", third), assembler.rule(["A", "C"], agreeing)])
+    assert shape(assembler, "AZ AD C") == ["Z", "Z", "space", "B", "B", "space", "Z"]
+    assert (
+        sum(
+            1
+            for lookup in assembler.lookups
+            if any(type(st.ExtSubTable).__name__ == "SingleSubst" for st in lookup.SubTable)
+        )
+        == 2
+    )
+
+
+def test_prune_deduplicates_nested_chains_to_fixed_point():
+    assembler = Assembler()
+    first = assembler.single({"A": "B", "C": "D"}, tag=None)
+    duplicate = assembler.single({"C": "D", "A": "B"}, tag=None)
+    inner_a = assembler.add([assembler.rule("A", first)], tag=None)
+    inner_b = assembler.add([assembler.rule("A", duplicate)], tag=None)
+    chain_a = assembler.add([assembler.rule("A", inner_a)], tag=None)
+    chain_b = assembler.add([assembler.rule("A", inner_b)], tag=None)
+    assembler.add([assembler.rule("A", chain_a), assembler.rule("A", chain_b)])
+    assert shape(assembler, "A") == ["B"]
+    assert (
+        sum(
+            type(st.ExtSubTable).__name__ == "SingleSubst"
+            for lookup in assembler.lookups
+            for st in lookup.SubTable
+        )
+        == 1
+    )
+    # Two pairs of duplicate nested chains collapse to one each, plus the outer lookup.
+    assert (
+        sum(
+            1
+            for lookup in assembler.lookups
+            if any(type(st.ExtSubTable).__name__ == "ChainContextSubst" for st in lookup.SubTable)
+        )
+        == 3
+    )
