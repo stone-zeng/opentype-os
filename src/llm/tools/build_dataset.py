@@ -1,6 +1,6 @@
 """Generate and validate the deterministic OpenType OS LLM dataset.
 
-Run python tools/llm/build_dataset.py or python -m tools.llm.build_dataset.
+Run python -m src.llm.tools.build_dataset.
 Use --spec and --output to select a different specification or output directory.
 """
 
@@ -12,15 +12,17 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from src import ROOT
+
 SPLITS = ("train", "validation", "test")
 MAX_PROMPT = 35
 MAX_RESPONSE = 16
-DEFAULT_DIR = Path(__file__).resolve().parents[2] / "assets" / "llm"
+DEFAULT_DIR = ROOT / "assets" / "llm"
 DEFAULT_SPEC = DEFAULT_DIR / "dataset_spec.json"
 
 
 def norm(text: str) -> str:
-    """Exact normalization matching tools/llm/train.py."""
+    """Exact normalization matching src/llm/tools/train.py."""
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
 
@@ -48,12 +50,7 @@ def is_valid_ascii(text: str, forbid_semicolon: bool = False) -> bool:
 
 
 def is_prime(n: int) -> bool:
-    if n < 2:
-        return False
-    for d in range(2, math.isqrt(n) + 1):
-        if n % d == 0:
-            return False
-    return True
+    return n >= 2 and all(n % d != 0 for d in range(2, math.isqrt(n) + 1))
 
 
 def stable_rank(namespace: str, row: dict) -> bytes:
@@ -491,7 +488,7 @@ def assemble_dataset(spec: dict) -> dict[str, list[dict]]:
         for row in cleaned[split]:
             by_resp[row["response"]].append(row)
         cap = caps[split]
-        for resp, items in sorted(by_resp.items()):
+        for items in by_resp.values():
             if len(items) <= cap:
                 balanced[split].extend(items)
                 continue
@@ -606,9 +603,11 @@ def validate_dataset(datasets: dict[str, list[dict]]) -> dict:
             if set(row.keys()) != {"prompt", "response", "category", "family"}:
                 errors.append(f"{split}[{idx}] bad keys: {row.keys()}")
                 continue
-            for k in ("prompt", "response", "category", "family"):
-                if not isinstance(row[k], str) or not row[k].strip():
-                    errors.append(f"{split}[{idx}] empty/non-str {k}")
+            errors.extend(
+                f"{split}[{idx}] empty/non-str {key}"
+                for key in ("prompt", "response", "category", "family")
+                if not isinstance(row[key], str) or not row[key].strip()
+            )
             p, r, f = row["prompt"], row["response"], row["family"]
             if not (1 <= len(p) <= MAX_PROMPT) or not (1 <= len(r) <= MAX_RESPONSE):
                 errors.append(f"{split}[{idx}] length out of range: {row}")

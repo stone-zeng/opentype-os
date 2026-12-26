@@ -10,8 +10,8 @@ import torch
 
 from src import ROOT
 from src.llm.artifacts import load, sha256
+from src.llm.tools.export import export
 from src.llm.torch_model import TorchConfig, TransformerModel
-from tools.llm.export import export
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def checkpoint(tmp_path):
     return path, config
 
 
-def test_repeated_exports_match_and_load_without_torch(checkpoint, tmp_path):
+def test_repeated_exports_load_no_torch(checkpoint, tmp_path):
     path, config = checkpoint
     a, b = tmp_path / "a", tmp_path / "b"
     export(path, a, tmp_path)
@@ -72,11 +72,11 @@ def test_data_must_match_manifest(checkpoint, tmp_path):
     assert manifest["sha256"]["train.jsonl"]
     (tmp_path / "train.jsonl").write_text(json.dumps({"prompt": "changed"}), encoding="utf-8")
     assert load(output, data_directory=tmp_path)
-    with pytest.raises(ValueError, match="train.jsonl"):
+    with pytest.raises(ValueError, match=r"train.jsonl"):
         load(output, data_directory=tmp_path, verify_data=True)
 
 
-def test_reference_load_and_inference_need_no_torch_import(checkpoint, tmp_path, monkeypatch):
+def test_reference_load_no_torch_import(checkpoint, tmp_path, monkeypatch):
     path, _ = checkpoint
     output = tmp_path / "out"
     export(path, output, tmp_path)
@@ -91,7 +91,7 @@ def test_reference_load_and_inference_need_no_torch_import(checkpoint, tmp_path,
     assert isinstance(load(output, integer=True, data_directory=tmp_path).generate("a")[0], str)
 
 
-def test_export_rejects_checkpoint_trained_on_different_data(checkpoint, tmp_path):
+def test_export_reject_diff_data(checkpoint, tmp_path):
     path, _ = checkpoint
     saved = torch.load(path, weights_only=True)
     saved["provenance"] = {
@@ -106,7 +106,7 @@ def test_export_rejects_checkpoint_trained_on_different_data(checkpoint, tmp_pat
         export(path, tmp_path / "bad", tmp_path)
 
 
-def test_manifest_keeps_summary_and_discards_local_paths(checkpoint, tmp_path):
+def test_manifest_keeps_local_paths(checkpoint, tmp_path):
     path, _ = checkpoint
     saved = torch.load(path, weights_only=True)
     saved["provenance"] = {
@@ -135,7 +135,7 @@ def test_manifest_keeps_summary_and_discards_local_paths(checkpoint, tmp_path):
     assert "private" not in json.dumps(result)
 
 
-def test_export_records_source_manifest_hash_on_resume(checkpoint, tmp_path):
+def test_export_records_hash_resume(checkpoint, tmp_path):
     path, _ = checkpoint
     saved = torch.load(path, weights_only=True)
     saved["provenance"] = {
@@ -148,12 +148,12 @@ def test_export_records_source_manifest_hash_on_resume(checkpoint, tmp_path):
     assert "resume_artifact_manifest" not in result["training_provenance"]
 
 
-def test_export_records_external_dataset_spec_hash(checkpoint, tmp_path):
+def test_export_records_spec_hash(checkpoint, tmp_path):
     path, _ = checkpoint
     spec = tmp_path / "dataset_spec.json"
     spec.write_text(json.dumps({"source": "custom"}) + "\n", encoding="utf-8")
     result = export(path, tmp_path / "out", tmp_path)
     assert result["dataset_spec_sha256"] == sha256(spec)
-    assert result["source_sha256"]["tools/llm/build_dataset.py"] == sha256(
-        ROOT / "tools/llm/build_dataset.py"
+    assert result["source_sha256"]["src/llm/tools/build_dataset.py"] == sha256(
+        ROOT / "src/llm/tools/build_dataset.py"
     )

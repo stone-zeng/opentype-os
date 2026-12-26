@@ -18,8 +18,8 @@ from src.llm.compact import (
     READOUT_ROWS,
     CompactDecoder,
 )
-from tools.llm import train_decoder
-from tools.llm.train_decoder import (
+from src.llm.tools import train_decoder
+from src.llm.tools.train_decoder import (
     evaluate_decoder,
     examples,
     prepare_evaluation,
@@ -42,7 +42,7 @@ def row(prompt, response, category="a", family="family"):
     return {"prompt": prompt, "response": response, "category": category, "family": family}
 
 
-def test_free_generation_metrics_and_caching():
+def test_free_gen_metrics_caching():
     rows = [
         row("a", "abc", "x"),
         row("a", "abc", "x"),
@@ -86,7 +86,7 @@ def test_free_generation_metrics_and_caching():
     assert decoder.calls == [0, 1, 2, 3] * 2
 
 
-def test_frozen_decoder_greedy_and_teacher_forcing_are_distinct():
+def test_freeze_decoder_force_distinct():
     encoder = Encoder({"p": 0})
     rows = [row("p", "ac")]
     trits = encoder.encode("p")
@@ -121,7 +121,7 @@ def test_frozen_decoder_greedy_and_teacher_forcing_are_distinct():
     assert metrics["eos_rate"] == 0
 
 
-def test_training_weights_match_teacher_positions():
+def test_train_weights_positions():
     rows = [row("a", ""), row("b", "ab"), row("c", "x" * MAX_OUTPUT)]
     encoder = Encoder({"a": 0, "b": 1, "c": 2})
     _, steps, _, targets = examples(prepare_evaluation(encoder, rows))
@@ -139,7 +139,7 @@ def test_training_weights_match_teacher_positions():
         training_weights(rows, first_weight=0)
 
 
-def test_selection_uses_validation_macros_then_tiebreakers():
+def test_select_use_macros_tiebreakers():
     base = {
         "category_macro_exact_match": 0.4,
         "answer_macro_exact_match": 0.6,
@@ -152,7 +152,7 @@ def test_selection_uses_validation_macros_then_tiebreakers():
     assert selection_key(base, 0.5) > selection_key(base, 1)
 
 
-def test_training_entrypoint_selects_validation_without_test_data(tmp_path, monkeypatch):
+def test_train_entrypoint_no_test_data(tmp_path, monkeypatch):
     train = [row("train prompt", "a", family="train")]
     valid = [row("validation prompt", "b", family="validation")]
     for name, data in (("train", train), ("validation", valid)):

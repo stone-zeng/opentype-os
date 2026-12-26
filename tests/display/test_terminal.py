@@ -26,28 +26,28 @@ def test_interleaved_input_and_output(machine):
     ]
 
 
-def test_incomplete_command_stays_at_input_prompt(machine):
+def test_incomplete_cmd_input_prompt(machine):
     rows, _ = screen(machine, "$echo hello;calc 3")
     assert rows == ["$ echo hello", "> hello", "$ calc 3"]
 
 
-def test_clear_keeps_the_filesystem_and_restarts_the_terminal(machine):
+def test_clear_keeps_restarts_terminal(machine):
     rows, _ = screen(machine, "$mkdir d;cd d;write f hello;cls;pwd;cat f;")
     assert rows == ["$ pwd", "> /d", "$ cat f", "> hello", "$"]
 
 
-def test_user_bitmap_and_original_letters_share_one_line(machine):
+def test_user_bitmap_letters_share_line(machine):
     rows, bitmaps = screen(machine, f"$glyph A {BITMAP_A};type A\\A!;")
     assert rows == [f"$ glyph A {BITMAP_A}", "> OK", "$ type A\\A!", "> ▣A!", "$"]
     assert bitmaps == {(3, 2): [(i, int(digit, 16)) for i, digit in enumerate(BITMAP_A)]}
 
 
-def test_exit_stops_without_an_extra_prompt(machine):
+def test_exit_stops_no_extra_prompt(machine):
     rows, _ = screen(machine, "$echo before;exit;echo ignored;")
     assert rows == ["$ echo before", "> before", "$ exit"]
 
 
-def test_unaffected_text_and_compact_option(machine):
+def test_plain_text_compact_option(machine):
     plain = shape(machine, "ordinary text;")
     assert not any(name.startswith("tty.") for name, *_ in plain)
     compact = shape(machine, "$echo hello;", {"calt": False})
@@ -56,7 +56,7 @@ def test_unaffected_text_and_compact_option(machine):
     assert any(name == "divider" for name, *_ in compact)
 
 
-def test_video_panel_does_not_overlap_terminal(machine):
+def test_video_panel_overlap_terminal(machine):
     result = shape(machine, "$vga;")
     columns = [(x, y) for name, x, y, *_ in result if name.startswith("chart")]
     assert len(columns) == 256
@@ -81,14 +81,14 @@ def test_startup_and_repeated_clear(machine):
         assert screen(machine, program)[0] == ["$"]
 
 
-def test_shutdown_preserves_only_the_typed_input(machine):
+def test_shutdown_keeps_typed_input(machine):
     text = "$vga;echo $~;bye;ls;"
     result = shape(machine, text)
     assert not any(name.startswith("tty.") for name, *_ in result)
     assert sum(advance for _, _, _, advance, _ in result) == len(text) * PITCH
 
 
-def test_empty_output_differs_from_a_silent_process(machine):
+def test_empty_output_silent_proc(machine):
     assert screen(machine, "$write p H;run p;echo;pwd;")[0] == [
         "$ write p H",
         "> OK",
@@ -101,7 +101,7 @@ def test_empty_output_differs_from_a_silent_process(machine):
     ]
 
 
-def test_program_can_emit_more_than_one_line(machine):
+def test_program_emit_more_than_line(machine):
     rows, _ = screen(machine, "$write p -O#OH;run p;pwd;")
     assert rows == [
         "$ write p -O#OH",
@@ -129,7 +129,7 @@ def test_help_examples_repeat_and_clear(machine):
     assert screen(machine, "$help;cls;help;pwd;")[0] == [*help_rows, "$ pwd", "> /", "$"]
 
 
-def test_long_result_wraps_between_short_results(machine):
+def test_long_result_short_results(machine):
     names = [ch * 8 for ch in "abcde"]
     setup = "".join(f"write {name} A;" for name in names)
     rows, _ = screen(machine, f"${setup}cls;pwd;ls;pwd;")
@@ -139,22 +139,22 @@ def test_long_result_wraps_between_short_results(machine):
     assert rows[5:] == ["$ pwd", "> /", "$"]
 
 
-def test_history_scrolls_without_clearing_files(machine):
+def test_history_scrolls_clearing_files(machine):
     rows, _ = screen(machine, "$write f saved;" + "pwd;" * 7 + "cat f;")
     assert rows == ["$ pwd", "> /"] * 6 + ["$ cat f", "> saved", "$"]
 
 
-def test_history_with_many_lines_keeps_the_live_prompt(machine):
+def test_history_many_keeps_live_prompt(machine):
     rows, _ = screen(machine, "$write p OOOOOOOH;run p;" + "pwd;" * 5)
     assert rows == ["> 00000000"] * 5 + ["$ pwd", "> /"] * 5 + ["$"]
 
 
-def test_excess_input_does_not_overwrite_its_diagnostic(machine):
+def test_excess_input_diagnostic(machine):
     rows, _ = screen(machine, "$echo " + "x" * 50 + ";pwd;")
     assert rows == ["$ echo " + "x" * 41, "> ERR", "$ pwd", "> /", "$"]
 
 
-def test_range_fault_follows_the_failed_command(machine):
+def test_range_fault_follows_failed_cmd(machine):
     result = shape(machine, "$pwd;vga 300 2 5;pwd;")
     assert [(x, y) for name, x, y, *_ in result if name == INK + "invalid"] == [
         (2 * PITCH, -3 * LEADING)
@@ -162,14 +162,14 @@ def test_range_fault_follows_the_failed_command(machine):
     assert not any(name == "invalid" for name, *_ in result)
 
 
-def test_open_pixel_uses_the_same_origin_as_the_chart(machine):
+def test_open_pixel_use_origin_chart(machine):
     result = shape(machine, "$vga 5 5 255;")
     assert [(x, y) for name, x, y, *_ in result if name == "pixel_255"] == [
         (30000 + 5 * 50, 650 - 6 * 50)
     ]
 
 
-def test_multi_page_program_output_leaves_the_last_rows_visible(machine):
+def test_multi_page_last_rows_visible(machine):
     program = "$write p " + "O" * 18 + "H;run p;pwd;"
     rows, _ = screen(machine, program)
     assert rows == ["> 00000000"] * 13 + ["$ pwd", "> /", "$"]

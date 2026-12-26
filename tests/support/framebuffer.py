@@ -1,6 +1,22 @@
 """Helpers for decoding and checking the framebuffer."""
 
-from tests.support.fonts import color_layers, glyph_run
+from collections.abc import Callable, Sequence
+from typing import Protocol, cast
+
+from fontTools.ttLib import TTFont
+
+from tests.support.fonts import GlyphRecord, HBFont, Machine, color_layers, glyph_run
+
+
+class GlyphData(Protocol):
+    def getCoordinates(
+        self, glyf: GlyphTable
+    ) -> tuple[Sequence[tuple[int, int]], Sequence[int], object]: ...
+
+
+class GlyphTable(Protocol):
+    def __getitem__(self, name: str) -> GlyphData: ...
+
 
 WIDTH = HEIGHT = 256
 PITCH = 50
@@ -10,11 +26,16 @@ TILE = 16
 BITMAP = bytes.fromhex("81c02418a5064f01")
 
 
-def shape(font, program):
+def shape(font: HBFont, program: str) -> list[GlyphRecord]:
     return glyph_run(font, program, {"calt": False})
 
 
-def run(machine, program, *, expected_frame=None):
+def run(
+    machine: Machine,
+    program: str,
+    *,
+    expected_frame: Callable[[int, int], int] | None = None,
+) -> tuple[str, dict[tuple[int, int], int], list[str]]:
     """Compare all substitutions and positions before decoding the display."""
     tt, _, mono, color = machine
     result = shape(mono, program)
@@ -56,20 +77,20 @@ def run(machine, program, *, expected_frame=None):
     return "".join(text), pixels, cols
 
 
-def rgb332(code):
+def rgb332(code: int) -> tuple[float, float, float]:
     r, gb = divmod(code, 8 * 4)
     g, b = divmod(gb, 4)
     return r / 7, g / 7, b / 3
 
 
-def foreground(code):
+def foreground(code: int) -> bool:
     """Apply BT.601 at half intensity before rounding RGB332 to CPAL bytes."""
     # Scale the three channels to 0..21 so ties (e.g. code 53) are exact.
     r, g, b = (round(channel * 21) for channel in rgb332(code))
     return 299 * r + 587 * g + 114 * b >= 500 * 21
 
 
-def ink_rows(glyf, name):
+def ink_rows(glyf: GlyphTable, name: str) -> set[int]:
     """Recover painted rows from the rectangles, allowing adjacent runs to merge."""
     coords, ends, _ = glyf[name].getCoordinates(glyf)
     rows = set()
@@ -85,10 +106,13 @@ def ink_rows(glyf, name):
     return rows
 
 
-def check_frame(font, result, expected):
+def check_frame(
+    font: TTFont, result: Sequence[GlyphRecord], expected: Callable[[int, int], int]
+) -> None:
     """Rasterize the positioned COLR outlines, checking for gaps and double draws."""
     layers = color_layers(font)
-    screen = [[None] * WIDTH for _ in range(HEIGHT)]
+    screen: list[list[int | None]] = [[None] * WIDTH for _ in range(HEIGHT)]
+    glyf = cast(GlyphTable, font["glyf"])
     cursor = None
     for gid, _, advance, _, dx, dy in result:
         name = font.getGlyphName(gid)
@@ -98,7 +122,7 @@ def check_frame(font, result, expected):
             x, remainder = divmod(cursor + dx, PITCH)
             for layer in layers.get(name, []):
                 assert not remainder and 0 <= x < WIDTH
-                for bottom in ink_rows(font["glyf"], layer.name):
+                for bottom in ink_rows(glyf, layer.name):
                     y, offset = divmod(6700 - dy - bottom, PITCH)
                     assert not offset and 0 <= y < HEIGHT and screen[y][x] is None
                     screen[y][x] = layer.colorID - PALETTE_START
@@ -107,5 +131,5 @@ def check_frame(font, result, expected):
         assert row == [expected(x, y) for x in range(WIDTH)], f"row {y}"
 
 
-def bit(x, y):
+def bit(x: int, y: int) -> int:
     return 255 if BITMAP[y] & (128 >> x) else 0

@@ -12,12 +12,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from src import ROOT
 from src.llm.artifacts import ARTIFACT_VERSION, sha256
 from src.llm.quant import _EXP_LUT
 from src.llm.reference import _integer
 from src.llm.torch_model import TorchConfig, TransformerModel
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def write_json(path, value):
@@ -136,10 +135,10 @@ def export(checkpoint, directory, data, metrics=None):
         "source_sha256": {
             path: sha256(ROOT / path)
             for path in (
-                "tools/llm/build_dataset.py",
-                "tools/llm/train.py",
-                "tools/llm/export.py",
-                "tools/llm/verify.py",
+                "src/llm/tools/build_dataset.py",
+                "src/llm/tools/train.py",
+                "src/llm/tools/export.py",
+                "src/llm/tools/verify.py",
                 "src/llm/torch_model.py",
                 "src/llm/exact.py",
                 "src/llm/reference.py",

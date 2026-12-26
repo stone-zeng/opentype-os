@@ -91,7 +91,7 @@ def test_qr_color_background_and_advance(machine):
     assert machine[0]["glyf"]["qr.background"].numberOfContours == 0
 
 
-def test_streamed_argument_wraps_and_keeps_the_next_prompt(machine):
+def test_streamed_argument_next_prompt(machine):
     command = "$qr " + "x" * 78
     rows = ["$ qr " + "x" * 43, "  " + "x" * 35]
     assert screen(machine, command)[0] == rows
@@ -99,7 +99,7 @@ def test_streamed_argument_wraps_and_keeps_the_next_prompt(machine):
 
 
 @pytest.mark.parametrize("command", ["qr", "qr ", "qr " + "x" * 79])
-def test_invalid_payload_preserves_previous_symbol(machine, command):
+def test_bad_payload_previous_symbol(machine, command):
     program = f"$qr Hi;{command};pwd;"
     assert screen(machine, program)[0][-4:] == ["> ERR", "$ pwd", "> /", "$"]
     assert modules(machine, program) == REFERENCES["Hi"]
@@ -133,5 +133,5 @@ def test_blit_after_qr_then_reencode(machine):
 
 
 @pytest.mark.parametrize("text", ["$qr Hi", "$qr Hi;bye;", "qr Hi;", "x$qr Hi;"])
-def test_no_symbol_without_completed_active_command(machine, text):
+def test_no_symbol_no_full_active_cmd(machine, text):
     assert modules(machine, text) is None

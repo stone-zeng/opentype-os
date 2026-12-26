@@ -1,6 +1,6 @@
 """Train and evaluate the experimental ternary-context transformer.
 
-Run as python -m tools.llm.train. The test split is evaluated only after the
+Run as python -m src.llm.tools.train. The test split is evaluated only after the
 best validation checkpoint is selected. Pass --resume-artifact assets/llm
 to initialize from the exported weights. Training checkpoints default to build/.
 """
@@ -20,9 +20,8 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from src import ROOT
 from src.llm.torch_model import BOS, EOS, PAD, TorchConfig, TransformerModel
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 class DatasetRow(TypedDict):

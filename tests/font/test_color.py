@@ -39,7 +39,7 @@ def test_color_layers_and_palettes(color_font: TTFont) -> None:
     assert not ({"literal65", "dout65"} & set(color_layers(color_font)))
 
 
-def test_color_glyphs_are_selected_by_shaping(machine) -> None:
+def test_color_glyphs_selected_shaping(machine) -> None:
     _, color_font, _, font = machine
     buffer = shape_buffer(font, "$write p -OH;run p;", {"calt": False})
     selected = [color_font.getGlyphName(info.codepoint) for info in buffer.glyph_infos]

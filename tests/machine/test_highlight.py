@@ -230,7 +230,7 @@ def test_plain_text_has_no_highlight(text: str, machine) -> None:
     assert sum(advance for _, advance in glyphs) == 600 * len(text)
 
 
-def test_leading_spaces_before_prompt_are_preserved(machine) -> None:
+def test_leading_spaces_prompt_kept(machine) -> None:
     glyphs = shaped("  $ echo hi;", machine)
     visible = [(name, advance) for name, advance in glyphs if advance]
     assert visible[:3] == [("literal32", 600), ("literal32", 600), ("prompt", 600)]
@@ -330,7 +330,7 @@ def highlighter():
 
 
 @pytest.mark.parametrize("expression", ["3 * 2", "12 + -3", "+12 - 3", "-7 / 2"])
-def test_calc_expression_characters_are_colored(highlighter, expression):
+def test_calc_expression_chars_colored(highlighter, expression):
     font, colors = highlighter
     glyphs, _ = font.shape_text(f"$calc {expression};")
     # The command prefix and separator retain their own colors.
@@ -338,14 +338,14 @@ def test_calc_expression_characters_are_colored(highlighter, expression):
         assert colors.get(glyph) == (None if char == " " else Color.NUMBER)
 
 
-def test_calc_punctuation_does_not_color_other_numeric_commands(highlighter):
+def test_calc_punct_other_num_cmds(highlighter):
     font, colors = highlighter
     glyphs, _ = font.shape_text("$vga 1 * 2;")
     assert colors.get(glyphs[7]) is None
 
 
 @pytest.mark.parametrize("expression", ["(4 + 2)", "4 % 2"])
-def test_unsupported_calc_punctuation_is_not_colored(highlighter, expression):
+def test_unsupported_calc_not_colored(highlighter, expression):
     font, colors = highlighter
     glyphs, _ = font.shape_text(f"$calc {expression};")
     for char, glyph in zip(expression, glyphs[6:-1], strict=True):

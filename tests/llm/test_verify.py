@@ -6,9 +6,9 @@ from dataclasses import asdict
 import pytest
 import torch
 
+from src.llm.tools import verify
+from src.llm.tools.export import export
 from src.llm.torch_model import TorchConfig, TransformerModel
-from tools.llm import verify
-from tools.llm.export import export
 
 
 @pytest.fixture
@@ -73,7 +73,7 @@ def test_export_comparison_and_cli(assets, tmp_path):
         [
             sys.executable,
             "-m",
-            "tools.llm.verify",
+            "src.llm.tools.verify",
             "--artifacts",
             str(directory),
             "--data",
@@ -90,7 +90,7 @@ def test_export_comparison_and_cli(assets, tmp_path):
     assert json.loads(output.read_text())["splits"]["test"]["overall"]["count"] == 2
 
 
-def test_discrepancy_fails_and_float_difference_is_reported(assets, monkeypatch):
+def test_discrepancy_fails_reported(assets, monkeypatch):
     directory, data = assets
     original = verify.artifacts.load
 
@@ -111,7 +111,7 @@ def test_discrepancy_fails_and_float_difference_is_reported(assets, monkeypatch)
         verify.verify(directory, data, limit_per_category=1)
 
 
-def test_rejects_invalid_inputs_and_hash_tampering(assets):
+def test_reject_bad_hash_tampering(assets):
     directory, data = assets
     with pytest.raises(ValueError, match="positive"):
         verify.verify(directory, data, limit_per_category=0)

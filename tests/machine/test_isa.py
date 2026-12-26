@@ -47,7 +47,7 @@ def test_forward_and_backward_branches() -> None:
     assert program.link() == "J04+|00"
 
 
-def test_compact_branches_share_targets_per_opcode() -> None:
+def test_compact_branches_per_opcode() -> None:
     program = ShellImage()
     program.mark("start")
     program.branch("J", "end")
@@ -91,7 +91,7 @@ def test_patched_compact_branch(machine, label, opcode, target, expected):
         ("check_new", "3", "new A;"),
     ],
 )
-def test_patched_rom_vector_matches_original(machine, label, vector, command):
+def test_patched_rom_match_original(machine, label, vector, command):
     # Writing the same byte forces dynamic decoding of the original instruction.
     shell = assemble()
     offset = shell.code.index(vector, shell.labels[label])

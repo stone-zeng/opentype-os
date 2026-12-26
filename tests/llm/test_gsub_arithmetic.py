@@ -4,7 +4,7 @@ from src.llm.gsub.arithmetic import HeadReduction
 from tests.support.fonts import GSUBFont
 
 
-def test_shared_normalization_both_ties_and_all_reachable_masses():
+def test_shared_normalization_masses():
     assembler = Assembler()
     reduction = HeadReduction(assembler, "llm")
     reduction.attention()
@@ -17,7 +17,7 @@ def test_shared_normalization_both_ties_and_all_reachable_masses():
             assert shape(row) == [reduction.codes[digit * (1 + 3 + 9 + 27)]]
 
 
-def test_head_reduction_attention_and_projection_tables_are_distinct():
+def test_head_reduction_tables_distinct():
     assembler = Assembler()
     reduction = HeadReduction(assembler, "llm")
     assert len(reduction.codes) == 3**4
@@ -27,7 +27,7 @@ def test_head_reduction_attention_and_projection_tables_are_distinct():
     assert len(assembler.features["rlig"]) > 0
 
 
-def test_head_reduction_codes_cover_all_ternary_digits():
+def test_head_reduction_ternary_digits():
     assembler = Assembler()
     reduction = HeadReduction(assembler, "llm")
     assert len(reduction.codes) == len(set(reduction.codes)) == 3**4

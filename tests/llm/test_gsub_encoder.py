@@ -31,7 +31,7 @@ def compact_font():
     return font, model, owned, trit_glyphs
 
 
-def test_compact_encoder_boundaries_and_record_isolation(compact_font):
+def test_compact_encoder_isolation(compact_font):
     font, model, owned, trit_glyphs = compact_font
     assert len(trit_glyphs) == 6
     assert all(len(row) == 3 for row in trit_glyphs)
@@ -83,7 +83,7 @@ def test_compact_encoder_boundaries_and_record_isolation(compact_font):
     assert different > 0
 
 
-def test_consuming_encoder_reuses_neutral_context_across_chunks(compact_font):
+def test_consuming_encoder_chunks(compact_font):
     _, base, _, _ = compact_font
     residual = np.zeros_like(base.residual)
     residual[ord("a") - 32, 0] = 1
@@ -108,7 +108,7 @@ def test_consuming_encoder_reuses_neutral_context_across_chunks(compact_font):
 @pytest.mark.parametrize(
     "text", ["~", "copy a b", "read file", "0123456789abcdefghijklmnopqrstuvwxy"]
 )
-def test_harfbuzz_matches_each_attention_head_and_chunk(compact_font, text):
+def test_harfbuzz_match_attn_head_chunk(compact_font, text):
     font, model, _, trit_glyphs = compact_font
     buf = hb.Buffer()
     buf.add_str(START + text + END)
@@ -160,7 +160,7 @@ def test_harfbuzz_matches_each_attention_head_and_chunk(compact_font, text):
     assert names[-7:-1] == [row[int(v) + 1] for row, v in zip(trit_glyphs, trits, strict=True)]
 
 
-def test_compact_encoder_rejects_invalid_inputs_and_mixed_weights(compact_font, tmp_path):
+def test_compact_encoder_mixed_weights(compact_font, tmp_path):
     _, model, _, _ = compact_font
     for text in ("x" * 36, "é", "\n"):
         with pytest.raises(ValueError):

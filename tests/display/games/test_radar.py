@@ -118,7 +118,7 @@ def visible_contours(tt, name, x, y, center=None):
     return tuple(areas)
 
 
-def test_every_seed_has_a_distinct_playable_target(machine):
+def test_seed_has_playable_target(machine):
     assert len(set(TARGETS)) == len(TARGETS) == 64
     assert target(0) == (190, 94)
     assert len({target(seed) for seed in range(64)}) == 64
@@ -142,7 +142,7 @@ def test_every_seed_has_a_distinct_playable_target(machine):
             assert f"radar.cursor{TARGETS.index(target(seed))}" in positions
 
 
-def test_fireworks_and_rings_for_every_seed(machine):
+def test_fireworks_rings_seed(machine):
     tt = machine[0]
     for seed in range(64):
         x, y = target(seed)
@@ -165,7 +165,7 @@ def test_fireworks_and_rings_for_every_seed(machine):
         assert any(visible_contours(tt, cursor, x + 5, y))
 
 
-def test_treasure_appears_at_the_locked_cursor(machine):
+def test_treasure_appears_locked_cursor(machine):
     x, y = target(0)
     center = (1800 + 36 * x, 5450 - 36 * y)
     for name in ink_names(0):
@@ -183,7 +183,7 @@ def test_fireworks_across_axis_default(machine):
         assert not any(visible_contours(machine[0], names[1], x, yy))
 
 
-def test_signal_across_axis_default_and_extremes(machine):
+def test_signal_across_default_extremes(machine):
     seed = next(n for n in range(64) if target(n)[0] == 130)
     tx, ty = target(seed)
     for x in (0, 50, 80, 102, 118, 125, 126, 128, 130, 134, 135, 142, 158, 180, 210, 255):

@@ -2,21 +2,22 @@
 
 from struct import unpack_from
 
+import pytest
 from fontTools.ttLib import TTFont
 
 from src.font.packing import group_glyph_names, inspect, rom_capacity
 from src.machine import brainfuck
 from src.machine.isa import BASE, SIZE
 from src.machine.shell import assemble
-from tests.support.fonts import MONO_FONT
+from tests.support.fonts import COLOR_FONT, MONO_FONT
 
 
-def test_glyph_name_groups_count_every_name():
+def test_glyph_name_groups_count_name():
     names = [".notdef", "pc_0", "pc_1", "video0_1", "tty.ink", "plain"]
     assert group_glyph_names(names) == {".notdef": 1, "pc": 2, "video": 1, "tty": 1, "plain": 1}
 
 
-def test_source_rom_capacity_matches_linker_boundary():
+def test_source_rom_linker_boundary():
     report = rom_capacity()
     shell = assemble().link()
     bf = brainfuck.assemble().link(len(shell) + 1)
@@ -28,7 +29,7 @@ def test_source_rom_capacity_matches_linker_boundary():
     assert report.remaining_bytes == SIZE - BASE - 1 - len(shell) - 1 - len(bf)
 
 
-def test_gsub_region_accounting_and_glyph_groups():
+def test_gsub_region_glyph_groups():
     report = inspect(MONO_FONT)
     assert report.glyphs <= 59_000
     assert report.gsub_bytes <= 9 * 1024**2
@@ -57,3 +58,13 @@ def test_gsub_region_accounting_and_glyph_groups():
         == report.gsub_bytes
         == len(data)
     )
+
+
+@pytest.mark.parametrize("path", [MONO_FONT, COLOR_FONT], ids=["monochrome", "color"])
+def test_font_capacity(path):
+    report = inspect(path)
+    assert 0 < report.glyphs <= 65535
+    assert report.post_custom_remaining > 0
+    assert 0 < report.lookup_records < report.lookup_indices
+    assert report.referenced_subtables < 16384
+    assert report.reorder_space >= 0

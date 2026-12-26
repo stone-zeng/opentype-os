@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.llm.build_dataset import SPLITS, validate_dataset
+from src.llm.tools.build_dataset import SPLITS, validate_dataset
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "assets" / "llm"
@@ -39,11 +39,12 @@ def test_committed_data_matches_generator(tmp_path):
     subprocess.run(
         [
             sys.executable,
-            str(ROOT / "tools" / "llm" / "build_dataset.py"),
+            "-m",
+            "src.llm.tools.build_dataset",
             "--output",
             str(tmp_path),
         ],
-        cwd=tmp_path,
+        cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,

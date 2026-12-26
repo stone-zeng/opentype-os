@@ -6,11 +6,10 @@ import pytest
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-from tests.support.fonts import COLOR_FONT, MONO_FONT, glyph_run
+from tests.support.fonts import COLOR_FONT, MONO_FONT, font_data, glyph_run
 
 
-def shape(data: bytes, text: str, variations: dict[str, float]) -> list[tuple]:
-    font = hb.Font(hb.Face(data))
+def shape(font: hb.Font, text: str, variations: dict[str, float]) -> list[tuple]:
     font.set_variations(variations)
     return glyph_run(font, text)
 
@@ -56,7 +55,9 @@ def test_woff2_matches_ttf(source) -> None:
         output = BytesIO()
         compressed.save(output)
         decoded = output.getvalue()
-        expected_data = source.read_bytes()
+        expected_data = font_data(source)
+        expected_font = hb.Font(hb.Face(expected_data))
+        decoded_font = hb.Font(hb.Face(decoded))
         for text, variations in (
             ("$echo hello;echo world;", {}),
             ("$echo hello;echo world;", {"HIST": 1}),
@@ -67,12 +68,10 @@ def test_woff2_matches_ttf(source) -> None:
             ("$play pixel;", {"TIME": 250}),
             ("$play vector;", {"TIME": 1000}),
         ):
-            assert shape(decoded, text, variations) == shape(expected_data, text, variations)
+            assert shape(decoded_font, text, variations) == shape(expected_font, text, variations)
 
         gid = original.getGlyphID("radar.cursor0")
         for variations in ({"CURX": 0, "CURY": 0}, {"CURX": 255, "CURY": 255}):
-            expected_font = hb.Font(hb.Face(expected_data))
-            decoded_font = hb.Font(hb.Face(decoded))
             expected_font.set_variations(variations)
             decoded_font.set_variations(variations)
             assert decoded_font.get_glyph_extents(gid) == expected_font.get_glyph_extents(gid)

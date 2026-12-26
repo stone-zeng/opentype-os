@@ -98,7 +98,7 @@ def random_font():
     return model, *compile_model(model)
 
 
-def test_frozen_model_prefix_lengths_and_adjacent_records(frozen):
+def test_freeze_model_adjacent_records(frozen):
     model, program, font, pre_sign, _ = frozen
     records = []
     for length in range(MAX_OUTPUT):
@@ -111,7 +111,7 @@ def test_frozen_model_prefix_lengths_and_adjacent_records(frozen):
     check_sums(program, pre_sign, model, records)
 
 
-def test_all_contexts_and_all_history_lengths(random_font):
+def test_contexts_history_lengths(random_font):
     model, program, font, pre_sign = random_font
     records = []
     for state in range(729):
@@ -122,7 +122,7 @@ def test_all_contexts_and_all_history_lengths(random_font):
     check_sums(program, pre_sign, model, records)
 
 
-def test_zero_sums_use_nonnegative_tie_bit_and_explicit_eos():
+def test_zero_sums_bit_explicit_eos():
     model = random_model(17)
     values = np.ones_like(model.values)
     trits, prefix = (0,) * 6, ""
@@ -144,7 +144,7 @@ def test_zero_sums_use_nonnegative_tie_bit_and_explicit_eos():
     check_records(program, font, eos, [(trits, "")])
 
 
-def test_input_record_is_model_independent(frozen, random_font):
+def test_input_record_model_indep(frozen, random_font):
     _, a, *_ = frozen
     _, b, *_ = random_font
     context = (-1, 0, 1, -1, 0, 1)
@@ -158,7 +158,7 @@ def test_input_record_is_model_independent(frozen, random_font):
     )
 
 
-def test_decoder_validation_and_generation_boundaries(frozen, tmp_path):
+def test_decoder_valid_gen_boundaries(frozen, tmp_path):
     model, program, *_ = frozen
     for trits, prefix in [
         ([0] * 5, ""),
@@ -197,7 +197,7 @@ def test_decoder_validation_and_generation_boundaries(frozen, tmp_path):
     assert full.generate([1] * 6) == "[" * MAX_OUTPUT
 
 
-def test_extreme_positive_and_negative_sums():
+def test_extreme_positive_negative_sums():
     model = random_model(0)
     queries = np.ones_like(model.queries)
     keys = np.ones_like(model.keys)
@@ -212,7 +212,7 @@ def test_extreme_positive_and_negative_sums():
         check_sums(program, pre_sign, constant, records)
 
 
-def test_contributions_fold_readout_and_capacity(frozen):
+def test_contrib_fold_readout_cap(frozen):
     model, program, font, _, contribution = frozen
     capacity = inspect(BytesIO(font.font.face.blob.data))
     assert capacity.lookup_head_bytes <= 1316
@@ -259,7 +259,7 @@ def check_generation(program, font, model, contexts):
     assert font.shape(source) == expected
 
 
-def test_generator_frozen_all_contexts_and_pruning():
+def test_generator_freeze_pruning():
     model = CompactDecoder.load(ROOT / "assets/llm")
     contexts = [tokenizer.state_trits(i) for i in range(729)]
     for prune in (False, True):
@@ -285,7 +285,7 @@ def test_generator_random_weights():
             program.glyphs(invalid)
 
 
-def test_generator_stopping_spaces_and_reachable_rows():
+def test_generator_stopping_reach_rows():
     base = random_model(642)
     contexts = [tokenizer.state_trits(i) for i in range(729)]
     by_code = {}
@@ -332,7 +332,7 @@ def test_generator_stopping_spaces_and_reachable_rows():
         check_generation(program, font, model, [selected[3]] * 13)
 
 
-def test_generator_eos_only_prunes_all_printable_rows():
+def test_generator_eos_printable_rows():
     base = random_model(17)
     model = replace(base, readout=np.full_like(base.readout, tokenizer.EOS))
     program, font = generator_font(model)

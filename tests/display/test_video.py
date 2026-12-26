@@ -81,7 +81,7 @@ def test_bad_play_preserves_screen(machine, arg):
     assert movies(machine, command) == movies(machine, "$play pixel;")
 
 
-def test_calibration_cards_are_independent_of_movie_assets(tmp_path):
+def test_calibration_cards_movie_assets(tmp_path):
     clips = load_clips(tmp_path)
     assert set(clips) == {"p", "v", "b", "n"}
     assert [(key, clip.mode, clip.count) for key, clip in clips.items()] == [
@@ -95,7 +95,7 @@ def test_calibration_cards_are_independent_of_movie_assets(tmp_path):
     assert clips["p"].frame(0) != clips["v"].frame(0)
 
 
-def test_movie_sources_do_not_replace_calibration_cards():
+def test_movie_sources_cards():
     assert CLIPS["p"].count == CLIPS["v"].count == 1
     assert not isinstance(CLIPS["p"].frame, pixel.PixelMovie)
     assert not isinstance(CLIPS["v"].frame, naiwa.NaiwaMovie)
@@ -224,7 +224,7 @@ def test_checkpoint_windows():
     ]
 
 
-def test_empty_timeline_and_malformed_paths():
+def test_empty_timeline_malformed_paths():
     with pytest.raises(ValueError):
         Clip.pixels({}, "", lambda i: [], count=0)
     with pytest.raises(ValueError):
@@ -297,7 +297,7 @@ def test_small_time_selector():
     font.setupGlyphOrder(names)
     font.setupCharacterMap({ord(char): char for char in modes})
     font.setupGlyf({name: TTGlyphPen(None).glyph() for name in names})
-    font.setupHorizontalMetrics({name: (600, 0) for name in names})
+    font.setupHorizontalMetrics(dict.fromkeys(names, (600, 0)))
     font.setupHorizontalHeader(ascent=800, descent=-200)
     font.setupNameTable({"familyName": "Timeline Test", "styleName": "Regular"})
     font.setupOS2()

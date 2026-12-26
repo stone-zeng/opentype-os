@@ -100,7 +100,7 @@ def test_rounding_and_gradients():
         )
 
 
-def test_linear_float_dot_matches_int64_at_bounds_and_rounding():
+def test_linear_float_bounds_rounding():
     layer = torch.nn.Linear(1, 1, bias=False)
     with torch.no_grad():
         layer.weight.fill_(1 / 32)
@@ -143,7 +143,7 @@ def test_constraints_and_eos(monkeypatch):
     assert model.generate(torch.zeros((1, 5), dtype=torch.long)).tolist() == [[3, 3, 3, 3, 2]]
 
 
-def test_intermediate_saturation_rounding_and_int_inputs():
+def test_mid_saturation_int_inputs():
     model, ref = make_models(11)
     layer = model.model.decoder
     with torch.no_grad():
@@ -180,7 +180,7 @@ def test_random_softmax_masks():
     )
 
 
-def test_no_grad_skips_surrogate_and_matches_reference(monkeypatch):
+def test_no_grad_match_reference(monkeypatch):
     model, ref = make_models(14)
     prompt = torch.tensor([[3, 4, 5, 0, 0]])
     tokens = torch.tensor([[1, 3, 4]])

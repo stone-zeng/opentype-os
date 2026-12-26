@@ -170,7 +170,7 @@ def test_bezier_and_integrated_tip(machine, x, y):
         (53279, 0, 146, 20),
     ],
 )
-def test_rim_stops_arrow_without_hairlines(machine, seed, x, y, visible):
+def test_rim_stops_arrow_no_hairlines(machine, seed, x, y, visible):
     tx, ty = target(seed)
     for font in at(machine, x, y)[2:]:
         arc = list(dashes(machine, font, tx, ty))

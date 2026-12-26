@@ -45,7 +45,7 @@ def test_fill_pool_with_saved_copies(machine):
     assert terminal(machine, program) == "OK | " * len(GLYPHS) + "OK"
 
 
-def test_failed_create_and_overwrite_are_atomic(machine):
+def test_failed_create_overwrite_atomic(machine):
     program = FULL_POOL + "write Z x;cat Z;write a 12345678901234567;type a;"
     assert terminal(machine, program) == (
         "OK | " * len(GLYPHS) + f"FULL | NOT FOUND | FULL | [{A}]"
@@ -76,7 +76,7 @@ def test_payload_length_boundary(machine):
     assert terminal(machine, f"$write a 1;write a {text}z;cat a;") == "OK | ERR | 1"
 
 
-def test_repeated_full_file_reads_at_80_characters(machine):
+def test_repeated_file_reads_80_chars(machine):
     payload = "z" * 31
     program = f"$write f {payload};" + "cat f;" * 6 + "ls;"
     assert len(program) == 80
@@ -87,7 +87,7 @@ def test_repeated_full_file_reads_at_80_characters(machine):
 
 
 @pytest.mark.parametrize(("prefix", "reads"), [("mkdir a;", 5), ("mkdir a;mkdir b;", 3)])
-def test_repeated_full_file_reads_after_directory_entries(machine, prefix, reads):
+def test_repeated_file_dir_entries(machine, prefix, reads):
     payload = "z" * 31
     program = f"${prefix}write f {payload};" + "cat f;" * reads
     assert (

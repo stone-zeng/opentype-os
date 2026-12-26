@@ -159,7 +159,7 @@ def test_overwrite_and_boundaries(machine):
     assert run(machine, "$vga 1 2 red;") == ("ERR", {}, [])
 
 
-def test_terminal_is_unchanged_until_power_on(machine):
+def test_terminal_unchanged_until_power(machine):
     assert run(machine, "$mkdir d;cd d;pwd;calc 13 * 12;") == ("OK | OK | /d | 156", {}, [])
     assert run(machine, r"$echo \P;") == (r"\P", {}, [])
 
@@ -197,7 +197,7 @@ def test_overlapping_fills(machine):
     assert run(machine, program, expected_frame=expected)[0] == "OK | OK | OK | OK"
 
 
-def test_full_width_fill_on_colored_background(machine):
+def test_width_fill_colored_background(machine):
     program = "$fill 0 0 255 255 3;fill 0 0 255 127 224;"
     assert run(machine, program, expected_frame=lambda x, y: 224 if y < 128 else 3)[0] == "OK | OK"
 
@@ -222,7 +222,7 @@ def test_dma_and_overlapping_blit(machine, source, target):
 
 
 @pytest.mark.parametrize("height", [1, 3, 15, 16])
-def test_blit_reuses_lanes_through_the_last_column(machine, height):
+def test_blit_reuse_via_last_column(machine, height):
     # The destination starts one column earlier and one row lower. Keep
     # distinct values at the first and last byte across the page boundary.
     text = f"$vga 15 15 13;vga 30 {14 + height} 19;blit 15 15 14 16 16 {height};"
@@ -257,7 +257,7 @@ def test_blit_reuses_lanes_through_the_last_column(machine, height):
         ((40, 14), (40, 10), 8, 8, "rows"),
     ],
 )
-def test_blit_overlap_directions_and_edges(machine, source, target, width, height, pattern):
+def test_blit_overlap_directions_edges(machine, source, target, width, height, pattern):
     sx, sy = source
     tx, ty = target
     initial = {}

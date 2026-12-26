@@ -43,7 +43,7 @@ def test_recolor_preserves_pixels(machine):
 
 
 @pytest.mark.parametrize("bad", ["row 1 .123x...", "row 1 .123...", "pal 1 2"])
-def test_failed_edit_preserves_color_draft(machine, bad):
+def test_failed_edit_keeps_color_draft(machine, bad):
     original = encoded((224, 252, 28), rows(".123#..."))
     program = f"$write A {original};edit A;{bad};save;cat A;"
     assert terminal(machine, program) == "OK | OK | ERR | OK | " + original
@@ -59,7 +59,7 @@ PATTERN = ["".join(".123"[(x + 3 * y) % 4] for x in range(8)) for y in range(8)]
 COLORS = {".": 256, "1": 0, "2": 224, "3": 28}
 
 
-def test_inline_pixels_have_colors_and_positions(machine):
+def test_inline_pixels_colors_positions(machine):
     payload = encoded((0, 224, 28), PATTERN)
     program = f"$write A {payload};cls;type A;"
     result = shape(machine, program)
@@ -88,7 +88,7 @@ def test_inline_pixels_have_colors_and_positions(machine):
 
 
 @pytest.mark.parametrize("view", ["edit A", "show A"])
-def test_preview_pixels_have_colors_and_positions(machine, view):
+def test_preview_pixels_positions(machine, view):
     payload = encoded((0, 224, 28), PATTERN)
     result = shape(machine, f"$write A {payload};{view};")
     tiles = [
@@ -104,7 +104,7 @@ def test_preview_pixels_have_colors_and_positions(machine, view):
     assert next(advance for name, _, _, advance, _ in result if name == "paint.width") == 12800
 
 
-def test_inline_mixes_colored_glyph_and_escaped_letter(machine):
+def test_inline_mixes_escaped_letter(machine):
     payload = encoded((0, 224, 28), PATTERN)
     result = shape(machine, f"$write A {payload};cls;type A\\A A;")
     names = [name for name, *_ in result]
@@ -121,7 +121,7 @@ def test_clear_or_shutdown_removes_paint(machine, tail):
     assert not any(name.startswith(("paint.", "tty.ink.paint.")) for name, *_ in result)
 
 
-def test_malformed_color_file_falls_back_to_literal(machine):
+def test_malformed_color_back_literal(machine):
     payload = encoded((0, 224, 28), PATTERN)[:-1] + "!"
     program = f"$write A {payload};cls;type A;"
     assert screen(machine, program)[0] == ["$ type A", "> A", "$"]
@@ -130,7 +130,7 @@ def test_malformed_color_file_falls_back_to_literal(machine):
     )
 
 
-def test_blank_color_draft_can_be_saved_eight_times(machine):
+def test_blank_color_saved_eight_times(machine):
     program = "$new a;pal 224 252 28;save;" + "".join(f"save {name};" for name in "bcdefgh")
     assert terminal(machine, program) == "OK | " * 9 + "OK"
     visible = shape(machine, program)
@@ -142,13 +142,13 @@ def test_blank_color_draft_can_be_saved_eight_times(machine):
         assert content[16:] == "!E0FC1C" + "A" * 22
 
 
-def test_eight_color_glyphs_fit_in_the_shared_pool(machine):
+def test_eight_color_fit_shared_pool(machine):
     program = "$new a;pal 224 252 28;row 1 12312312;save;"
     program += "".join(f"save {name};" for name in "bcdefghi") + "ls;"
     assert terminal(machine, program) == "OK | " * 11 + "FULL | sh bf a b c d e f g h "
 
 
-def test_recolored_copy_has_its_own_palette(machine):
+def test_recolored_copy_has_own_palette(machine):
     program = "$new A;pal 0 224 28;row 1 123.....;save;pal 3 31 255;save B;cls;type AB;"
     dots = [name for name, *_ in shape(machine, program) if name.startswith("tty.ink.paint.dot")]
     expected = [0, 224, 28] + [256] * 61 + [3, 31, 255] + [256] * 61
@@ -187,7 +187,7 @@ def test_preview_can_be_replaced(machine, tail):
         assert "videoMargin" not in names
 
 
-def test_child_process_can_copy_a_color_glyph(machine):
+def test_child_proc_copy_color_glyph(machine):
     # Unlike the shell, the child reads and writes from RAM after the disk.
     payload = encoded((0, 224, 28), PATTERN)
     program = f"$write A {payload};write B;" + r"write p []{\S]\vH;run p;cat B;"

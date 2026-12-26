@@ -97,10 +97,10 @@ def test_chunk_order_changes_encoder(config):
     assert not torch.allclose(first, signals[0])
 
 
-def test_distillation_uses_active_prefixes_and_freezes_integer_projections():
+def test_distill_use_freeze_int_proj():
     from src.llm.exact import ExactTransformer
-    from tools.llm.distill import Student, examples
-    from tools.llm.train import batch_tensors
+    from src.llm.tools.distill import Student, examples
+    from src.llm.tools.train import batch_tensors
 
     torch.manual_seed(19)
     model = TransformerModel(TorchConfig()).eval()
@@ -133,11 +133,11 @@ def test_distillation_uses_active_prefixes_and_freezes_integer_projections():
     assert all(p.grad is None for p in teacher.parameters())
 
 
-def test_binary_decoder_freezes_causal_prefixes_and_preserves_gradients():
+def test_binary_decoder_keeps_gradients():
     from src import ROOT
     from src.llm import tokenizer
     from src.llm.compact import CompactEncoder
-    from tools.llm.train_decoder import BinaryDecoder, examples, prepare_evaluation
+    from src.llm.tools.train_decoder import BinaryDecoder, examples, prepare_evaluation
 
     torch.manual_seed(27)
     encoder = CompactEncoder.load(ROOT / "assets/llm")
@@ -168,8 +168,8 @@ def test_binary_decoder_freezes_causal_prefixes_and_preserves_gradients():
         assert parameter.grad.abs().sum() > 0
 
 
-def test_full_length_teacher_forcing_includes_eos(config):
-    from tools.llm.train import batch_tensors
+def test_length_teacher_include_eos(config):
+    from src.llm.tools.train import batch_tensors
 
     row = {"prompt": "hello", "response": "12345"}
     _, inputs, targets = batch_tensors([row], config, torch.device("cpu"))
@@ -178,10 +178,10 @@ def test_full_length_teacher_forcing_includes_eos(config):
     assert targets[0, -1].item() == EOS
 
 
-def test_balanced_sampling_and_category_metrics(config):
+def test_balanced_sampling_metrics(config):
     import random
 
-    from tools.llm.train import balanced_order, evaluate
+    from src.llm.tools.train import balanced_order, evaluate
 
     rows = [
         {"prompt": "a", "response": "A", "category": "rare"},
@@ -214,9 +214,9 @@ def test_balanced_sampling_and_category_metrics(config):
     assert metrics["categories"]["rare"]["conflicting_state_rate"] == 1
 
 
-def test_evaluate_generates_once_per_state_across_batches(config):
+def test_evaluate_generates_batches(config):
     from src.llm import tokenizer
-    from tools.llm.train import evaluate
+    from src.llm.tools.train import evaluate
 
     rows = [
         {"prompt": "a", "response": "A", "category": "x"},
@@ -266,9 +266,9 @@ def test_evaluate_generates_once_per_state_across_batches(config):
     assert result["conflicting_states"] == 1
 
 
-def test_evaluate_deduplication_matches_exact_model(config, monkeypatch):
+def test_evaluate_deduplication_model(config, monkeypatch):
     from src.llm.exact import ExactTransformer
-    from tools.llm.train import batch_tensors, evaluate
+    from src.llm.tools.train import batch_tensors, evaluate
 
     with torch.random.fork_rng():
         torch.manual_seed(31)
@@ -306,7 +306,7 @@ def test_dataset_validation_and_hashes(tmp_path):
     import hashlib
     import json
 
-    from tools.llm.train import load_data
+    from src.llm.tools.train import load_data
 
     def write(split, prompt, response, family):
         row = {"prompt": prompt, "response": response, "category": "x", "family": family}
@@ -347,8 +347,8 @@ def test_restore_artifact_and_cli_resume(config, tmp_path, monkeypatch):
 
     from src.llm.artifacts import load
     from src.llm.exact import ExactTransformer
-    from tools.llm.export import export
-    from tools.llm.train import main, restore_artifact
+    from src.llm.tools.export import export
+    from src.llm.tools.train import main, restore_artifact
 
     torch.manual_seed(19)
     original = TransformerModel(config).eval()

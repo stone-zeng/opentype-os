@@ -21,7 +21,7 @@ def reply_ink(run):
 
 
 @pytest.mark.parametrize("prompt", ["hi", "Hello, World!", "Q", "Q ", "x" * 35])
-def test_reply_placement_and_compact_advance(machine, answer, prompt):
+def test_reply_placement_advance(machine, answer, prompt):
     expected = answer(prompt)
     program = f"$echo yo;llm {prompt};calc 3 + 4;"
     run = shape(machine, program)
@@ -58,7 +58,7 @@ def test_prompt_boundaries_and_isolation(machine, answer):
     ]
 
 
-def test_replay_suppression_and_adjacent_requests(machine, answer):
+def test_replay_suppression_requests(machine, answer):
     first, second = "a", "Q"
     program = f"$llm {first};llm {second};"
     first_glyphs = [f"{INK}dout{ord(c)}.text" for c in answer(first)]

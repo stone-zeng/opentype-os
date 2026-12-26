@@ -23,7 +23,7 @@ def test_files_directories_and_parent(machine):
     assert entry(rows, 2).startswith("02 hello   01 F payload")
 
 
-def test_deletion_and_short_name_reuse_hide_stale_header(machine):
+def test_deletion_short_stale_header(machine):
     rows = debug_rows(machine, "$write abcdefgh 12345678;rm abcdefgh;", "ss03")
     assert entry(rows, 1).strip() == "01"
     rows = debug_rows(machine, "$write abcdefgh 12345678;rm abcdefgh;write x hi;", "ss03")
@@ -31,7 +31,7 @@ def test_deletion_and_short_name_reuse_hide_stale_header(machine):
     assert "bcdefgh" not in entry(rows, 1)
 
 
-def test_fragmented_body_uses_logical_bank_order(machine):
+def test_fragmented_body_bank_order(machine):
     rows = debug_rows(machine, "$write a 12;write b 34;rm a;write c abcdefg;", "ss03")
     assert entry(rows, 1).startswith("01 c       00 F abcdefg")
     assert entry(rows, 2).startswith("02 b       00 F 34")
@@ -46,7 +46,7 @@ def test_all_directory_banks(machine):
         assert entry(rows, bank)[14] == "D"
 
 
-def test_sixteen_glyph_files_fill_the_pool(machine):
+def test_sixteen_glyph_files_fill_pool(machine):
     program = (
         "$" + "".join(f"glyph {name} 183C66667E666600;" for name in ascii_letters[:16]) + "ls;"
     )

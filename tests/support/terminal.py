@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from tests.support.fonts import glyph_run, instance
+from tests.support.fonts import Machine, glyph_run, instance
 
 PITCH = 600
 LEADING = 1300
@@ -11,7 +11,11 @@ A = "183C66667E666600"
 B = "7C66667C66667C00"
 
 
-def shape(machine, text, features=None):
+def shape(
+    machine: Machine,
+    text: str,
+    features: dict[str, bool] | None = None,
+) -> list[tuple[str, int, int, int, int]]:
     """Check both faces and keep absolute positions after advancing the pen."""
     tt, _, mono, color = machine
 
@@ -26,12 +30,20 @@ def shape(machine, text, features=None):
     return result
 
 
-def replay(machine, text, position, features=None, step=65):
+def replay(
+    machine: Machine,
+    text: str,
+    position: int,
+    features: dict[str, bool] | None = None,
+    step: int = 65,
+) -> list[tuple[str, int, int, int, int]]:
     """Shape an input prefix at a particular user instruction budget."""
     return shape(instance(machine, HIST=position, STEP=step), text, features)
 
 
-def screen(machine, text):
+def screen(
+    machine: Machine, text: str
+) -> tuple[list[str], dict[tuple[int, int], list[tuple[int, int]]]]:
     """Recover visible rows from the positioned text and bitmap marks."""
     rows = defaultdict(dict)
     bitmaps = defaultdict(list)
@@ -77,7 +89,7 @@ def screen(machine, text):
         assert col not in rows[row], (row, col, source, rows[row])
         rows[row][col] = char
 
-    def row_text(row):
+    def row_text(row: int) -> str:
         if row not in rows:
             return ""
         return "".join(rows[row].get(col, " ") for col in range(max(rows[row]) + 1))
@@ -85,7 +97,7 @@ def screen(machine, text):
     return [row_text(row) for row in range(max(rows, default=-1) + 1)], bitmaps
 
 
-def terminal(machine, program):
+def terminal(machine: Machine, program: str) -> str:
     """Represent each custom character by its bracketed hex bitmap."""
     tt, _, mono, color = machine
     result = glyph_run(mono, program, {"calt": False})
@@ -115,12 +127,12 @@ def terminal(machine, program):
     return "".join(text)
 
 
-def layout(machine, text, view):
+def layout(machine: Machine, text: str, view: str) -> list[tuple[str, int, int, int, int]]:
     """Shape both faces and return the visible, positioned debugger cells."""
     return shape(machine, text, {view: True})
 
 
-def debug_rows(machine, text, view):
+def debug_rows(machine: Machine, text: str, view: str) -> dict[int, str]:
     """Decode positioned character ink, rejecting overlapping debugger cells."""
     rows = {}
     for name, x, y, advance, y_advance in layout(machine, text, view):

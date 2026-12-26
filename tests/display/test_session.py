@@ -17,7 +17,7 @@ def test_cls_leaves_a_live_prompt(machine):
     assert len(visible) == len(program) + 1
 
 
-def test_cls_preserves_directory_and_files(machine):
+def test_cls_keeps_dir_files(machine):
     program = "$mkdir d;cd d;write f hello;  cls  ;pwd;cat f;"
     assert terminal(machine, program) == "/d | hello"
 
@@ -34,17 +34,17 @@ def test_cls_reclaims_all_terminal_cells(machine):
     assert terminal(machine, program) == " | ".join([text] * 7)
 
 
-def test_cls_removes_inline_glyphs_and_preserves_the_draft(machine):
+def test_cls_removes_glyphs_keeps_draft(machine):
     program = f"$glyph A {A};type AA;edit A;set 8 8;cls;type A;dump;"
     assert terminal(machine, program) == f"[{A}] | 183C66667E666601"
 
 
-def test_cls_removes_graphics_and_program_output(machine):
+def test_cls_removes_program_output(machine):
     program = "$write p -OH;run p;vga;vga 2 4 255;cls;echo done;"
     assert fb.run(machine, program) == ("done", {}, [])
 
 
-def test_drawing_after_cls_starts_with_empty_vram(machine):
+def test_drawing_after_empty_vram(machine):
     program = "$fill 0 0 255 255 3;cls;vga 0 0;vga 2 4 255;"
     text, pixels, _ = fb.run(machine, program)
     assert text == "0 | OK"
@@ -94,10 +94,10 @@ def test_shutdown_leaves_only_the_input(machine, program):
     assert visible.count("input_separator") == program.count(";")
 
 
-def test_shutdown_requires_a_complete_command(machine):
+def test_shutdown_needs_full_cmd(machine):
     program = "$echo bye;byes;bye now;echo ok;bye"
     assert fb.run(machine, program)[0] == "bye | ERR | ERR | ok"
 
 
-def test_exit_preserves_output_and_never_reaches_bye(machine):
+def test_exit_keeps_never_reaches_bye(machine):
     assert fb.run(machine, "$echo before;exit;bye;echo after;")[0] == "before"

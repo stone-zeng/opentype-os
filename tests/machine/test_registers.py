@@ -8,7 +8,7 @@ from tests.machine.test_native import run_machine
 from tests.support.terminal import debug_rows, terminal
 
 
-def test_writable_call_and_return_in_child(machine):
+def test_writable_call_return_child(machine):
     # Jump past the subroutine to a call whose return address is 30.
     program = "J0R+~" + "H" * 22 + "&03OH"
     assert len(program) == 32  # The last byte is supplied by implicit EOF.
@@ -40,7 +40,7 @@ def test_disk_access_across_x_page(machine):
 
 
 @pytest.mark.parametrize("offset", [0, 63])
-def test_rom_patch_in_short_final_row_does_not_alias_first_row(machine, offset):
+def test_rom_patch_alias_first_row(machine, offset):
     high = SIZE - 64 + offset
     low = ord(image()[0][offset])
     program = f'[^{addr(high)}"Q$@O^{addr(offset)}@OH'
@@ -48,7 +48,7 @@ def test_rom_patch_in_short_final_row_does_not_alias_first_row(machine, offset):
 
 
 @pytest.mark.parametrize("op", ["]@", "]$", "]%", r"\R", r"\F", r"\L", r"\M"])
-def test_nonzero_page_cannot_address_a_file_or_pixel(machine, op):
+def test_nonzero_page_file_or_pixel(machine, op):
     assert run_machine(f"$write p ^80{op}H;run p;", machine) == "[RANGE] OK"
 
 
@@ -58,12 +58,12 @@ def test_next_checks_the_full_address(machine, start, flag):
     assert rows[5][30:32] == f"{flag:02X}"
 
 
-def test_coordinate_load_clears_previous_page(machine):
+def test_coordinate_load_previous_page(machine):
     assert run_machine(r"$write p ^80_\X\ROH;run p;", machine) == "OK | 00000000"
 
 
 @pytest.mark.parametrize("routine", ["find_glyph", "require_end"])
-def test_rom_call_saves_address_after_encoded_instruction(machine, routine):
+def test_rom_call_after_encoded_instr(machine, routine):
     shell = assemble()
     if routine == "find_glyph":
         # The two-byte call in TYPE currently crosses a 32-byte RET row.
@@ -86,7 +86,7 @@ def test_invalid_branch_address_faults(machine):
     assert run_machine("$write p J0zH;run p;", machine) == "[RANGE] OK"
 
 
-def test_rom_call_and_child_registers_survive_scheduling(machine):
+def test_rom_call_survive_scheduling(machine):
     # A child waits with its own X and return address while ROM runs commands.
     text = "$write p ^80&07H?~;run p;pwd;write q -!H;exec q;"
     result = run_machine(text, machine)
@@ -96,7 +96,7 @@ def test_rom_call_and_child_registers_survive_scheduling(machine):
     assert rows[12][30:34] == "0006"
 
 
-def test_child_memory_and_file_reads_at_80_characters(machine):
+def test_child_memory_reads_80_chars(machine):
     text = '$write p "A._,OH;run p;write note hello big world;cat note;echo memory restored;'
     assert len(text) == 80
     assert terminal(machine, text) == "OK | 00000041 | OK | hello big world | memory restored"

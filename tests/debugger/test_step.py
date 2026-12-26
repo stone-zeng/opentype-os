@@ -13,7 +13,7 @@ def stepped(machine, step, hist=33):
 
 
 @pytest.mark.parametrize(("command", "process", "row"), [("exec", "A", 1), ("run", "B", 7)])
-def test_step_disassembles_before_and_after_fetch(machine, command, process, row):
+def test_step_disassembles_after_fetch(machine, command, process, row):
     text = PROGRAM + f"{command} p;"
     start = debug_rows(stepped(machine, 0), text, "ss04")
     assert start[row] == f"PROCESS {process}   PAUSED"
@@ -32,7 +32,7 @@ def test_step_disassembles_before_and_after_fetch(machine, command, process, row
     assert halted[row + 4] == "LAST  48 HALT"
 
 
-def test_step_exposes_register_ram_and_ipc_writes(machine):
+def test_step_show_ram_ipc_writes(machine):
     text = PROGRAM + "run p;"
     assert debug_rows(stepped(machine, 1), text, "ss01")[1][30:38] == "00000041"
     assert debug_rows(stepped(machine, 1), text, "ss02")[8][4:6] == "00"
@@ -43,7 +43,7 @@ def test_step_exposes_register_ram_and_ipc_writes(machine):
     assert debug_rows(stepped(machine, 5), text, "ss05")[6][12:] == "00000042  FULL"
 
 
-def test_step_counts_blocked_receive_and_retry_across_processes(machine):
+def test_step_counts_retry_across_procs(machine):
     text = "$write p ++?H;run p;write q -!H;exec q;"
     blocked = debug_rows(stepped(machine, 3), text, "ss04")
     assert blocked[7] == "PROCESS B   WAIT RECV"
@@ -59,14 +59,14 @@ def test_step_counts_blocked_receive_and_retry_across_processes(machine):
     assert debug_rows(stepped(machine, 8), text, "ss05")[3] == "PROCESS B   HALT"
 
 
-def test_step_freezes_the_shell_after_child_halt(machine):
+def test_step_freeze_after_child_halt(machine):
     text = PROGRAM + "run p;write f hi;"
     assert debug_rows(stepped(machine, 6), text, "ss03")[2][:24].strip() == "02"
     assert debug_rows(stepped(machine, 7), text, "ss03")[2].startswith("02 f       00 F hi")
     assert shape(stepped(machine, 65), text) == shape(machine, text)
 
 
-def test_history_limits_input_before_stepping(machine):
+def test_history_limits_before_stepping(machine):
     text = PROGRAM + "run p;write f hi;"
     assert debug_rows(stepped(machine, 1, 1), text, "ss04") == debug_rows(machine, PROGRAM, "ss04")
     paused = debug_rows(stepped(machine, 1, 2), text, "ss04")
@@ -75,7 +75,7 @@ def test_history_limits_input_before_stepping(machine):
     assert shape(stepped(machine, 1, 2), text) == shape(stepped(machine, 1), PROGRAM + "run p;")
 
 
-def test_replay_preserves_literal_dollar_and_return_opcode(machine):
+def test_replay_keeps_return_opcode(machine):
     text = '$write p &05EH"$~;run p;echo later;'
     paused = stepped(machine, 2, 2)
     assert debug_rows(paused, text, "ss01")[1][30:38] == "00000024"
@@ -83,7 +83,7 @@ def test_replay_preserves_literal_dollar_and_return_opcode(machine):
     assert debug_rows(stepped(machine, 3, 2), text, "ss04")[9] == "PC    0003"
 
 
-def test_step_64_pauses_before_the_watchdog(machine):
+def test_step_64_pauses_before_watchdog(machine):
     # HarfBuzz sets its work limit from the input length. HIST excludes the
     # padding so the child runs alone after the shell waits for input.
     text = "$write p +0;run p;".ljust(128)
@@ -96,7 +96,7 @@ def test_step_64_pauses_before_the_watchdog(machine):
 
 
 @pytest.mark.parametrize(("command", "row"), [("exec", 1), ("run", 7)])
-def test_step_freezes_pending_video_request(machine, command, row):
+def test_step_freeze_video_request(machine, command, row):
     text = rf"$write p \GH;{command} p;"
     before = debug_rows(stepped(machine, 1), text, "ss04")
     assert before[row].endswith("WAIT VIDEO")
@@ -108,5 +108,5 @@ def test_step_freezes_pending_video_request(machine, command, row):
 
 
 @pytest.mark.parametrize("text", ["text; $run p;", "$echo hello;calc 3 + 4;"])
-def test_step_ignores_plain_text_and_shell_instructions(machine, text):
+def test_step_ignores_text_shell_instr(machine, text):
     assert shape(stepped(machine, 0), text) == shape(machine, text)

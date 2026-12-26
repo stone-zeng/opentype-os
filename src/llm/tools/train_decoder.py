@@ -27,9 +27,9 @@ from src.llm.compact import (
     context_ids,
     history_weights,
 )
-from tools.llm.distill import ste
-from tools.llm.export import write_json, write_npz
-from tools.llm.train import load_data, restore_artifact
+from src.llm.tools.distill import ste
+from src.llm.tools.export import write_json, write_npz
+from src.llm.tools.train import load_data, restore_artifact
 
 
 def binary(x):

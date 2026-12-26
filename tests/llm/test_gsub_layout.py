@@ -17,7 +17,7 @@ def make_assembler():
     return assembler
 
 
-def test_check_sources_requires_distinct_registered_nonempty_glyphs():
+def test_check_sources_nonempty_glyphs():
     assembler = make_assembler()
     check_sources(assembler, ["start", "end", ASCII["A"]])
     for names in (
@@ -31,7 +31,7 @@ def test_check_sources_requires_distinct_registered_nonempty_glyphs():
             check_sources(assembler, names)
 
 
-def test_stage_chunks_stages_context_tokens_and_stop():
+def test_stage_chunks_tokens_stop():
     assembler = make_assembler()
     staged = stage_chunks(assembler, "start", "end", ASCII, "llm")
     assert len(staged.tokens) == len(ASCII)
@@ -44,7 +44,7 @@ def test_stage_chunks_stages_context_tokens_and_stop():
     assert shaped[-1] == staged.stop
 
 
-def test_stage_chunks_consumes_sources_when_requested():
+def test_stage_chunks_when_requested():
     assembler = make_assembler()
     staged = stage_chunks(assembler, "start", "end", ASCII, "llm", consume=True)
     assert staged.saved == {}
@@ -59,7 +59,7 @@ def test_stage_chunks_consumes_sources_when_requested():
 @pytest.mark.parametrize(
     "source", [["start", "end"], ["start", ASCII["A"]], ["start", ASCII["A"], "other", "end"]]
 )
-def test_stage_chunks_leaves_incomplete_records_untouched(source):
+def test_stage_chunks_records_untouched(source):
     assembler = make_assembler()
     stage_chunks(assembler, "start", "end", ASCII, "llm")
     shaped = GSUBFont(assembler).shape(source)
@@ -69,7 +69,7 @@ def test_stage_chunks_leaves_incomplete_records_untouched(source):
         assert shaped[-1] == "llm.stop"
 
 
-def test_compact_intermediate_codes_keep_capacity_and_position_trits():
+def test_compact_mid_cap_position_trits():
     assembler = make_assembler()
     staged = stage_chunks(assembler, "start", "end", ASCII, "llm")
     reduction = HeadReduction(assembler, "llm")
@@ -80,7 +80,7 @@ def test_compact_intermediate_codes_keep_capacity_and_position_trits():
         assert shape([*digits, staged.stop]) == [*digits, "end"]
 
 
-def test_stage_chunks_rejects_invalid_owned_mapping():
+def test_stage_chunks_bad_owned_mapping():
     assembler = make_assembler()
     with pytest.raises(ValueError):
         stage_chunks(assembler, "start", "end", {**ASCII, "A": ASCII["B"]}, "llm")

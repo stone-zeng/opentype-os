@@ -27,7 +27,7 @@ def test_pixel_coordinates_and_clear(machine):
     assert terminal(machine, program) == "OK | " * 5 + "0008000000000001"
 
 
-def test_type_reads_the_saved_version_until_save(machine):
+def test_type_reads_version_until_save(machine):
     program = f"$glyph A {A};edit A;row 5 ........;type A;save;type A;"
     assert terminal(machine, program) == f"OK | OK | OK | [{A}] | OK | [183C666600666600]"
 
@@ -49,7 +49,7 @@ def test_child_has_its_own_draft(machine):
     assert terminal(machine, program) == "OK | OK | OK | 8000000000000000"
 
 
-def test_escape_uses_the_original_for_one_character(machine):
+def test_escape_use_original_char(machine):
     program = r"$new A;row 1 ########;save;type A\A A!;"
     bitmap = "[FF00000000000000]"
     assert terminal(machine, program) == f"OK | OK | OK | {bitmap}A {bitmap}!"

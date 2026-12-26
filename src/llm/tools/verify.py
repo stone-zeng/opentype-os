@@ -8,11 +8,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from src import ROOT
 from src.llm import artifacts, tokenizer
 from src.llm.exact import ExactTransformer
-from tools.llm.train import batch_tensors, load_data, restore_artifact
-
-ROOT = Path(__file__).resolve().parents[2]
+from src.llm.tools.train import batch_tensors, load_data, restore_artifact
 
 
 def stratify(rows, limit):

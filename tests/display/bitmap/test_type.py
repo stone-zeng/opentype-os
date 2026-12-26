@@ -17,7 +17,7 @@ def test_repeat_and_fallback(machine):
 
 
 @pytest.mark.parametrize("start", ["run", "exec"])
-def test_terminal_transfer_from_user_program(machine, start):
+def test_terminal_transfer_user_program(machine, start):
     # Select disk bank 1 and send it directly to the terminal.
     program = rf"$glyph A {A};write p []\TH;{start} p;"
     assert terminal(machine, program) == f"OK | OK | [{A}]"
@@ -48,12 +48,12 @@ def test_half_row_outlines(machine):
                     assert font["hmtx"][name][1] == min(coords)[0]
 
 
-def test_redefinition_takes_effect_at_print_time(machine):
+def test_redef_takes_effect_print_time(machine):
     program = f"$glyph A {A};type A;glyph A {B};type A;rm A;type A;"
     assert terminal(machine, program) == f"OK | [{A}] | OK | [{B}] | OK | A"
 
 
-def test_current_directory_and_all_file_slots(machine):
+def test_current_dir_file_slots(machine):
     program = f"$glyph A {A};mkdir d;cd d;type A;glyph A {B};type A;cd /;type A;"
     assert terminal(machine, program) == f"OK | OK | OK | A | OK | [{B}] | OK | [{A}]"
 
@@ -69,7 +69,7 @@ def test_only_one_character_per_file(machine):
     assert terminal(machine, program) == "ERR | OK | OK | AB"
 
 
-def test_type_checks_ordinary_file_contents(machine):
+def test_type_checks_file_contents(machine):
     program = f"$write A {A}0;write B {B[:-1]}Z;write C 0000000000000000;type ABC;"
     assert terminal(machine, program) == "OK | OK | OK | AB[0000000000000000]"
 

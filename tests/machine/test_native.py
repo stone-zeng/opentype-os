@@ -55,7 +55,7 @@ def test_native_execution(text: str, expected: str, machine) -> None:
     assert run_machine(text, machine) == expected
 
 
-def test_each_shaping_run_starts_from_initial_disk(machine) -> None:
+def test_shaping_run_initial_disk(machine) -> None:
     assert run_machine("$write f hi;cat f;", machine) == "OK | hi"
     assert run_machine("$cat f;", machine) == "NOT FOUND"
 
@@ -82,7 +82,7 @@ def test_llm_command_without_model(machine) -> None:
         "pwd",
     ],
 )
-def test_plain_text_does_not_start_machine(text: str, machine) -> None:
+def test_plain_text_not_start_machine(text: str, machine) -> None:
     mono, _, font, _ = machine
     glyph_order = mono.getGlyphOrder()
     buffer = shape_buffer(font, text)
@@ -141,7 +141,7 @@ def test_unsigned_division_instruction(machine, program, expected) -> None:
     assert run_machine(f"$write p {program};run p;", machine) == "OK | " + expected
 
 
-def test_arithmetic_against_integer_reference(machine) -> None:
+def test_arithmetic_against_reference(machine) -> None:
     import random
 
     random_source = random.Random(42)
@@ -158,20 +158,20 @@ def test_arithmetic_against_integer_reference(machine) -> None:
             assert run_machine(f"$calc {a} / {b};", machine) == str(quotient)
 
 
-def test_program_can_modify_shell_dispatch(machine) -> None:
+def test_program_modify_shell_dispatch(machine) -> None:
     shell = assemble()
     operand = shell.code.index("=s", shell.labels["prefix_l"]) + 1
     text = f'$write e [^{addr(BASE + operand)}"l$H;run e;ls;ll;'
     assert run_machine(text, machine) == "OK | ERR | sh bf e "
 
 
-def test_program_can_modify_shell_multiplication(machine) -> None:
+def test_program_modify_multiplication(machine) -> None:
     offset = assemble().labels["multiply"]
     text = f'$write e [^{addr(BASE + offset)}"u$H;run e;calc 13 * 12;'
     assert run_machine(text, machine) == "OK | 25"
 
 
-def test_program_can_access_extended_disk_address(machine) -> None:
+def test_program_access_disk_address(machine) -> None:
     assert run_machine('$write p [^eM"Q$@OH;run p;', machine) == "OK | 00000051"
 
 
@@ -216,7 +216,7 @@ def test_spaces_around_command_delimiters(text: str, expected: str, machine) -> 
 
 
 @pytest.mark.parametrize("prefix", ["é", "\t", "🙂"])
-def test_unmapped_prefix_does_not_start_machine(prefix: str, machine) -> None:
+def test_unmapped_prefix_start_machine(prefix: str, machine) -> None:
     mono, _, font, _ = machine
     glyph_order = mono.getGlyphOrder()
     buffer = shape_buffer(font, prefix + "$echo hi;")
@@ -228,7 +228,7 @@ def test_ram_stores_full_bytes(machine) -> None:
     assert run_machine("$write p -O._,OH;run p;", machine) == ("OK | FFFFFFFF | 000000FF")
 
 
-def test_shared_scratch_across_processes_blit_and_qr(machine) -> None:
+def test_shared_scratch_procs_blit_qr(machine) -> None:
     # Arithmetic and display operations reuse the same scratch lanes.
     prefix = (
         "$write p ++W_+++*OH;run p;calc 123 * 45;calc -2147483648 / -3;"
@@ -248,7 +248,7 @@ def test_shared_scratch_across_processes_blit_and_qr(machine) -> None:
     assert not any(entry[0].startswith(("transfer", "arith_")) for entry in result)
 
 
-def test_cpu_arithmetic_reuses_display_scratch_glyphs(machine) -> None:
+def test_cpu_arithmetic_scratch_glyphs(machine) -> None:
     names = set(machine[0].getGlyphOrder())
     assert not any(name.startswith("arith_") for name in names)
     assert all(f"transfer{lane}_{value}" in names for lane in range(16) for value in range(256))

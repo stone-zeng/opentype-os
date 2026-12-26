@@ -21,7 +21,7 @@ def test_history_restores_draft_previews(machine, text):
 
 
 @pytest.mark.parametrize("view", ["ss01", "ss02", "ss03", "ss04", "ss05"])
-def test_history_restores_debugger_before_next_command(machine, view):
+def test_history_restores_next_cmd(machine, view):
     prefix = "$write p ++?H;run p;"
     features = {view: True}
     assert replay(machine, prefix + "ls;", 2, features) == shape(machine, prefix, features)

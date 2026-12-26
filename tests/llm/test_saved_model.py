@@ -6,13 +6,13 @@ import numpy as np
 import torch
 
 from src.llm.exact import ExactTransformer
-from tools.llm.train import batch_tensors, load_data
-from tools.llm.verify import load_models
+from src.llm.tools.train import batch_tensors, load_data
+from src.llm.tools.verify import load_models
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_exported_model_matches_integer_reference():
+def test_exported_model_int_reference():
     directory = ROOT / "assets" / "llm"
     base, reference = load_models(directory, directory)
     model = ExactTransformer(base).eval()

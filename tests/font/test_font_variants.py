@@ -5,8 +5,7 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-from src.font.packing import inspect
-from tests.support.fonts import BUILD, COLOR_FONT, MONO_FONT, color_layers, glyph_run
+from tests.support.fonts import BUILD, color_layers, glyph_run
 
 SOURCE_FONT = BUILD.parent / "assets" / "GeistMono-Regular.ttf"
 BOLD_FONT = BUILD.parent / "assets" / "GeistMono-Bold.ttf"
@@ -28,16 +27,6 @@ def test_font_tables_and_metrics(fonts: tuple[TTFont, TTFont]) -> None:
     assert mono["hmtx"].metrics == color["hmtx"].metrics
 
 
-@pytest.mark.parametrize("path", [MONO_FONT, COLOR_FONT])
-def test_font_capacity(path):
-    result = inspect(path)
-    assert 0 < result.glyphs <= 65535
-    assert result.post_custom_remaining > 0
-    assert 0 < result.lookup_records < result.lookup_indices
-    assert result.referenced_subtables < 16384
-    assert result.reorder_space >= 0
-
-
 def test_variation_axes(fonts):
     expected = [
         ("HIST", 33, 33),
@@ -56,7 +45,7 @@ def test_variation_axes(fonts):
             assert font["name"].getDebugName(record.AxisNameID)
 
 
-def test_visible_ascii_uses_geist_mono_outlines(fonts: tuple[TTFont, TTFont]) -> None:
+def test_visible_ascii_mono_outlines(fonts: tuple[TTFont, TTFont]) -> None:
     """Check every printable ASCII outline, including composite source glyphs."""
     with TTFont(SOURCE_FONT) as source:
         assert source["head"].unitsPerEm == 1000  # type: ignore
@@ -78,7 +67,7 @@ def test_visible_ascii_uses_geist_mono_outlines(fonts: tuple[TTFont, TTFont]) ->
                     assert outline(font, name) == expected, chr(codepoint)
 
 
-def test_command_glyphs_use_geist_mono_bold(fonts: tuple[TTFont, TTFont]) -> None:
+def test_cmd_glyphs_use_geist_mono_bold(fonts: tuple[TTFont, TTFont]) -> None:
     mono, color = fonts
     command_names = [name for name in mono.getGlyphOrder() if name.startswith("command_")]
     assert command_names

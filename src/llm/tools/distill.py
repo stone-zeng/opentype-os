@@ -24,8 +24,8 @@ from src.llm.compact import (
 )
 from src.llm.exact import ExactTransformer
 from src.llm.tokenizer import FIRST
-from tools.llm.export import write_npz
-from tools.llm.train import batch_tensors, load_data, restore_artifact
+from src.llm.tools.export import write_npz
+from src.llm.tools.train import batch_tensors, load_data, restore_artifact
 
 
 def ste(raw, discrete):

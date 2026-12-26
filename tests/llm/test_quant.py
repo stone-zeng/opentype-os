@@ -6,7 +6,7 @@ import pytest
 from src.llm.quant import div_round, linear, quantize, rmsnorm, softmax
 
 
-def test_div_round_ties_broadcast_and_extremes():
+def test_div_round_broadcast_extremes():
     np.testing.assert_array_equal(
         div_round(np.array([[-5], [-3], [-1], [0], [1], [3], [5]]), [2, 3]),
         [[-3, -2], [-2, -1], [-1, 0], [0, 0], [1, 0], [2, 1], [3, 2]],
@@ -33,7 +33,7 @@ def test_quantize_rounding_and_saturation():
         quantize([0], bits=32)
 
 
-def test_linear_rounding_bias_batches_and_saturation():
+def test_linear_rounding_saturation():
     x = np.array([[[1, -1], [127, 127]]], dtype=np.int8)
     w = np.array([[64, 32767], [0, 32767]], dtype=np.int16)
     actual = linear(x, w, b=[-1, 100])
@@ -68,7 +68,7 @@ def test_rmsnorm_exact_and_large_integers():
         rmsnorm([1], eps=-1)
 
 
-def test_softmax_sum_masks_remainders_and_shift():
+def test_softmax_sum_remainders_shift():
     np.testing.assert_array_equal(softmax([0, 0, 0]), [43, 43, 42])
     scores = np.array([[0, 128, -128], [1000, 1128, 872]])
     np.testing.assert_array_equal(softmax(scores)[0], softmax(scores)[1])

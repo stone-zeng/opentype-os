@@ -14,7 +14,7 @@ VIEWS = ("ss01", "ss02", "ss03", "ss04", "ss05")
 
 
 @pytest.mark.parametrize("view", VIEWS)
-def test_plain_text_never_starts_a_debugger(machine, view):
+def test_plain_text_starts_debugger(machine, view):
     text = "ordinary text;"
     assert layout(machine, text, view) == shape(machine, text)
 
@@ -31,7 +31,7 @@ def test_shutdown_removes_the_debugger(machine, view):
         assert layout(machine, text, view) == shape(machine, text)
 
 
-def test_ram_snapshot_shows_two_processes_and_all_forty_bytes(machine):
+def test_ram_snap_procs_forty_bytes(machine):
     rows = debug_rows(machine, '$write p "Z.H;run p;', "ss02")
     assert rows[0] == "PROCESS A RAM"
     assert rows[7] == "PROCESS B RAM"
@@ -50,7 +50,7 @@ def test_ram_snapshot_shows_two_processes_and_all_forty_bytes(machine):
     assert rows[8][30] == "Z"
 
 
-def test_ram_snapshot_hex_and_ascii_reflect_shell_input(machine):
+def test_ram_snap_reflect_shell_input(machine):
     rows = debug_rows(machine, "$write f hello;", "ss02")
     assert rows[1][4:27] == "77 72 69 74 65 20 66 00"
     assert rows[1][30:38] == "write f."
@@ -58,7 +58,7 @@ def test_ram_snapshot_hex_and_ascii_reflect_shell_input(machine):
     assert rows[2][30:35] == "hello"
 
 
-def test_ram_snapshot_after_long_output_or_a_full_storage_pool(machine):
+def test_ram_snap_or_storage_pool(machine):
     full_pool = "$new a;save;" + "".join(f"save {name};" for name in "bcdefghijklmnop")
     for program in ("$pwd;help;pwd;", full_pool):
         rows = debug_rows(machine, program, "ss02")
@@ -67,7 +67,7 @@ def test_ram_snapshot_after_long_output_or_a_full_storage_pool(machine):
 
 
 @pytest.mark.parametrize("view", VIEWS)
-def test_debugger_replaces_terminal_and_framebuffer(machine, view):
+def test_debugger_replaces_framebuffer(machine, view):
     result = layout(machine, "$vga;vga 5 5 255;", view)
     assert any(name.startswith("tty.ink.debug.") for name, *_ in result)
     assert sum(advance for _, _, _, advance, _ in result) == 48 * tty.PITCH
@@ -77,7 +77,7 @@ def test_debugger_replaces_terminal_and_framebuffer(machine, view):
     )
 
 
-def test_simultaneously_enabled_views_do_not_overlap(machine):
+def test_simul_enabled_do_not_overlap(machine):
     text = "$write p ++?H;run p;"
     combined = shape(machine, text, dict.fromkeys(VIEWS, True))
     combined_ink = [(name, x, y) for name, x, y, *_ in combined if name.startswith("tty.ink.")]
@@ -96,13 +96,13 @@ def test_simultaneously_enabled_views_do_not_overlap(machine):
         assert pair_ink == single_inks[VIEWS.index(higher)]
 
 
-def test_child_ram_with_shared_memory_and_mailbox_activity(machine):
+def test_child_ram_mailbox_activity(machine):
     rows = debug_rows(machine, '$write p "A.S+!H;run p;', "ss02")
     assert rows[8][4:6] == "41"
     assert rows[8][30] == "A"
 
 
-def test_cpu_registers_show_blocked_child_and_signed_result(machine):
+def test_cpu_registers_signed_result(machine):
     rows = debug_rows(machine, "$write p ++?H;run p;", "ss01")
     assert rows[0][0:9] == "PROCESS A"
     assert rows[0][24:33] == "PROCESS B"
@@ -114,13 +114,13 @@ def test_cpu_registers_show_blocked_child_and_signed_result(machine):
     assert rows[1][30:38] == "FFFFFFFF"
 
 
-def test_cpu_does_not_invent_registers_before_spawn(machine):
+def test_cpu_not_registers_before_spawn(machine):
     rows = debug_rows(machine, "$", "ss01")
     assert rows[0][24:] == "PROCESS B NOT CREATED"
     assert all(len(rows[n]) <= 14 for n in range(1, 13))
 
 
-def test_ipc_snapshot_tracks_processes_shared_word_and_full_mailbox(machine):
+def test_ipc_snap_shared_word_mailbox(machine):
     rows = debug_rows(machine, '$write p "A.S+!H;run p;', "ss05")
     assert rows[2].startswith("PROCESS A")
     assert rows[3].startswith("PROCESS B")
@@ -142,7 +142,7 @@ def test_idle_scheduler_and_empty_ipc(machine):
     assert rows[6][22:27] == "EMPTY"
 
 
-def test_clear_preserves_a_blocked_process_until_mail_arrives(machine):
+def test_clear_keeps_until_mail_arrives(machine):
     waiting = "$write p ++?H;run p;cls;"
     assert "WAIT RECV" in debug_rows(machine, waiting, "ss05")[3]
     resumed = debug_rows(machine, waiting + "write q -!H;exec q;", "ss05")
@@ -150,18 +150,18 @@ def test_clear_preserves_a_blocked_process_until_mail_arrives(machine):
     assert "EMPTY" in resumed[6]
 
 
-def test_zero_message_fills_mailbox_and_blocks_second_send(machine):
+def test_zero_message_second_send(machine):
     rows = debug_rows(machine, "$write p !!H;run p;", "ss05")
     assert "WAIT SEND" in rows[3]
     assert "00000000  FULL" in rows[6]
 
 
-def test_process_fault_is_visible_before_terminal_rendering(machine):
+def test_proc_fault_terminal_rendering(machine):
     rows = debug_rows(machine, "$vga 300 1 1;", "ss05")
     assert "FAULT" in rows[2]
 
 
-def test_cpu_displays_full_width_addresses(machine):
+def test_cpu_displays_width_addresses(machine):
     rows = debug_rows(machine, f"$write p ^{addr(300)}H;run p;", "ss01")
     assert rows[3][30:34] == "012C"
     assert len(rows[12][6:10]) == 4
