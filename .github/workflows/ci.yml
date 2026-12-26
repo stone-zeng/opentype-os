@@ -26,4 +26,4 @@ jobs:
       - name: Build
         run: uv run python -m src.build
       - name: Test
-        run: uv run python -m pytest
+        run: uv run python -m pytest --ignore=tests/llm

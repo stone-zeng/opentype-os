@@ -127,13 +127,13 @@ def setup_names(font: FontBuilder, family: str, ps_name: str) -> None:
     setup_axes(font, native.USER_STEPS)
 
 
-def build_font() -> tuple[FontBuilder, Framebuffer]:
+def build_font(*, with_llm: bool = False) -> tuple[FontBuilder, Framebuffer]:
     """Assemble the VM and its display once, before adding color tables."""
     # The generator stores its state in the module. Start afresh when the
     # builder is called more than once in the same Python process.
     if native.a.lookups:
         reload(native)
-    video = Framebuffer(native)
+    video = Framebuffer(native, with_llm=with_llm)
     native.run(video)
     assembler = native.a
     font = FontBuilder(1000, isTTF=True)
@@ -169,8 +169,8 @@ def save(font: FontBuilder, path: Path, *, woff2: bool) -> None:
         print(f"Built {output}")
 
 
-def build(*, woff2: bool = True) -> None:
-    font, video = build_font()
+def build(*, woff2: bool = True, with_llm: bool = False) -> None:
+    font, video = build_font(with_llm=with_llm)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     copyfile(ROOT / "OFL.txt", OUTPUT.parent / "OFL.txt")
     save(font, OUTPUT, woff2=woff2)
@@ -184,5 +184,6 @@ def build(*, woff2: bool = True) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ttf-only", action="store_true", help="skip WOFF2 compression")
+    parser.add_argument("--with-llm", action="store_true", help="embed the model in assets/llm")
     args = parser.parse_args()
-    build(woff2=not args.ttf_only)
+    build(woff2=not args.ttf_only, with_llm=args.with_llm)

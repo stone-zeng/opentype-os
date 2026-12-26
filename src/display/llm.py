@@ -3,21 +3,20 @@
 from types import ModuleType
 
 from .. import ROOT
-from ..llm import tokenizer
-from ..llm.compact import MAX_OUTPUT, CompactDecoder, CompactEncoder
-from ..llm.gsub.decoder import install_generator
-from ..llm.gsub.encoder import install_encoder
 
 ASSETS = ROOT / "assets/llm"
 
 
 class LanguageModel:
-    def __init__(self, cpu: ModuleType) -> None:
+    def __init__(self, cpu: ModuleType, *, enabled: bool = False) -> None:
         self.cpu = cpu
+        self.enabled = enabled
 
     def begin(self) -> list[int]:
         """Mark output only for the shell's validated LLM request."""
         c = self.cpu
+        if not self.enabled:
+            return [c.setreg("f", 0)]
         write = c.action(
             [c.chain([c.pc_all, c.blank], [(1, c.const(c.blank, c.llm_request))])],
             [c.blank],
@@ -26,6 +25,14 @@ class LanguageModel:
 
     def scanout(self, padding: str) -> dict[int, str]:
         """Replace each completed request with its reply and reserved cells."""
+        if not self.enabled:
+            return {}
+
+        from ..llm import tokenizer
+        from ..llm.compact import MAX_OUTPUT, CompactDecoder, CompactEncoder
+        from ..llm.gsub.decoder import install_generator
+        from ..llm.gsub.encoder import install_encoder
+
         c = self.cpu
         a = c.a
         start = c.g("llmStart", internal=False)

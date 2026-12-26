@@ -30,5 +30,12 @@ Tests load the fonts from `build/`. Rebuild after changing the generator. Use `-
 uv run ruff format --check .
 uv run ruff check .
 uv run python -m src.build
+uv run python -m pytest --ignore=tests/llm
+```
+
+To run the full suite, place the complete model export (`encoder.npz`, `decoder.npz`, `model.npz`, `config.json` and `manifest.json`) and dataset splits (`train.jsonl`, `validation.jsonl` and `test.jsonl`) in `assets/llm/`. Then build the model-enabled font and run the tests:
+
+```sh
+uv run python -m src.build --with-llm
 uv run python -m pytest
 ```

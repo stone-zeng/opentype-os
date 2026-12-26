@@ -113,6 +113,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | --- | --- |
 | `help` | Show examples for files, arithmetic, graphics and glyph editing. |
 | `echo [text]` | Print text. |
+| `llm prompt` | Generate a response in a font built with `--with-llm`. The default build returns `ERR`. |
 | `ord text` | Print the code points of the original ASCII text, including spaces. The command ends at `;`. |
 | `chr hex ...` | Print Unicode scalars (1–6 hex digits, optional `U+`). Local mappings take precedence over built-in ASCII glyphs. Missing glyphs appear as `.notdef` boxes. An invalid token rejects the whole batch. |
 | `ls` | List the current directory. A trailing `/` marks a directory. |

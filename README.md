@@ -21,6 +21,8 @@ uv run python -m src.build
 
 The build produces monochrome `build/opentype-os.ttf` and color `build/opentype-os-colr.ttf`. Their WOFF2 equivalents, `build/opentype-os.woff2` and `build/opentype-os-colr.woff2`, are intended for web use.
 
+The default build skips the experimental language model; `llm` commands return `ERR`. To include it, place `encoder.npz`, `decoder.npz` and `model.npz` under `assets/llm/` and run `uv run python -m src.build --with-llm`.
+
 ## Try it
 
 Apply either font to a text area with line wrapping disabled. Type `$` to start, then end each command with `;`. Keep the input on one line:

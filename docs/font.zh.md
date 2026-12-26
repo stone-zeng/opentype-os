@@ -30,5 +30,12 @@ GDEF 标记过滤集限定查找表可见的状态字符形。`rlig` 中的查�
 uv run ruff format --check .
 uv run ruff check .
 uv run python -m src.build
+uv run python -m pytest --ignore=tests/llm
+```
+
+如需运行完整测试，先将完整模型导出文件（`encoder.npz`、`decoder.npz`、`model.npz`、`config.json` 和 `manifest.json`）及数据集分片（`train.jsonl`、`validation.jsonl` 和 `test.jsonl`）放在 `assets/llm/` 下，再构建含模型的字体并运行测试：
+
+```sh
+uv run python -m src.build --with-llm
 uv run python -m pytest
 ```

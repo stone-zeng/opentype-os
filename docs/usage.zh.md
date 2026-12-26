@@ -113,6 +113,7 @@ $mkdir notes;cd notes;write todo hello;ls;cat todo;
 | --- | --- |
 | `help` | 显示文件、算术、图形及字符形编辑的用法示例。 |
 | `echo [text]` | 输出文本。 |
+| `llm prompt` | 使用 `--with-llm` 构建的字体生成回复；默认构建返回 `ERR`。 |
 | `ord text` | 输出原始 ASCII 文本的码位（code point），包含空格，至 `;` 结束。 |
 | `chr hex ...` | 输出 Unicode 标量值（Unicode scalar，1–6 位十六进制数，可选 `U+` 前缀）。当前目录的映射优先于内置 ASCII 字符形。缺失字符形显示为 `.notdef` 方框。任一参数无效则整批请求失败。 |
 | `ls` | 列出当前目录内容，目录名末尾附带 `/`。 |

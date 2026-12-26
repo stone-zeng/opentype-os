@@ -21,6 +21,8 @@ uv run python -m src.build
 
 构建生成 `build/opentype-os.ttf`（单色版）和 `build/opentype-os-colr.ttf`（彩色版），以及用于网页的对应 WOFF2 文件 `build/opentype-os.woff2` 和 `build/opentype-os-colr.woff2`。
 
+默认构建跳过实验性的语言模型，`llm` 命令会返回 `ERR`。如需包含模型，请将 `encoder.npz`、`decoder.npz` 和 `model.npz` 放在 `assets/llm/` 下，并运行 `uv run python -m src.build --with-llm`。
+
 ## 快速体验
 
 在禁用自动换行的文本区域中应用任一字体。输入 `$` 启动，每条命令以 `;` 结尾，整段输入保持在同一行：

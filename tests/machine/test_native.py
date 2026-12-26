@@ -59,6 +59,12 @@ def test_each_shaping_run_starts_from_initial_disk(machine) -> None:
     assert run_machine("$cat f;", machine) == "NOT FOUND"
 
 
+def test_llm_command_without_model(machine) -> None:
+    if "llmStart" in machine[0].getGlyphOrder():
+        pytest.skip("font was built with the language model")
+    assert run_machine("$llm hello;echo ok;", machine) == "ERR | ok"
+
+
 @pytest.mark.parametrize(
     "text",
     [
