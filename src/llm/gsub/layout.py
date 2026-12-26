@@ -1,6 +1,6 @@
 """GSUB helpers for staging compact encoder input chunks."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from ...font.ot import Assembler
@@ -16,7 +16,9 @@ def check_sources(assembler: Assembler, names: Iterable[str]) -> None:
         raise ValueError("source glyphs must be distinct and registered")
 
 
-def _input_names(assembler, trigger, end, owned, prefix):
+def _input_names(
+    assembler: Assembler, trigger: str, end: str, owned: Mapping[str, str], prefix: str
+) -> tuple[list[str], list[str], str]:
     chars = [chr(i) for i in range(32, 127)]
     if set(owned) != set(chars):
         raise ValueError("owned must map every printable ASCII character")
@@ -38,7 +40,7 @@ def _input_names(assembler, trigger, end, owned, prefix):
     return chars, source, stem
 
 
-def _arm(assembler, trigger, end, source, armed):
+def _arm(assembler: Assembler, trigger: str, end: str, source: Sequence[str], armed: str) -> None:
     """Only expand complete, bounded records. Leave malformed records untouched."""
     arm = assembler.single({trigger: armed})
     assembler.add(
@@ -57,7 +59,15 @@ class ChunkInput:
     stop: str
 
 
-def stage_chunks(assembler: Assembler, trigger, end, owned, prefix, *, consume=False) -> ChunkInput:
+def stage_chunks(
+    assembler: Assembler,
+    trigger: str,
+    end: str,
+    owned: Mapping[str, str],
+    prefix: str,
+    *,
+    consume: bool = False,
+) -> ChunkInput:
     """Keep the next six context keys immediately before the unconsumed token stream."""
     _, source, stem = _input_names(assembler, trigger, end, owned, prefix)
     check_sources(assembler, [trigger, end, *source])

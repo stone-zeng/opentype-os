@@ -1,5 +1,7 @@
 """A self-contained variable-font treasure radar."""
 
+from typing import TYPE_CHECKING
+
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
@@ -7,6 +9,10 @@ from ...font.color import gradient, rgba
 from ...font.outlines import rectangle
 from .radar_art import fireworks, label, rings
 from .variations import ink_glyph, ink_variations
+
+if TYPE_CHECKING:
+    from ...machine.native import NativeMachine
+    from ..framebuffer import Framebuffer
 
 TARGET = (190, 94)
 TARGETS = (
@@ -32,7 +38,7 @@ LABEL_UNIT = 82
 SIGNAL_X = 400
 
 
-def meter_layers(video):
+def meter_layers(video: Framebuffer) -> list[tuple[str, int]]:
     """Make overlapping strips shared by every radar screen."""
     layers = []
     top = video.top(0)
@@ -48,13 +54,19 @@ def meter_layers(video):
     return layers
 
 
-def install_meter(video, index, target, gradient, variations):
+def install_meter(
+    video: Framebuffer,
+    index: int,
+    target: tuple[int, int],
+    gradient: list[tuple[str, int]],
+    variations: dict[str, list[TupleVariation]],
+) -> str:
     """Move the fill's right edge and the empty track's left edge in sync."""
     top = video.top(0)
     distance = max(abs(coord - 128) for coord in target)
     boundary = METER_START + METER_STEP * sum(distance <= radius for radius in RADII)
 
-    def bar(name, left, right, padding=0):
+    def bar(name: str, left: int, right: int, padding: int = 0) -> str:
         glyph = video.cpu.g(f"radar.{name}{index}", internal=False)
         pen = TTGlyphPen(None)
         rectangle(pen, left, top - 11750 - padding, right, top - 11250 + padding)
@@ -74,15 +86,14 @@ def install_meter(video, index, target, gradient, variations):
 
 
 class Radar:
-    def __init__(self, cpu):
+    def __init__(self, cpu: NativeMachine) -> None:
         self.cpu = cpu
         self.starts = tuple(cpu.g(f"radar.start{i}") for i in range(len(TARGETS)))
 
-    def scanout(self, video):
-        c = self.cpu
+    def scanout(self, video: Framebuffer) -> None:
         top = video.top(0)
-        panel = c.g("radar.panel", internal=False)
-        end = c.g("radar.end", width=EXTENT, internal=False)
+        panel = self.cpu.g("radar.panel", internal=False)
+        end = self.cpu.g("radar.end", width=EXTENT, internal=False)
 
         pen = TTGlyphPen(None)
         # The background grid and rings are part of the game-specific ink.
@@ -132,7 +143,7 @@ class Radar:
         colors = (14, 233, 244)
         for index, target in enumerate(TARGETS):
             target_x, target_y = target
-            cursor = c.g(f"radar.cursor{index}", internal=False)
+            cursor = self.cpu.g(f"radar.cursor{index}", internal=False)
             video.outlines[cursor] = cursor_outline
             video.layers[cursor] = [(cursor, 233)]
             self.variations[cursor] = cursor_motion + ink_variations(
@@ -142,11 +153,11 @@ class Radar:
             bursts = fireworks(X_ORIGIN + target_x * PITCH, Y_ORIGIN + target_y * PITCH)
             row = []
             for layer, (color, burst) in enumerate(zip(colors, bursts, strict=True)):
-                glyph = c.g(f"radar.ink{index}_{layer}", internal=False)
+                glyph = self.cpu.g(f"radar.ink{index}_{layer}", internal=False)
                 outline, deltas = ink_glyph(ring_contours if layer == 0 else (), burst, top)
                 video.outlines[glyph] = outline
                 self.variations[glyph] = ink_variations(deltas, target, HIT_RADIUS)
                 video.layers[glyph] = [(glyph, color)]
                 row.append(glyph)
             screens[self.starts[index]] = [video.margin, panel, cursor, *row, signal, end]
-        c.multi(screens)
+        self.cpu.multi(screens)

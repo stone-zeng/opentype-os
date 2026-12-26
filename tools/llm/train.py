@@ -11,8 +11,10 @@ import json
 import random
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal, TypedDict, overload
 
 import numpy as np
 import torch
@@ -21,6 +23,13 @@ from torch.nn import functional as F
 from src.llm.torch_model import BOS, EOS, PAD, TorchConfig, TransformerModel
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class DatasetRow(TypedDict):
+    prompt: str
+    response: str
+    category: str
+    family: str
 
 
 def restore_artifact(directory, device="cpu"):
@@ -38,8 +47,26 @@ def restore_artifact(directory, device="cpu"):
     return model, manifest
 
 
-def normalize(text):
+def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.casefold()).strip()
+
+
+@overload
+def load_data(
+    directory: Path, return_hashes: Literal[False] = False, *, splits: Iterable[str] = ...
+) -> dict[str, list[DatasetRow]]: ...
+
+
+@overload
+def load_data(
+    directory: Path, return_hashes: Literal[True], *, splits: Iterable[str] = ...
+) -> tuple[dict[str, list[DatasetRow]], dict[str, str]]: ...
+
+
+@overload
+def load_data(
+    directory: Path, return_hashes: bool, *, splits: Iterable[str] = ...
+) -> dict[str, list[DatasetRow]] | tuple[dict[str, list[DatasetRow]], dict[str, str]]: ...
 
 
 def load_data(directory, return_hashes=False, *, splits=("train", "validation", "test")):
@@ -79,7 +106,7 @@ def load_data(directory, return_hashes=False, *, splits=("train", "validation", 
     return (data, hashes) if return_hashes else data
 
 
-def encode_text(text):
+def encode_text(text: str) -> list[int]:
     if any(not 32 <= ord(char) <= 126 for char in text):
         raise ValueError(f"non-printable ASCII in {text!r}")
     return [ord(char) - 32 + 3 for char in text]
@@ -96,8 +123,8 @@ def batch_tensors(rows, config, device):
             raise ValueError(
                 f"response exceeds {config.max_output} characters: {row['response']!r}"
             )
-        target = answer + [EOS]
-        decoder = [BOS] + target[:-1]
+        target = [*answer, EOS]
+        decoder = [BOS, *target[:-1]]
         prompts.append(prompt + [PAD] * (config.enc_len - len(prompt)))
         inputs.append(decoder + [PAD] * (config.max_output + 1 - len(decoder)))
         targets.append(target + [PAD] * (config.max_output + 1 - len(target)))
@@ -222,7 +249,7 @@ def evaluate(model, rows, device, batch_size):
     return result
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=ROOT / "assets/llm")
     parser.add_argument("--output", type=Path, default=ROOT / "build/llm")
@@ -293,6 +320,7 @@ def main():
             dec_ff=48,
             fake_quant=not args.no_fake_quant,
         )
+    resumed = None
     resume_hash = None
     artifact_manifest = None
     artifact_model = None
@@ -318,7 +346,7 @@ def main():
         "resume_checkpoint_sha256": resume_hash,
         "resume_provenance": (
             resumed.get("provenance")
-            if args.resume
+            if resumed is not None
             else artifact_manifest.get("training_provenance")
             if artifact_manifest
             else None
@@ -337,7 +365,7 @@ def main():
     base_model = (
         artifact_model if artifact_model is not None else TransformerModel(config).to(device)
     )
-    if args.resume:
+    if resumed is not None:
         base_model.load_state_dict(resumed["state_dict"])
     if args.exact:
         from src.llm.exact import ExactTransformer
@@ -421,7 +449,7 @@ def main():
                 break
     saved = torch.load(checkpoint, map_location=device, weights_only=True)
     base_model.load_state_dict(saved["state_dict"])
-    metrics = {
+    metrics: dict[str, dict | None] = {
         split: evaluate(model, rows, device, args.batch_size)
         for split, rows in data.items()
         if split != "test" or args.eval_test

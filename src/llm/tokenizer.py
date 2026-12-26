@@ -1,5 +1,8 @@
 """Printable ASCII token IDs shared by training, export, and inference."""
 
+from collections.abc import Iterable
+from typing import SupportsInt
+
 PAD, BOS, EOS = 0, 1, 2
 FIRST = 3
 VOCAB = 98
@@ -16,7 +19,7 @@ def encode(text: str, limit: int) -> list[int]:
     return [ord(c) - 32 + FIRST for c in text]
 
 
-def decode(tokens) -> str:
+def decode(tokens: Iterable[SupportsInt]) -> str:
     """Decode until EOS or PAD. BOS and out-of-range tokens are invalid."""
     result = []
     for token in tokens:
@@ -29,7 +32,7 @@ def decode(tokens) -> str:
     return "".join(result)
 
 
-def state_id(trits) -> int:
+def state_id(trits: Iterable[SupportsInt]) -> int:
     """Pack six ordered ternary symbols into a number from 0 to 728."""
     values = list(map(int, trits))
     if len(values) != 6 or any(v not in (-1, 0, 1) for v in values):

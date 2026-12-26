@@ -1,9 +1,12 @@
 """Integer references for the compact GSUB encoder and decoder."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from . import tokenizer
 from .artifacts import sha256
@@ -20,7 +23,7 @@ POSITION_WEIGHTS = 1 + ((np.array([1, 2, 4, 8, 3, 6, 12, 9])[:, None] >> np.aran
 MAX_SUM = 4 * (CONTEXT_SIZE + int(POSITION_WEIGHTS.sum(axis=0).max()))
 
 
-def context_ids(trits) -> np.ndarray:
+def context_ids(trits: ArrayLike) -> np.ndarray:
     """Encode the six ternary digits as distinct keys in 0..17, preserving order."""
     trits = np.asarray(trits)
     if (
@@ -52,7 +55,7 @@ class CompactEncoder:
     projection: np.ndarray
     residual: np.ndarray
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         for name, shape, bound in (
             ("scores", (ASCII_COUNT, SOURCES, HEADS), 1),
             ("values", (SOURCES, HEADS, VALUE_DIM), 1),
@@ -71,7 +74,7 @@ class CompactEncoder:
             raise ValueError("V must be binary (-1 or +1)")
 
     @classmethod
-    def load(cls, directory):
+    def load(cls, directory: str | Path) -> Self:
         directory = Path(directory)
         with np.load(directory / "encoder.npz", allow_pickle=False) as data:
             if data["version"].item() != 1:
@@ -80,7 +83,7 @@ class CompactEncoder:
                 raise ValueError("encoder and model weights do not match")
             return cls(data["scores"], data["values"], data["projection"], data["residual"])
 
-    def step(self, text, trits):
+    def step(self, text: str, trits: ArrayLike) -> Chunk:
         """Evaluate one active chunk with its six ordered context keys."""
         ids = tokenizer.encode(text, CHUNK_SIZE)
         if not ids:
@@ -100,7 +103,7 @@ class CompactEncoder:
         projected = self.residual[query] + self.projection[np.arange(HEADS), codes].sum(axis=0)
         return Chunk(scores, weights, num, den, heads, projected, np.sign(projected))
 
-    def trace(self, text):
+    def trace(self, text: str) -> Iterator[Chunk]:
         tokenizer.encode(text, ENC_LEN)
         trits = np.zeros(CONTEXT_SIZE, dtype=np.int64)
         for start in range(0, len(text), CHUNK_SIZE):
@@ -108,7 +111,7 @@ class CompactEncoder:
             yield chunk
             trits = chunk.trits
 
-    def encode(self, text):
+    def encode(self, text: str) -> np.ndarray:
         trits = np.zeros(CONTEXT_SIZE, dtype=np.int64)
         for chunk in self.trace(text):
             trits = chunk.trits
@@ -146,7 +149,7 @@ class CompactDecoder:
     values: np.ndarray
     readout: np.ndarray
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         for name, shape in (
             ("queries", (MAX_OUTPUT, READOUT_ROWS, DEC_HEADS, KEY_DIM)),
             ("keys", (DEC_SOURCES, DEC_HEADS, KEY_DIM)),
@@ -164,7 +167,7 @@ class CompactDecoder:
             raise ValueError("invalid decoder readout")
 
     @classmethod
-    def load(cls, directory):
+    def load(cls, directory: str | Path) -> Self:
         directory = Path(directory)
         with np.load(directory / "decoder.npz", allow_pickle=False) as data:
             if data["version"].item() != 1:
@@ -173,7 +176,7 @@ class CompactDecoder:
                 raise ValueError("decoder and encoder weights do not match")
             return cls(data["queries"], data["keys"], data["values"], data["readout"])
 
-    def step(self, trits, prefix: str) -> DecodeStep:
+    def step(self, trits: ArrayLike, prefix: str) -> DecodeStep:
         """Attend to the ordered context, BOS and all previous characters."""
         context = context_ids(trits)
         tokens = tokenizer.encode(prefix, MAX_OUTPUT - 1)
@@ -188,7 +191,7 @@ class CompactDecoder:
         code = int((sums >= 0) @ (1 << np.arange(DEC_HEADS)))
         return DecodeStep(sums, code, int(self.readout[rows[-1], code]))
 
-    def generate(self, trits) -> str:
+    def generate(self, trits: ArrayLike) -> str:
         text = ""
         for _ in range(MAX_OUTPUT):
             token = self.step(trits, text).token

@@ -1,15 +1,17 @@
 """Build the display's shared GPOS positioning tables."""
 
-from typing import Any
+from typing import cast
 
 from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, buildValue
-from fontTools.ttLib import newTable
+from fontTools.ttLib import TTFont, newTable
+from fontTools.ttLib.tables.G_P_O_S_ import table_G_P_O_S_
+from fontTools.ttLib.tables.otBase import BaseTable
 
 from ..font.ot import ot, record
 from .framebuffer import TILE, Framebuffer
 
 
-def pixel_lookups(video: Framebuffer, font) -> list:
+def pixel_lookups(video: Framebuffer, font: TTFont) -> list[BaseTable]:
     """Position packed bars and unpacked pixel rows within each column."""
     # A solid bar needs only one pair adjustment. For unpacked pages,
     # use a single placement per pixel, with one common coverage for
@@ -22,7 +24,7 @@ def pixel_lookups(video: Framebuffer, font) -> list:
         },
         font.getReverseGlyphMap(),
     )
-    lookup = [buildLookup([bars], table="GPOS")]
+    lookup = [cast(BaseTable, buildLookup([bars], table="GPOS"))]
     pixel = record(ot.Coverage, glyphs=list(video.mem.values()))
     rules = []
     pixel_class = len(video.block) + 1
@@ -39,7 +41,7 @@ def pixel_lookups(video: Framebuffer, font) -> list:
                 ValueFormat=2,
                 Value=buildValue({"YPlacement": placement}),
             )
-            lookup.append(buildLookup([sub], table="GPOS"))
+            lookup.append(cast(BaseTable, buildLookup([sub], table="GPOS")))
             records.append(
                 record(ot.PosLookupRecord, SequenceIndex=i + 1, LookupListIndex=len(lookup))
             )
@@ -56,11 +58,11 @@ def pixel_lookups(video: Framebuffer, font) -> list:
         ),
         PosClassSet=[None, *rules],
     )
-    lookup.insert(0, buildLookup([context], table="GPOS"))
+    lookup.insert(0, cast(BaseTable, buildLookup([context], table="GPOS")))
     return lookup
 
 
-def install(video: Framebuffer, font) -> None:
+def install(video: Framebuffer, font: TTFont) -> None:
     """Install framebuffer, QR, terminal and inline bitmap positioning."""
     lookup = pixel_lookups(video, font)
     # Align every pixel, bar and unopened column with the first prompt.
@@ -80,10 +82,10 @@ def install(video: Framebuffer, font) -> None:
         ValueFormat=2,
         Value=buildValue({"YPlacement": 650 - video.top(0)}),
     )
-    lookup.append(buildLookup([shift], table="GPOS"))
+    lookup.append(cast(BaseTable, buildLookup([shift], table="GPOS")))
     lookup.append(video.terminal.position(font))
     lookup.append(video.glyphs.position(font, video))
-    gpos: Any = newTable("GPOS")
+    gpos = cast(table_G_P_O_S_, newTable("GPOS"))
     lang = record(ot.LangSys, LookupOrder=None, ReqFeatureIndex=65535, FeatureIndex=[0, 1])
     script = record(ot.Script, DefaultLangSys=lang, LangSysRecord=[])
     gpos.table = record(

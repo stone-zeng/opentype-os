@@ -2,14 +2,16 @@
 
 import math
 import operator
+from typing import SupportsIndex, cast
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 _I64 = np.iinfo(np.int64)
 _I16 = np.iinfo(np.int16)
 
 
-def _positive_int(value, name):
+def _positive_int(value: SupportsIndex, name: str) -> int:
     try:
         value = operator.index(value)
     except TypeError as exc:
@@ -19,7 +21,7 @@ def _positive_int(value, name):
     return value
 
 
-def _integers(value, name):
+def _integers(value: ArrayLike, name: str) -> NDArray[np.int64]:
     array = np.asarray(value)
     if array.dtype.kind not in "iu":
         raise ValueError(f"{name} must contain integers")
@@ -28,7 +30,7 @@ def _integers(value, name):
     return array.astype(np.int64, copy=False)
 
 
-def div_round(n, d):
+def div_round(n: ArrayLike, d: ArrayLike) -> NDArray[np.int64] | np.int64:
     """Divide integers with broadcasting, rounding nearest with ties away from zero.
 
     The denominator must be strictly positive. Inputs and output use int64.
@@ -43,7 +45,9 @@ def div_round(n, d):
     return quotient + increment.astype(np.int64)
 
 
-def quantize(x, scale=128, bits=8):
+def quantize(
+    x: ArrayLike, scale: int = 128, bits: int = 8
+) -> NDArray[np.int8 | np.int16] | np.int8 | np.int16:
     """Quantize real values by scale, ties away from zero, saturating to int8 or int16."""
     scale = _positive_int(scale, "scale")
     if bits not in (8, 16):
@@ -61,7 +65,9 @@ def quantize(x, scale=128, bits=8):
     return np.clip(rounded, limits.min, limits.max).astype(limits.dtype)
 
 
-def linear(x, w, b=None, scale=128):
+def linear(
+    x: ArrayLike, w: ArrayLike, b: ArrayLike | None = None, scale: int = 128
+) -> NDArray[np.int16]:
     """Apply a q7-style linear layer, returning saturated signed int16 values.
 
     x is [..., in], w is [in, out], and optional b is [out] in the
@@ -81,7 +87,7 @@ def linear(x, w, b=None, scale=128):
     max_w = max((abs(int(v)) for v in w.flat), default=0)
     if max_x * max_w * w.shape[0] > _I64.max:
         raise OverflowError("linear accumulation may exceed int64")
-    out = div_round(np.matmul(x, w), scale)
+    out = cast(NDArray[np.int64], div_round(np.matmul(x, w), scale))
     if b is not None:
         # Python integers avoid overflow while applying even extreme biases.
         biases = np.broadcast_to(b, out.shape)
@@ -96,7 +102,7 @@ def linear(x, w, b=None, scale=128):
     return np.clip(out, _I16.min, _I16.max).astype(np.int16)
 
 
-def rmsnorm(x, scale=128, eps=1):
+def rmsnorm(x: ArrayLike, scale: int = 128, eps: int = 1) -> NDArray[np.int16]:
     """Normalize the last axis of integer q7-style input and return signed int16.
 
     The denominator is isqrt(floor(sum(x*x)/width) + eps), calculated
@@ -132,7 +138,12 @@ def rmsnorm(x, scale=128, eps=1):
 _EXP_LUT = np.rint(np.exp(-np.arange(4097, dtype=np.float64) / 256) * (1 << 30)).astype(np.int64)
 
 
-def softmax(scores, mask=None, scale=128, table=None):
+def softmax(
+    scores: ArrayLike,
+    mask: ArrayLike | None = None,
+    scale: int = 128,
+    table: ArrayLike | None = None,
+) -> NDArray[np.int64]:
     """Return int64 probabilities in units of 1/scale along the last axis.
 
     Score integers also use units of 1/scale. Differences from the valid

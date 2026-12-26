@@ -1,33 +1,38 @@
 """Sample Bad Apple!! as pixel runs, with a calibration card when absent."""
 
 import math
+from collections.abc import Mapping
 from pathlib import Path
 
 import cv2
+from cv2.typing import MatLike
 
+from ..types import VideoPaths
 from .codec import pixel_layers
 
 
-class Movie:
+class PixelMovie:
     """Decode a movie at evenly spaced timestamps without reading its audio."""
 
-    def __init__(self, path: Path, fps: int = 10):
+    def __init__(self, path: Path, fps: int = 10) -> None:
         if fps <= 0:
             raise ValueError("fps must be positive")
         self.path = Path(path)
         self.fps = fps
-        self._capture = None
+        self._capture: cv2.VideoCapture | None = None
         self._next = 0
         self._open()
-        self._source_fps = self._capture.get(cv2.CAP_PROP_FPS)
-        self._frames = int(self._capture.get(cv2.CAP_PROP_FRAME_COUNT))
-        self._capture.release()
+        capture = self._capture
+        assert capture is not None
+        self._source_fps = capture.get(cv2.CAP_PROP_FPS)
+        self._frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        capture.release()
         self._capture = None
         if self._source_fps <= 0 or self._frames <= 0:
             raise ValueError(f"cannot determine movie duration: {self.path}")
         self.count = math.ceil(self._frames * fps / self._source_fps)
 
-    def _open(self):
+    def _open(self) -> None:
         self._capture = cv2.VideoCapture(str(self.path))
         if not self._capture.isOpened():
             self._capture.release()
@@ -35,31 +40,33 @@ class Movie:
             raise ValueError(f"cannot open movie: {self.path}")
         self._next = 0
 
-    def read(self, i: int):
+    def read(self, i: int) -> MatLike:
         """Return the BGR frame at a sampled timestamp."""
         if not 0 <= i < self.count:
             raise IndexError("movie frame index out of range")
         if self._capture is None:
             self._open()
+        capture = self._capture
+        assert capture is not None
         target = min(int(i * self._source_fps / self.fps), self._frames - 1)
         if target < self._next or target - self._next > 20:
-            if not self._capture.set(cv2.CAP_PROP_POS_FRAMES, target):
+            if not capture.set(cv2.CAP_PROP_POS_FRAMES, target):
                 raise ValueError(f"cannot seek movie to frame {target}")
             self._next = target
         while self._next < target:
-            if not self._capture.grab():
+            if not capture.grab():
                 raise ValueError(f"cannot decode movie frame {target}")
             self._next += 1
-        ok, frame = self._capture.read()
+        ok, frame = capture.read()
         self._next += 1
         if not ok:
             raise ValueError(f"cannot decode movie frame {target}")
         if i == self.count - 1:
-            self._capture.release()
+            capture.release()
             self._capture = None
         return frame
 
-    def __call__(self, i: int) -> dict[str, list]:
+    def __call__(self, i: int) -> Mapping[str, VideoPaths]:
         frame = self.read(i)
         gray = cv2.cvtColor(
             cv2.resize(frame, (128, 96), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY
@@ -87,7 +94,7 @@ def card(i: int) -> list[str]:
     """Return a television-style color, grayscale, and resolution card."""
     rows = [list("a" * 128) for _ in range(96)]
 
-    def rect(x, y, w, h, color):
+    def rect(x: int, y: int, w: int, h: int, color: str) -> None:
         for row in rows[y : y + h]:
             row[x : x + w] = [color] * w
 

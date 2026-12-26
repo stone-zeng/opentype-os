@@ -1,9 +1,14 @@
 """Position terminal glyphs in a fixed two-dimensional grid."""
 
-from types import ModuleType
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from ..machine.native import NativeMachine
+    from .bitmap import ColorGlyphs
 
 from fontTools.otlLib.builder import buildAnchor, buildLookup, buildMarkBasePosSubtable
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables.otBase import BaseTable
 
 from ..font.color import Color
 from ..font.outlines import ADVANCE
@@ -16,7 +21,7 @@ LEADING = 1300
 class Terminal:
     """Attach zero-advance ink to an invisible coordinate-bearing base."""
 
-    def __init__(self, cpu: ModuleType) -> None:
+    def __init__(self, cpu: NativeMachine) -> None:
         self.cpu = cpu
         self.cells = {
             (row, column): cpu.g(f"tty.cell.{row}.{column}", internal=False)
@@ -43,128 +48,139 @@ class Terminal:
         from the right on both sides of the divider, before syntax coloring
         turns the delimiters into ordinary bases. All tags are invisible.
         """
-        c = self.cpu
-        a = c.a
         history = range(1, ROWS // 2)
-        self.inputs = c.field("lineInput", history)
-        self.outputs = c.field("lineOutput", history)
-        self.live = c.g("lineLive")
-        delim, boundary = c.used[0], c.record_start
-        start = [c.lit, delim]
-        a.add(
+        self.inputs = self.cpu.field("lineInput", history)
+        self.outputs = self.cpu.field("lineOutput", history)
+        self.live = self.cpu.g("lineLive")
+        delim, boundary = self.cpu.used[0], self.cpu.record_start
+        start = [self.cpu.lit, delim]
+        self.cpu.a.add(
             [
-                a.rule(
+                self.cpu.a.rule(
                     start,
-                    c.multi({v: [v, self.inputs[k]] for v in start}, tag=None),
-                    ahead=[delim] * k + [c.outmark] + [boundary] * k,
+                    self.cpu.multi({v: [v, self.inputs[k]] for v in start}, tag=None),
+                    ahead=[delim] * k + [self.cpu.outmark] + [boundary] * k,
                 )
                 for k in history
             ],
-            c.vis(start, c.outmark, boundary),
+            self.cpu.vis(start, self.cpu.outmark, boundary),
         )
         # Only a process waiting for input needs a live prompt. A halted
         # shell leaves its last command visible and ignores the remaining FIFO.
-        waiting = [c.end, c.otherpc[c.end]]
-        candidate = c.g("lineCandidate")
-        a.add(
+        waiting = [self.cpu.end, self.cpu.otherpc[self.cpu.end]]
+        candidate = self.cpu.g("lineCandidate")
+        self.cpu.a.add(
             [
-                c.chain([start], [], ahead=[delim]),
-                a.rule(start, c.multi({v: [v, candidate] for v in start}, tag=None)),
+                self.cpu.chain([start], [], ahead=[delim]),
+                self.cpu.a.rule(
+                    start, self.cpu.multi({v: [v, candidate] for v in start}, tag=None)
+                ),
             ],
-            c.vis(start),
+            self.cpu.vis(start),
         )
-        a.add(
-            [a.rule(candidate, c.const(candidate, self.live), back=[waiting])],
-            c.vis(candidate, waiting),
+        self.cpu.a.add(
+            [self.cpu.a.rule(candidate, self.cpu.const(candidate, self.live), back=[waiting])],
+            self.cpu.vis(candidate, waiting),
         )
-        a.add(
+        self.cpu.a.add(
             [
-                a.rule(
+                self.cpu.a.rule(
                     boundary,
-                    c.const(boundary, self.outputs[k]),
-                    ahead=[boundary] * (k - 1) + [c.limit],
+                    self.cpu.const(boundary, self.outputs[k]),
+                    ahead=[boundary] * (k - 1) + [self.cpu.limit],
                 )
                 for k in history
             ],
-            c.vis(boundary, c.limit),
+            self.cpu.vis(boundary, self.cpu.limit),
         )
 
-    def layout(self, output: dict[str, str], separator: str, glyphs) -> None:
+    def layout(self, output: dict[str, str], separator: str, glyphs: ColorGlyphs) -> None:
         """Project the two logical streams onto one screen in the calt feature."""
-        c = self.cpu
-        a = c.a
-        hidden, slot = c.g("tty.hidden"), c.g("tty.slot")
-        dollar = c.g("dollar", c.PROMPT, ADVANCE, internal=False)
-        greater = c.g("greater", ">", ADVANCE, internal=False)
-        c.input_colors[dollar] = Color.SUCCESS
-        c.input_colors[greater] = Color.SEPARATOR
+        hidden, slot = self.cpu.g("tty.hidden"), self.cpu.g("tty.slot")
+        dollar = self.cpu.g("dollar", self.cpu.PROMPT, ADVANCE, internal=False)
+        greater = self.cpu.g("greater", ">", ADVANCE, internal=False)
+        self.cpu.input_colors[dollar] = Color.SUCCESS
+        self.cpu.input_colors[greater] = Color.SEPARATOR
         # A live row takes the place of the last delimiter. On power-off,
         # keep the original one-line input exactly as it was typed.
-        starts = c.vis(self.inputs, self.outputs, self.live)
-        wrap = c.g("tty.wrap")
-        a.add(
+        starts = self.cpu.vis(self.inputs, self.outputs, self.live)
+        wrap = self.cpu.g("tty.wrap")
+        self.cpu.a.add(
             [
-                c.chain(["prompt"], [], back=[c.powered_off]),
-                a.rule("prompt", c.const("prompt", hidden)),
-                a.rule("divider", c.const("divider", self.divider)),
+                self.cpu.chain(["prompt"], [], back=[self.cpu.powered_off]),
+                self.cpu.a.rule("prompt", self.cpu.const("prompt", hidden)),
+                self.cpu.a.rule("divider", self.cpu.const("divider", self.divider)),
             ],
-            [c.powered_off],
+            [self.cpu.powered_off],
             tag="calt",
         )
 
         # No payload glyph advances the pen. A bitmap is sixteen fragments
         # with a single slot; hex words use two slots per byte.
         sources = {
-            output[v] for v in c.vis(c.inp, c.shown, c.missing_char, *c.shown_roles.values())
+            output[v]
+            for v in self.cpu.vis(
+                self.cpu.inp, self.cpu.shown, self.cpu.missing_char, *self.cpu.shown_roles.values()
+            )
         }
-        sources.update(c.input_colors)
+        sources.update(self.cpu.input_colors)
         sources.update(("input_gap", "calc_gap"))
         sources.difference_update([separator, dollar, greater])
         data = {v: [slot, self.ink(v)] for v in sorted(sources)}
         data[self.padding] = [slot]
         digits = {}
         for digit in "0123456789ABCDEF":
-            name = c.g(f"hex_digit{ord(digit)}", digit, ADVANCE, internal=False)
-            c.output_colors[name] = Color.NUMBER
+            name = self.cpu.g(f"hex_digit{ord(digit)}", digit, ADVANCE, internal=False)
+            self.cpu.output_colors[name] = Color.NUMBER
             digits[digit] = self.ink(name)
-        for n, v in c.hexout.items():
+        for n, v in self.cpu.hexout.items():
             hi, lo = f"{n:02X}"
             data[output[v]] = [slot, digits[hi], slot, digits[lo]]
-        for i, part in enumerate(c.bitmap_parts):
+        for i, part in enumerate(self.cpu.bitmap_parts):
             for name in part.values():
                 data[name] = ([slot] if i == 0 else []) + [self.ink(name)]
         data.update(glyphs.terminal_data(self, slot))
         # Both streams are unmarked in the original display. Convert only
         # after a terminal marker so normal text still shapes normally.
         delimiters = [separator, "separator"]
-        active = c.vis(starts, slot, wrap)
-        context = c.vis(active, hidden, self.divider, c.term)
-        newline = c.multi({"separator": [wrap, self.ink(greater)]}, tag=None)
-        a.add(
+        active = self.cpu.vis(starts, slot, wrap)
+        context = self.cpu.vis(active, hidden, self.divider, self.cpu.term)
+        newline = self.cpu.multi({"separator": [wrap, self.ink(greater)]}, tag=None)
+        self.cpu.a.add(
             [
                 # A program may print several results in one command.
-                a.rule("separator", newline, back=[active], ahead=[[*data, "separator", c.term]]),
+                self.cpu.a.rule(
+                    "separator", newline, back=[active], ahead=[[*data, "separator", self.cpu.term]]
+                ),
                 # An explicit empty output line differs from a silent program.
-                a.rule("separator", c.const("separator", c.term), back=[c.vals(self.outputs)]),
-                a.rule(delimiters, c.const(delimiters, hidden), back=[context]),
-                a.rule(data, c.multi(data, tag=None), back=[active]),
-                a.rule(data, c.const(data.keys(), hidden), back=[[hidden, self.divider]]),
+                self.cpu.a.rule(
+                    "separator",
+                    self.cpu.const("separator", self.cpu.term),
+                    back=[self.cpu.vals(self.outputs)],
+                ),
+                self.cpu.a.rule(delimiters, self.cpu.const(delimiters, hidden), back=[context]),
+                self.cpu.a.rule(data, self.cpu.multi(data, tag=None), back=[active]),
+                self.cpu.a.rule(
+                    data, self.cpu.const(data.keys(), hidden), back=[[hidden, self.divider]]
+                ),
             ],
             context,
             tag="calt",
         )
         # Reserve a fixed width for the whole terminal. Include the live
         # prompt in the output row count, even when there is no reply.
-        a.add(
+        self.cpu.a.add(
             [
-                a.rule(
-                    c.limit,
-                    c.multi({c.limit: [self.skip, self.width]}, tag=None),
+                self.cpu.a.rule(
+                    self.cpu.limit,
+                    self.cpu.multi({self.cpu.limit: [self.skip, self.width]}, tag=None),
                     back=[self.divider, self.live],
                 ),
-                a.rule(c.limit, c.const(c.limit, self.width), back=[self.divider]),
+                self.cpu.a.rule(
+                    self.cpu.limit, self.cpu.const(self.cpu.limit, self.width), back=[self.divider]
+                ),
             ],
-            c.vis(self.divider, self.live, c.limit),
+            self.cpu.vis(self.divider, self.live, self.cpu.limit),
             tag="calt",
         )
         columns = self.columns(slot, wrap)
@@ -172,94 +188,95 @@ class Terminal:
 
     def columns(self, slot: str, wrap: str) -> dict[int, str]:
         """Leave two columns for the prompt, then wrap long replies."""
-        c = self.cpu
-        a = c.a
-        col = c.field("tty.col", range(2, COLUMNS))
-        headers = c.vis(self.inputs, self.outputs, self.live, wrap)
+        col = self.cpu.field("tty.col", range(2, COLUMNS))
+        headers = self.cpu.vis(self.inputs, self.outputs, self.live, wrap)
         number = [
-            a.rule(slot, c.const(slot, col[i + 1]), back=[col[i]]) for i in range(2, COLUMNS - 1)
+            self.cpu.a.rule(slot, self.cpu.const(slot, col[i + 1]), back=[col[i]])
+            for i in range(2, COLUMNS - 1)
         ]
-        a.add(
+        self.cpu.a.add(
             [
                 *number,
-                a.rule(slot, c.multi({slot: [wrap, col[2]]}, tag=None), back=[col[COLUMNS - 1]]),
-                a.rule(slot, c.const(slot, col[2]), back=[headers]),
+                self.cpu.a.rule(
+                    slot, self.cpu.multi({slot: [wrap, col[2]]}, tag=None), back=[col[COLUMNS - 1]]
+                ),
+                self.cpu.a.rule(slot, self.cpu.const(slot, col[2]), back=[headers]),
             ],
-            c.vis(slot, col, headers),
+            self.cpu.vis(slot, col, headers),
             tag="calt",
         )
 
         # A streamed QR argument can extend onto a second input row.
         # Use the highlighted command letters to distinguish it from text
         # in a normal, RAM-buffered command.
-        self.continued = c.field("tty.continued", [0, *self.inputs])
+        self.continued = self.cpu.field("tty.continued", [0, *self.inputs])
         q, r = (self.inks[f"command_{ord(ch)}"] for ch in "qr")
-        a.add(
+        self.cpu.a.add(
             [
-                a.rule(wrap, c.const(wrap, self.continued[k]), back=[r, q, header])
+                self.cpu.a.rule(wrap, self.cpu.const(wrap, self.continued[k]), back=[r, q, header])
                 for k, header in {0: self.live, **self.inputs}.items()
             ],
-            c.vis(headers, q, r),
+            self.cpu.vis(headers, q, r),
             tag="calt",
         )
         # Clip any further input so it cannot overwrite its answer.
-        a.add(
+        self.cpu.a.add(
             [
-                a.rule(
+                self.cpu.a.rule(
                     wrap,
-                    c.const(wrap, self.clipped),
-                    back=[c.vis(self.inputs, self.live, self.continued, self.clipped)],
+                    self.cpu.const(wrap, self.clipped),
+                    back=[self.cpu.vis(self.inputs, self.live, self.continued, self.clipped)],
                 )
             ],
-            c.vis(headers, self.continued, self.clipped),
+            self.cpu.vis(headers, self.continued, self.clipped),
             tag="calt",
         )
         # A single program can itself print more than a screen of lines.
-        a.add(
-            [a.rule(wrap, c.const(wrap, self.clipped), ahead=[wrap] * (ROWS - 1))],
-            c.vis(wrap, self.outputs),
+        self.cpu.a.add(
+            [self.cpu.a.rule(wrap, self.cpu.const(wrap, self.clipped), ahead=[wrap] * (ROWS - 1))],
+            self.cpu.vis(wrap, self.outputs),
             tag="calt",
         )
         return col
 
     def pair_rows(self, col: dict[int, str], wrap: str, dollar: str, greater: str) -> None:
         """Reserve matching rows on the input and output sides of the divider."""
-        c = self.cpu
-        a = c.a
-        line, skip = c.g("tty.line"), self.skip
-        empty = c.g("tty.empty")
-        a.add(
+        line, skip = self.cpu.g("tty.line"), self.skip
+        empty = self.cpu.g("tty.empty")
+        self.cpu.a.add(
             [
-                c.chain([c.vals(self.outputs)], [], ahead=[[col[2], c.term, wrap]]),
-                a.rule(c.vals(self.outputs), c.const(self.outputs, empty)),
+                self.cpu.chain(
+                    [self.cpu.vals(self.outputs)], [], ahead=[[col[2], self.cpu.term, wrap]]
+                ),
+                self.cpu.a.rule(self.cpu.vals(self.outputs), self.cpu.const(self.outputs, empty)),
             ],
-            c.vis(self.outputs, col, wrap, c.term),
+            self.cpu.vis(self.outputs, col, wrap, self.cpu.term),
             tag="calt",
         )
         # Claim replies from oldest to newest. Each unclaimed reply stops
         # the previous one from claiming its continuation rows.
         question = [
-            c.multi({v: [line, dollar] + [skip] * n for v in self.inputs.values()}, tag=None)
+            self.cpu.multi({v: [line, dollar] + [skip] * n for v in self.inputs.values()}, tag=None)
             for n in range(ROWS + 1)
         ]
-        answer = c.multi({v: [skip, line, greater] for v in self.outputs.values()}, tag=None)
-        long_answer = c.multi(
+        answer = self.cpu.multi({v: [skip, line, greater] for v in self.outputs.values()}, tag=None)
+        long_answer = self.cpu.multi(
             {v: [skip, skip, line, greater] for v in self.outputs.values()}, tag=None
         )
-        second_row = c.multi({v: [line, skip] for v in self.continued.values()}, tag=None)
-        continuation = c.const(wrap, line)
+        second_row = self.cpu.multi({v: [line, skip] for v in self.continued.values()}, tag=None)
+        continuation = self.cpu.const(wrap, line)
         for k in reversed(self.inputs):
             command, reply = self.inputs[k], self.outputs[k]
-            a.add(
+            self.cpu.a.add(
                 [
                     # A completed QR command has a single OK or ERR reply.
-                    c.chain(
+                    self.cpu.chain(
                         [command, self.continued[k], reply],
                         [(2, long_answer), (1, second_row), (0, question[0])],
                     ),
                 ]
                 + [
-                    c.chain(
+                    self.cpu.chain(
                         [command, reply] + [wrap] * n,
                         [(i + 2, continuation) for i in range(n)]
                         + [(1, answer), (0, question[n + 1])],
@@ -270,114 +287,120 @@ class Terminal:
                 # Look ahead from the command, then expand the reply when
                 # the cursor reaches it instead of rewinding across the text.
                 + [
-                    a.rule(command, question[1], ahead=[reply]),
-                    a.rule(command, question[0]),
-                    a.rule(reply, answer),
+                    self.cpu.a.rule(command, question[1], ahead=[reply]),
+                    self.cpu.a.rule(command, question[0]),
+                    self.cpu.a.rule(reply, answer),
                 ],
-                c.vis(command, self.continued[k], self.outputs, wrap),
+                self.cpu.vis(command, self.continued[k], self.outputs, wrap),
                 tag="calt",
             )
         self.diagnostics(line, greater, col[2])
-        a.add(
+        self.cpu.a.add(
             [
-                a.rule(
+                self.cpu.a.rule(
                     self.width,
-                    c.multi({self.width: [skip, self.width]}, tag=None),
+                    self.cpu.multi({self.width: [skip, self.width]}, tag=None),
                     back=[self.divider, self.continued[0]],
                 )
             ],
-            c.vis(self.divider, self.continued[0]),
+            self.cpu.vis(self.divider, self.continued[0]),
             tag="calt",
         )
-        c.multi({self.live: [line, dollar], self.continued[0]: [line], empty: [skip]}, tag="calt")
+        self.cpu.multi(
+            {self.live: [line, dollar], self.continued[0]: [line], empty: [skip]}, tag="calt"
+        )
         self.place_rows(col, line)
 
     def diagnostics(self, line: str, greater: str, column: str) -> None:
         """Display the CPU status just before the live prompt or end of input."""
-        c = self.cpu
         statuses = ["waiting", "full", "watchdog", "errorB", "invalid", "more", "paused"]
-        c.output_colors.update(dict.fromkeys(statuses, Color.ERROR))
-        c.output_colors["paused"] = Color.SEPARATOR
+        self.cpu.output_colors.update(dict.fromkeys(statuses, Color.ERROR))
+        self.cpu.output_colors["paused"] = Color.SEPARATOR
         targets = [self.live, self.divider]
-        c.a.add(
+        self.cpu.a.add(
             [
-                c.a.rule(
+                self.cpu.a.rule(
                     self.width,
-                    c.multi({self.width: [self.skip, self.width]}, tag=None),
+                    self.cpu.multi({self.width: [self.skip, self.width]}, tag=None),
                     back=[statuses],
                 )
             ],
             statuses,
             tag="calt",
         )
-        c.a.add(
+        self.cpu.a.add(
             [
-                c.a.rule(
+                self.cpu.a.rule(
                     targets,
-                    c.multi(
+                    self.cpu.multi(
                         {v: [line, greater, column, self.ink(error), v] for v in targets}, tag=None
                     ),
                     back=[error],
                 )
                 for error in statuses
             ],
-            c.vis(statuses, targets),
+            self.cpu.vis(statuses, targets),
             tag="calt",
         )
-        c.sub(dict.fromkeys(statuses, c.g("tty.status")), tag="calt")
+        self.cpu.sub(dict.fromkeys(statuses, self.cpu.g("tty.status")), tag="calt")
 
     def place_rows(self, col: dict[int, str], line: str) -> None:
         """Number the two streams independently, keeping the last screenful."""
-        c = self.cpu
-        a = c.a
         skip = self.skip
         markers = [skip, line]
-        a.add(
-            [a.rule(markers, c.const(markers, self.clipped), ahead=[markers] * ROWS)],
-            c.vis(markers, self.divider),
+        self.cpu.a.add(
+            [
+                self.cpu.a.rule(
+                    markers, self.cpu.const(markers, self.clipped), ahead=[markers] * ROWS
+                )
+            ],
+            self.cpu.vis(markers, self.divider),
             tag="calt",
         )
-        payload = c.vis(col, self.inks)
-        a.add(
-            [a.rule(payload, c.const(payload, self.clipped), back=[self.clipped])],
-            c.vis(payload, self.clipped, line, self.divider),
+        payload = self.cpu.vis(col, self.inks)
+        self.cpu.a.add(
+            [self.cpu.a.rule(payload, self.cpu.const(payload, self.clipped), back=[self.clipped])],
+            self.cpu.vis(payload, self.clipped, line, self.divider),
             tag="calt",
         )
-        rows = c.field("tty.row", range(ROWS))
-        spaces = c.field("tty.space", range(ROWS))
+        rows = self.cpu.field("tty.row", range(ROWS))
+        spaces = self.cpu.field("tty.space", range(ROWS))
 
-        def advance(i):
-            return c.sub({line: rows[i], skip: spaces[i]})
+        def advance(i: int) -> int:
+            return self.cpu.sub({line: rows[i], skip: spaces[i]})
 
-        a.add(
-            [a.rule(markers, advance(i + 1), back=[[rows[i], spaces[i]]]) for i in range(ROWS - 1)]
-            + [a.rule(markers, advance(0))],
-            c.vis(markers, rows, spaces, self.divider),
+        self.cpu.a.add(
+            [
+                self.cpu.a.rule(markers, advance(i + 1), back=[[rows[i], spaces[i]]])
+                for i in range(ROWS - 1)
+            ]
+            + [self.cpu.a.rule(markers, advance(0))],
+            self.cpu.vis(markers, rows, spaces, self.divider),
             tag="calt",
         )
         # Promote column tokens into GPOS bases. Each cell sees the previous
         # base across the intervening ink, including all parts of a bitmap.
-        c.sub({v: self.cells[r, 0] for r, v in rows.items()}, tag="calt")
-        a.add(
+        self.cpu.sub({v: self.cells[r, 0] for r, v in rows.items()}, tag="calt")
+        self.cpu.a.add(
             [
-                a.rule(
-                    c.vals(col),
-                    c.sub({v: self.cells[r, i] for i, v in col.items()}),
+                self.cpu.a.rule(
+                    self.cpu.vals(col),
+                    self.cpu.sub({v: self.cells[r, i] for i, v in col.items()}),
                     back=[[self.cells[r, j] for j in range(COLUMNS)]],
                 )
                 for r in range(ROWS)
             ],
-            c.vals(col),
+            self.cpu.vals(col),
             tag="calt",
         )
 
-    def position(self, font: TTFont):
+    def position(self, font: TTFont) -> BaseTable:
         """Attach terminal ink to cell coordinates with a GPOS mark-to-base lookup."""
         origin = buildAnchor(0, 0)
-        marks = {name: (0, origin) for name in self.inks.values()}
+        marks = dict.fromkeys(self.inks.values(), (0, origin))
         bases = {
             glyph: {0: buildAnchor(column * ADVANCE, -row * LEADING)}
             for (row, column), glyph in self.cells.items()
         }
         subtable = buildMarkBasePosSubtable(marks, bases, font.getReverseGlyphMap())
-        return buildLookup([subtable], table="GPOS")
+        return cast(BaseTable, buildLookup([subtable], table="GPOS"))

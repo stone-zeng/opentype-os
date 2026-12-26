@@ -531,7 +531,7 @@ class MemoryMixin(ALUMixin):
             high: GlyphInput, low: GlyphInput, effects: list[tuple[int, int]], flag: int = 0
         ) -> None:
             updates = [(1, self.put("f", flag))] if forward else []
-            rules.append(self.chain([*prefix, high, low], updates + effects))
+            rules.append(self.chain([*prefix, self.vals(high), self.vals(low)], updates + effects))
 
         last, end_byte = divmod(SIZE - 1, 256)
         step = self.move(self.X_LO, self.X_LO, lambda n: (n + delta) % 256)

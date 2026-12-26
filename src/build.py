@@ -24,21 +24,20 @@ TIMESTAMP = 3_880_872_000
 
 def setup_glyphs(font: FontBuilder, cpu: NativeMachine, video: Framebuffer) -> None:
     """Install the shared text, bitmap, display, and zero-advance terminal glyphs."""
-    assembler = cpu.a
     components = outlines.load()
     command_chars = "".join(
         text
-        for name, (text, _, _, _) in assembler.glyphs.items()
+        for name, (text, _, _, _) in cpu.a.glyphs.items()
         if cpu.input_colors.get(name) == color.Color.COMMAND
     )
     components.update(outlines.load(outlines.BOLD_SOURCE, bold=True, chars=command_chars))
     for name in components:
-        assembler.glyph(name, width=outlines.ADVANCE, internal=False)
+        cpu.a.glyph(name, width=outlines.ADVANCE, internal=False)
     # post 2.0 reserves the first 258 name indices, even for unused names.
-    names = assembler.glyphs.keys() - set(standardGlyphOrder)
-    if len(assembler.glyphs) > 65535 or len(names) + len(standardGlyphOrder) > 65536:
+    names = cpu.a.glyphs.keys() - set(standardGlyphOrder)
+    if len(cpu.a.glyphs) > 65535 or len(names) + len(standardGlyphOrder) > 65536:
         raise ValueError("Glyph or post name limit exceeded. Reduce the video frame rate.")
-    font.setupGlyphOrder(list(assembler.glyphs))
+    font.setupGlyphOrder(list(cpu.a.glyphs))
     font.setupCharacterMap(cpu.cmap)
     glyphs: dict[str, Glyph] = dict(components)
     metrics: dict[str, tuple[int, int]] = {
@@ -50,10 +49,10 @@ def setup_glyphs(font: FontBuilder, cpu: NativeMachine, video: Framebuffer) -> N
             if value:
                 glyph.recalcBounds(glyphs)
             glyphs[name] = glyph
-            metrics[name] = (assembler.glyphs[name][1], getattr(glyph, "xMin", 0))
+            metrics[name] = (cpu.a.glyphs[name][1], getattr(glyph, "xMin", 0))
     inks = video.terminal.inks
     ink_names = set(inks.values())
-    for name, (text, width, x, y) in assembler.glyphs.items():
+    for name, (text, width, x, y) in cpu.a.glyphs.items():
         if name in glyphs or name in ink_names:
             continue
         if name == "missingGlyph":

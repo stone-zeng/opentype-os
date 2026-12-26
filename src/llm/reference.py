@@ -7,8 +7,10 @@ semantics and must be evaluated separately before backend integration.
 """
 
 import math
+from typing import cast
 
 import numpy as np
+from numpy.typing import NDArray
 
 from . import quant, tokenizer
 
@@ -28,7 +30,7 @@ def _fake(x):
     return np.clip(np.copysign(np.floor(np.abs(x) * SCALE + 0.5), x), -127, 127) / SCALE
 
 
-def _integer(x):
+def _integer(x: np.ndarray) -> NDArray[np.int16] | np.int16:
     return np.clip(quant.quantize(x, scale=SCALE, bits=16), -127, 127).astype(np.int16)
 
 
@@ -61,7 +63,7 @@ class Reference:
     def _weight(self, name):
         value = self.weights[name]
         if self.integer:
-            return _integer(value)
+            return cast(NDArray[np.int16], _integer(value))
         return self._q(value)
 
     def _linear(self, x, name):
@@ -106,7 +108,9 @@ class Reference:
                 )
             )
             probabilities = quant.softmax(scores, allowed, scale=SCALE, table=self.exp_lut)
-            values = quant.div_round(probabilities @ v.astype(np.int64), SCALE)
+            values = cast(
+                NDArray[np.int64], quant.div_round(probabilities @ v.astype(np.int64), SCALE)
+            )
         else:
             scores = self._q(q @ k.transpose(0, 1, 3, 2) / math.sqrt(key))
             scores = np.where(allowed, scores, -1e30)
@@ -124,23 +128,23 @@ class Reference:
         return x
 
     def _context(self, trits, prefix):
-        c = self.config
-        table = self._weight(prefix + ".trit_embedding.weight").reshape(c["context_size"], 3, -1)
-        return table[np.arange(c["context_size"])[None, :], trits + 1]
+        table = self._weight(prefix + ".trit_embedding.weight").reshape(
+            self.config["context_size"], 3, -1
+        )
+        return table[np.arange(self.config["context_size"])[None, :], trits + 1]
 
     def encode(self, prompt):
-        c = self.config
         prompt = _ids(prompt, "prompt")
-        if prompt.ndim != 2 or prompt.shape[1] != c["enc_len"]:
+        if prompt.ndim != 2 or prompt.shape[1] != self.config["enc_len"]:
             raise ValueError("prompt has wrong shape")
         if np.any(
             (prompt != tokenizer.PAD) & ((prompt < tokenizer.FIRST) | (prompt >= tokenizer.VOCAB))
         ):
             raise ValueError("invalid prompt token")
-        trits = np.zeros((len(prompt), c["context_size"]), dtype=np.int8)
-        for start in range(0, c["enc_len"], c["chunk_size"]):
-            tokens = prompt[:, start : start + c["chunk_size"]]
-            tokens = np.pad(tokens, ((0, 0), (0, c["chunk_size"] - tokens.shape[1])))
+        trits = np.zeros((len(prompt), self.config["context_size"]), dtype=np.int8)
+        for start in range(0, self.config["enc_len"], self.config["chunk_size"]):
+            tokens = prompt[:, start : start + self.config["chunk_size"]]
+            tokens = np.pad(tokens, ((0, 0), (0, self.config["chunk_size"] - tokens.shape[1])))
             active = np.any(tokens != tokenizer.PAD, axis=1)
             embeds = self._weight("encoder.token_embedding.weight")[tokens]
             x = np.concatenate((self._context(trits, "encoder"), embeds), axis=1)
@@ -148,13 +152,21 @@ class Reference:
             valid = np.concatenate(
                 (np.ones_like(trits, dtype=bool), tokens != tokenizer.PAD), axis=1
             )
-            x = self._layer(x, valid, "encoder", c["enc_heads"], c["enc_key"], c["enc_value"])
+            x = self._layer(
+                x,
+                valid,
+                "encoder",
+                self.config["enc_heads"],
+                self.config["enc_key"],
+                self.config["enc_value"],
+            )
             if self.integer:
                 pooled = quant.div_round(
-                    x[:, : c["context_size"]].astype(np.int64).sum(axis=1), c["context_size"]
+                    x[:, : self.config["context_size"]].astype(np.int64).sum(axis=1),
+                    self.config["context_size"],
                 )
             else:
-                pooled = x[:, : c["context_size"]].mean(axis=1)
+                pooled = x[:, : self.config["context_size"]].mean(axis=1)
             output = self._linear(pooled, "encoder.trit_projection")
             threshold = SCALE // 2 if self.integer else 0.5
             updated = np.where(output >= threshold, 1, np.where(output <= -threshold, -1, 0))
@@ -162,14 +174,13 @@ class Reference:
         return trits
 
     def decode(self, trits, tokens):
-        c = self.config
         trits = np.asarray(trits)
         if trits.dtype.kind not in "iuf" or np.any(~np.isin(trits, (-1, 0, 1))):
             raise ValueError("invalid trits")
         trits, tokens = trits.astype(np.int64), _ids(tokens, "tokens")
-        if tokens.ndim != 2 or not 1 <= tokens.shape[1] <= c["max_output"] + 1:
+        if tokens.ndim != 2 or not 1 <= tokens.shape[1] <= self.config["max_output"] + 1:
             raise ValueError("decoder input has wrong shape")
-        if trits.shape != (tokens.shape[0], c["context_size"]) or np.any(
+        if trits.shape != (tokens.shape[0], self.config["context_size"]) or np.any(
             (trits < -1) | (trits > 1)
         ):
             raise ValueError("invalid trits")
@@ -185,8 +196,16 @@ class Reference:
         pos = self._weight("decoder.position_embedding.weight")[: x.shape[1]]
         x = self._q(x + pos[None])
         valid = np.concatenate((np.ones_like(trits, dtype=bool), tokens != tokenizer.PAD), axis=1)
-        x = self._layer(x, valid, "decoder", c["dec_heads"], c["dec_key"], c["dec_value"], True)
-        out = self._linear(x[:, c["context_size"] :], "decoder.output").astype(
+        x = self._layer(
+            x,
+            valid,
+            "decoder",
+            self.config["dec_heads"],
+            self.config["dec_key"],
+            self.config["dec_value"],
+            True,
+        )
+        out = self._linear(x[:, self.config["context_size"] :], "decoder.output").astype(
             np.float64 if not self.integer else np.int64
         )
         out[..., :2] = -1000000
@@ -194,18 +213,17 @@ class Reference:
 
     def generate(self, text):
         """Greedily generate at most max_output ASCII characters or EOS."""
-        c = self.config
-        ids = tokenizer.encode(text, c["enc_len"])
-        prompt = np.zeros((1, c["enc_len"]), dtype=np.int64)
+        ids = tokenizer.encode(text, self.config["enc_len"])
+        prompt = np.zeros((1, self.config["enc_len"]), dtype=np.int64)
         prompt[0, : len(ids)] = ids
         trits = self.encode(prompt)
         tokens = [tokenizer.BOS]
         generated = []
-        for step in range(c["max_output"] + 1):
+        for step in range(self.config["max_output"] + 1):
             nxt = int(np.argmax(self.decode(trits, np.asarray([tokens]))[0, -1]))
             if nxt == tokenizer.EOS:
                 return tokenizer.decode(generated), True, trits[0].tolist()
-            if step == c["max_output"]:
+            if step == self.config["max_output"]:
                 break
             generated.append(nxt)
             tokens.append(nxt)

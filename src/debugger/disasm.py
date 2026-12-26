@@ -1,7 +1,11 @@
 """Instruction snapshots for the optional disassembly debugger."""
 
 from collections import defaultdict
-from types import ModuleType
+from collections.abc import Callable, Iterator, Mapping
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..machine.native import NativeMachine
 
 from ..display.framebuffer import Framebuffer
 from ..font.color import Color
@@ -120,76 +124,80 @@ class StopAddresses:
     digits cover every ROM and user PC without a separate lookup per address.
     """
 
-    def __init__(self, c: ModuleType) -> None:
-        self.high = c.field("debug.stop.hi", range((len(c.pc_all) + 63) // 64))
-        self.low = c.field("debug.stop.lo", range(64))
-        self.empty = [c.g("debug.stop.high"), c.g("debug.stop.low")]
+    def __init__(self, cpu: NativeMachine) -> None:
+        self.high = cpu.field("debug.stop.hi", range((len(cpu.pc_all) + 63) // 64))
+        self.low = cpu.field("debug.stop.lo", range(64))
+        self.empty = [cpu.g("debug.stop.high"), cpu.g("debug.stop.low")]
         # Only ss04 allocates these marks. Keep them outside the banks swapped
         # during dispatch, including the one allocated on first spawn.
-        tails = (c.reg[c.aux[-1]][0], c.g("allocChild"))
-        c.multi({p: [p, *self.empty] for p in tails}, tag=TAG)
-        fences = c.vis(c.ram, c.reg["col0"])
+        tails = (cpu.reg[cpu.aux[-1]][0], cpu.g("allocChild"))
+        cpu.multi({p: [p, *self.empty] for p in tails}, tag=TAG)
+        fences = cpu.vis(cpu.ram, cpu.reg["col0"])
         digits = []
         for digit, blank, stride in zip((self.high, self.low), self.empty, (64, 1), strict=True):
             by_value = defaultdict(list)
-            for i, pc in enumerate(c.pc_all):
+            for i, pc in enumerate(cpu.pc_all):
                 by_value[i // stride % 64].append(pc)
             digits.append(
-                c.table(
+                cpu.table(
                     [
-                        c.chain([pcs, blank], [(1, c.const(blank, digit[n]))])
+                        cpu.chain([pcs, blank], [(1, cpu.const(blank, digit[n]))])
                         for n, pcs in by_value.items()
                     ],
-                    c.vis(c.pc_all, blank, fences),
+                    cpu.vis(cpu.pc_all, blank, fences),
                 )
             )
-        self.save = c.table(
-            [c.apply(c.pc_all, digits, ahead=[self.empty[0]])],
-            c.vis(c.pc_all, self.empty[0], fences),
+        self.save = cpu.table(
+            [cpu.apply(cpu.pc_all, digits, ahead=[self.empty[0]])],
+            cpu.vis(cpu.pc_all, self.empty[0], fences),
         )
-        self.clear = c.table(
+        self.clear = cpu.table(
             [
-                c.chain(
-                    [c.inactive, c.vals(self.high), c.vals(self.low)],
-                    [(1, c.const(self.high, self.empty[0])), (2, c.const(self.low, self.empty[1]))],
+                cpu.chain(
+                    [cpu.inactive, cpu.vals(self.high), cpu.vals(self.low)],
+                    [
+                        (1, cpu.const(self.high, self.empty[0])),
+                        (2, cpu.const(self.low, self.empty[1])),
+                    ],
                 )
             ],
-            c.vis(c.inactive, self.high, self.low, c.reg["col0"]),
+            cpu.vis(cpu.inactive, self.high, self.low, cpu.reg["col0"]),
         )
 
-    def read(self, c: ModuleType) -> None:
+    def read(self, cpu: NativeMachine) -> None:
         """Borrow the pending-PC encoding for stopped addresses during decoding."""
-        for process, pending in enumerate((c.pendingPC, c.pendingB)):
-            stopped = [c.otherpc[c.end], c.inactive] if process else [c.end, c.done]
+        for process, pending in enumerate((cpu.pendingPC, cpu.pendingB)):
+            stopped = [cpu.otherpc[cpu.end], cpu.inactive] if process else [cpu.end, cpu.done]
             rules = []
             for n, marker in self.high.items():
-                page = c.pc_all[64 * n : 64 * (n + 1)]
-                decode = c.sub({self.low[i]: pending[p] for i, p in enumerate(page)})
-                rules.append(c.chain([marker, c.vals(self.low)], [(1, decode)], back=[stopped]))
-            c.a.add(rules, c.vis(stopped, self.high, self.low, c.ram), tag=TAG)
+                page = cpu.pc_all[64 * n : 64 * (n + 1)]
+                decode = cpu.sub({self.low[i]: pending[p] for i, p in enumerate(page)})
+                rules.append(cpu.chain([marker, cpu.vals(self.low)], [(1, decode)], back=[stopped]))
+            cpu.a.add(rules, cpu.vis(stopped, self.high, self.low, cpu.ram), tag=TAG)
 
-    def release(self, c: ModuleType) -> None:
+    def release(self, cpu: NativeMachine) -> None:
         # Restore the original machine before status decoding. Only borrowed
         # PC glyphs have a high digit immediately before them.
-        pending = c.vis(c.pendingPC, c.pendingB)
-        c.a.add(
-            [c.a.rule(pending, c.const(pending, self.empty[1]), back=[c.vals(self.high)])],
-            c.vis(pending, self.high, c.ram),
+        pending = cpu.vis(cpu.pendingPC, cpu.pendingB)
+        cpu.a.add(
+            [cpu.a.rule(pending, cpu.const(pending, self.empty[1]), back=[cpu.vals(self.high)])],
+            cpu.vis(pending, self.high, cpu.ram),
             tag=TAG,
         )
-        c.multi({v: [] for v in c.vis(self.empty, self.high, self.low)}, tag=TAG)
+        cpu.multi({v: [] for v in cpu.vis(self.empty, self.high, self.low)}, tag=TAG)
 
 
-def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[str, str]):
+def capture(
+    video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[str, str]
+) -> tuple[dict[str, str], dict[str, tuple[int, int, str]]]:
     """Read both processes before the terminal consumes their PC and status."""
-    c, tty = video.cpu, video.terminal
-    a = c.a
+    tty = video.terminal
     positions = {}
     outputs = {}
-    stops.read(c)
+    stops.read(video.cpu)
 
-    def field(values, row, name, width):
-        places = [c.g(f"debug.disasm.{name}.{i}") for i in range(width)]
+    def field(values: Mapping[str, int], row: int, name: str, width: int) -> None:
+        places = [video.cpu.g(f"debug.disasm.{name}.{i}") for i in range(width)]
         positions.update({p: tty.cells[row, 6 + i] for i, p in enumerate(places)})
         items = list(values.items())
         # Split large PC maps to keep the MultipleSubst sequence offsets local.
@@ -205,165 +213,198 @@ def capture(video: Framebuffer, mode: str, stops: StopAddresses, digits: dict[st
                 ]
                 for glyph, n in items[start : start + 1500]
             }
-            a.add(
-                [a.rule(mapping, c.multi(mapping, tag=None), back=[mode])],
-                c.vis(mapping.keys(), mode),
+            video.cpu.a.add(
+                [video.cpu.a.rule(mapping, video.cpu.multi(mapping, tag=None), back=[mode])],
+                video.cpu.vis(mapping.keys(), mode),
                 tag=TAG,
             )
 
-    def variants(p, process):
-        pending = c.pendingB if process else c.pendingPC
-        yield c.otherpc[p] if process else p
+    def variants(p: str, process: int) -> Iterator[str]:
+        pending = video.cpu.pendingB if process else video.cpu.pendingPC
+        yield video.cpu.otherpc[p] if process else p
         yield pending[p]
         if p in video.wait:
             yield video.park[video.wait[p]] if process else video.wait[p]
 
-    for process, bank in enumerate((c.reg, c.parked)):
+    for process, bank in enumerate((video.cpu.reg, video.cpu.parked)):
         row = 1 + process * 6
-        rom = {v: n for n, p in c.rom_pc.items() for v in variants(p, process)}
-        dynamic = {v: n for n, p in c.dyn.items() for v in variants(p, process)}
+        rom = {v: n for n, p in video.cpu.rom_pc.items() for v in variants(p, process)}
+        dynamic = {v: n for n, p in video.cpu.dyn.items() for v in variants(p, process)}
         field(rom | dynamic, row + 2, f"pc{process}", 4)
         field({v: n for n, v in bank["code"].items()}, row + 1, f"bank{process}", 2)
         # The shell normally dispatches its ROM directly, without fetching IR.
         # Only code in writable banks has a reliable last fetched byte.
-        code_back = [c.vals(bank["fuel"])[1:], [bank["code"][n] for n in c.slots], mode]
-        last = c.field(f"debug.disasm.last{process}", c.IR)
-        a.add(
-            [a.rule(bank["ir"].values(), c.move(bank["ir"], last), back=code_back)],
-            c.vis(*code_back, bank["ir"]),
+        code_back = [
+            video.cpu.vals(bank["fuel"])[1:],
+            [bank["code"][n] for n in video.cpu.slots],
+            mode,
+        ]
+        last = video.cpu.field(f"debug.disasm.last{process}", video.cpu.IR)
+        video.cpu.a.add(
+            [
+                video.cpu.a.rule(
+                    bank["ir"].values(), video.cpu.move(bank["ir"], last), back=code_back
+                )
+            ],
+            video.cpu.vis(*code_back, bank["ir"]),
             tag=TAG,
         )
         outputs.update({tag: (row + 4, n, "LAST") for n, tag in last.items()})
 
         # Use the same three-byte instruction window as CPU fetch. Non-opcode
         # bytes are decoded only when the instruction actually takes operands.
-        window = [c.field(f"debug.disasm.byte{process}.{i}", c.IR) for i in range(3)]
+        window = [
+            video.cpu.field(f"debug.disasm.byte{process}.{i}", video.cpu.IR) for i in range(3)
+        ]
         opcode, first, second = window
         mapping = {
-            p: [p, *[byte[ord(c.PROG[n + i])] for i, byte in enumerate(window)]]
+            p: [p, *[byte[ord(video.cpu.PROG[n + i])] for i, byte in enumerate(window)]]
             for p, n in rom.items()
         }
         pairs = list(mapping.items())
         for start in range(0, len(pairs), 2000):
             chunk = dict(pairs[start : start + 2000])
-            a.add(
-                [a.rule(chunk, c.multi(chunk, tag=None), back=[mode])],
-                c.vis(chunk.keys(), mode),
+            video.cpu.a.add(
+                [video.cpu.a.rule(chunk, video.cpu.multi(chunk, tag=None), back=[mode])],
+                video.cpu.vis(chunk.keys(), mode),
                 tag=TAG,
             )
         apply_rom_patches(
-            c, process, {p: n for p, n in rom.items() if n < c.origins[c.BF_BANK]}, window
+            video.cpu,
+            process,
+            {p: n for p, n in rom.items() if n < video.cpu.origins[video.cpu.BF_BANK]},
+            window,
         )
         # Keep the two meanings of the short-jump bytes separate.
-        aliases = c.field(f"debug.disasm.rom{process}", JUMPS)
-        c.sub({opcode[n]: tag for n, tag in aliases.items()}, tag=TAG)
+        aliases = video.cpu.field(f"debug.disasm.rom{process}", JUMPS)
+        video.cpu.sub({opcode[n]: tag for n, tag in aliases.items()}, tag=TAG)
         outputs.update({tag: (row + 3, n, "ROM") for n, tag in aliases.items()})
-        read_program(c, mode, process, dynamic, bank["code"], window)
+        read_program(video.cpu, mode, process, dynamic, bank["code"], window)
         outputs.update({tag: (row + 3, n, "OP") for n, tag in opcode.items()})
         # Suppress the unused tail of the window before any marks become bases.
         indexed = [opcode[ord(ch)] for ch in BRANCH]
-        compact = [p for p, n in rom.items() if n < len(c.shell.code)]
+        compact = [p for p, n in rom.items() if n < len(video.cpu.shell.code)]
         branch = [*indexed, opcode[ord("^")]]
         immediate = [opcode[ord(ch)] for ch in IMM] + [aliases[ord("0")]]
-        drop = c.multi({v: [] for v in c.vis(first, second)}, tag=None)
-        a.add(
+        drop = video.cpu.multi({v: [] for v in video.cpu.vis(first, second)}, tag=None)
+        video.cpu.a.add(
             [
-                c.chain([c.vals(first)], [], back=[branch + immediate]),
-                c.chain([c.vals(second)], [(0, drop)], back=[c.vals(first), indexed, compact]),
-                c.chain([c.vals(second)], [], back=[c.vals(first), branch]),
-                c.apply(c.vals(first), [drop]),
-                c.apply(c.vals(second), [drop]),
+                video.cpu.chain([video.cpu.vals(first)], [], back=[branch + immediate]),
+                video.cpu.chain(
+                    [video.cpu.vals(second)],
+                    [(0, drop)],
+                    back=[video.cpu.vals(first), indexed, compact],
+                ),
+                video.cpu.chain([video.cpu.vals(second)], [], back=[video.cpu.vals(first), branch]),
+                video.cpu.apply(video.cpu.vals(first), [drop]),
+                video.cpu.apply(video.cpu.vals(second), [drop]),
             ],
-            c.vis(*window, aliases, compact),
+            video.cpu.vis(*window, aliases, compact),
             tag=TAG,
         )
         for label, operands in (("ARG1", first), ("ARG2", second)):
             for n, tag in operands.items():
                 outputs[tag] = (row + 3, n, label)
-    stops.release(c)
+    stops.release(video.cpu)
     return positions, outputs
 
 
-def apply_rom_patches(c, process, rom, window):
+def apply_rom_patches(
+    cpu: NativeMachine, process: int, rom: Mapping[str, int], window: list[dict[int, str]]
+) -> None:
     """Apply bank 0's two writable bytes to the captured instruction in write order."""
     # A shared set of 96 actions transfers the patch byte to whichever
     # opcode or operand matched both digits of its address.
-    marks = [c.g(f"debug.disasm.patch{process}.{i}") for i in range(3)]
+    marks = [cpu.g(f"debug.disasm.patch{process}.{i}") for i in range(3)]
     transfer = {
-        n: c.sub({mark: lane[n] for mark, lane in zip(marks, window, strict=True)}) for n in c.IR
+        n: cpu.sub({mark: lane[n] for mark, lane in zip(marks, window, strict=True)})
+        for n in cpu.IR
     }
     for patch in range(2):
-        col, row, data = (c.reg[f"{key}{patch}"] for key in ("col", "row", "byte"))
+        col, row, data = (cpu.reg[f"{key}{patch}"] for key in ("col", "row", "byte"))
         for i, lane in enumerate(window):
             columns, rows = defaultdict(list), defaultdict(list)
             for pc, offset in rom.items():
-                address = c.BASE + offset + i
-                if address < c.SIZE:
-                    y, x = divmod(address, c.STRIDE)
+                address = cpu.BASE + offset + i
+                if address < cpu.SIZE:
+                    y, x = divmod(address, cpu.STRIDE)
                     columns[x].append(pc)
                     rows[y].append(pc)
-            mark = c.const(lane, marks[i])
-            check_row = c.table(
+            mark = cpu.const(lane, marks[i])
+            check_row = cpu.table(
                 [
-                    c.chain([pcs, c.vals(lane)], [(1, mark)], ahead=[row[y]])
+                    cpu.chain([pcs, cpu.vals(lane)], [(1, mark)], ahead=[row[y]])
                     for y, pcs in rows.items()
                 ],
-                c.vis(rom.keys(), lane, row),
+                cpu.vis(rom.keys(), lane, row),
             )
-            c.a.add(
-                [c.chain([rom.keys()], [], ahead=[col[c.STRIDE]])]
-                + [c.apply(pcs, [check_row], ahead=[col[x]]) for x, pcs in columns.items()],
-                c.vis(rom.keys(), col),
+            cpu.a.add(
+                [cpu.chain([rom.keys()], [], ahead=[col[cpu.STRIDE]])]
+                + [cpu.apply(pcs, [check_row], ahead=[col[x]]) for x, pcs in columns.items()],
+                cpu.vis(rom.keys(), col),
                 tag=TAG,
             )
-        c.a.add(
-            [c.a.rule(marks, action, ahead=[data[n]]) for n, action in transfer.items()],
-            c.vis(marks, data),
+        cpu.a.add(
+            [cpu.a.rule(marks, action, ahead=[data[n]]) for n, action in transfer.items()],
+            cpu.vis(marks, data),
             tag=TAG,
         )
 
 
-def read_program(c, mode, process, dynamic, code, window):
+def read_program(
+    cpu: NativeMachine,
+    mode: str,
+    process: int,
+    dynamic: Mapping[str, int],
+    code: Mapping[int, str],
+    window: list[dict[int, str]],
+) -> None:
     """Follow the selected bank through the shared pool in logical order."""
-    pointers = c.field(f"debug.disasm.ptr{process}", c.dyn)
-    c.a.add(
+    pointers = cpu.field(f"debug.disasm.ptr{process}", cpu.dyn)
+    cpu.a.add(
         [
-            c.a.rule(
+            cpu.a.rule(
                 dynamic,
-                c.multi({p: [p, pointers[n]] for p, n in dynamic.items()}, tag=None),
+                cpu.multi({p: [p, pointers[n]] for p, n in dynamic.items()}, tag=None),
                 back=[mode],
             )
         ],
-        c.vis(dynamic.keys(), mode),
+        cpu.vis(dynamic.keys(), mode),
         tag=TAG,
     )
     # EOF supplies zero padding. Write from right to left so inserting a mark
     # cannot shift another target of the same chaining substitution.
-    disk_bytes = {v: n for slot in c.slots.values() for n, v in slot.items()}
-    disk_bytes[c.disk_end] = 0
-    emit = [c.multi({v: [v, lane[n]] for v, n in disk_bytes.items()}, tag=None) for lane in window]
-    for number, slot in c.slots.items():
-        visible = c.vis(slot, c.disk_end)
+    disk_bytes = {v: n for slot in cpu.slots.values() for n, v in slot.items()}
+    disk_bytes[cpu.disk_end] = 0
+    emit = [
+        cpu.multi({v: [v, lane[n]] for v, n in disk_bytes.items()}, tag=None) for lane in window
+    ]
+    for number, slot in cpu.slots.items():
+        visible = cpu.vis(slot, cpu.disk_end)
         # A live PC comes before the code register. Its saved copy follows it.
         rules = []
         for prefix, back in (([code[number]], []), ([], [code[number]])):
             for j, pointer in pointers.items():
-                start = 1 + len(prefix) + c.BASE + j
+                start = 1 + len(prefix) + cpu.BASE + j
                 rules.append(
-                    c.chain(
-                        [pointer, *prefix, *[visible] * (c.BASE + j + 3)],
+                    cpu.chain(
+                        [pointer, *prefix, *[visible] * (cpu.BASE + j + 3)],
                         [(start + i, emit[i]) for i in (2, 1, 0)],
                         back=back,
                     )
                 )
-        c.a.add(rules, c.vis(pointers, code, visible), tag=TAG)
+        cpu.a.add(rules, cpu.vis(pointers, code, visible), tag=TAG)
 
 
-def render(video: Framebuffer, state, text, statuses):
+def render(
+    video: Framebuffer,
+    state: tuple[dict[str, str], dict[str, tuple[int, int, str]]],
+    text: Callable[..., list[str]],
+    statuses: Mapping[tuple[int, str], str],
+) -> list[str]:
     """Expand the selected data into positioned cells after display removal."""
-    c = video.cpu
     positions, outputs = state
-    c.sub(positions, tag=TAG)
+    video.cpu.sub(positions, tag=TAG)
     labels = text(0, 0, "INSTRUCTION DISASSEMBLY", Color.COMMAND)
     values = {}
     for (process, label), tag in statuses.items():
@@ -396,5 +437,5 @@ def render(video: Framebuffer, state, text, statuses):
             + text(row, 6, f"{n:02X}", Color.NUMBER)
             + text(row, 9, name, Color.COMMAND)
         )
-    c.multi(values, tag=TAG)
+    video.cpu.multi(values, tag=TAG)
     return labels

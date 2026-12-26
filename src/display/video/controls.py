@@ -37,16 +37,16 @@ _FONT = {
 }
 
 
-def layers(mode: str, fps: int, progress: float) -> dict[str, list]:
+def layers(mode: str, fps: int, progress: float) -> dict[str, list[list[tuple[float, float]]]]:
     """Return compatible control contours for either end of the TIME axis."""
     title = mode.upper()
     layers = {name: [] for name in PALETTE}
 
-    def rect(layer, x, y, width, height):
+    def rect(layer: str, x: float, y: float, width: float, height: float) -> None:
         if width > 0 and height > 0:
             layers[layer].append([(x, y), (x + width, y), (x + width, y + height), (x, y + height)])
 
-    def text(layer, value, x, y):
+    def text(layer: str, value: str, x: float, y: float) -> None:
         for char in value:
             for row, pixels in enumerate(_FONT[char]):
                 for column, pixel in enumerate(pixels):

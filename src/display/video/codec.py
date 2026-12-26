@@ -1,17 +1,26 @@
 """Convert video frames to layered TrueType outlines and TIME variations."""
 
 from collections import defaultdict
+from collections.abc import Hashable, Iterator, Sequence
 from itertools import groupby, pairwise
 from math import isqrt
+from typing import TYPE_CHECKING
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.varLib import featureVars
+
+from ..types import Contour, VideoPaths
+
+if TYPE_CHECKING:
+    from ...machine.native import NativeMachine
 
 TIME_MAX = 1000
 _F2DOT14 = 1 << 14
 
 
-def pixel_layers(rows):
+def pixel_layers[T: Hashable](rows: Sequence[Sequence[T]]) -> dict[T, list[Contour]]:
     """Merge equal horizontal runs on consecutive rows into rectangles."""
     layers = defaultdict(list)
     active = {}
@@ -34,7 +43,7 @@ def pixel_layers(rows):
     return dict(layers)
 
 
-def time_windows(samples):
+def time_windows(samples: Sequence[str]) -> Iterator[tuple[int, int, str]]:
     """Map frames or VM replay checkpoints to inclusive normalized TIME ranges."""
     if not 1 <= len(samples) <= _F2DOT14:
         raise ValueError("timeline must fit the normalized TIME axis")
@@ -47,7 +56,9 @@ def time_windows(samples):
         start = end
 
 
-def select_frames(cpu, timelines: dict[str, list[str]]) -> dict[int, tuple[int, ...]]:
+def select_frames(
+    cpu: NativeMachine, timelines: dict[str, list[str]]
+) -> dict[int, tuple[int, ...]]:
     """Register frame lookups and return their relative feature indices by time.
 
     Create cpu.g("video.select." + mode) markers first and call after the rlig
@@ -57,8 +68,7 @@ def select_frames(cpu, timelines: dict[str, list[str]]) -> dict[int, tuple[int, 
         raise ValueError("at least one timeline is required")
     if any(not 1 <= len(frames) <= _F2DOT14 for frames in timelines.values()):
         raise ValueError("timeline must fit the normalized TIME axis")
-    a = cpu.a
-    base = len(a.features.get("rclt", ()))
+    base = len(cpu.a.features.get("rclt", ()))
     events = defaultdict(dict)
     for mode, frames in timelines.items():
         indices = {name: i for i, name in enumerate(dict.fromkeys(frames))}
@@ -67,16 +77,16 @@ def select_frames(cpu, timelines: dict[str, list[str]]) -> dict[int, tuple[int, 
         groups = [
             cpu.g(f"video.select.{mode}.{i}") for i in range((len(indices) + radix - 1) // radix)
         ]
-        offset = len(a.features.get("rclt", ()))
+        offset = len(cpu.a.features.get("rclt", ()))
         for group in groups:
-            a.single({marker: group}, tag="rclt")
+            cpu.a.single({marker: group}, tag="rclt")
         for slot in range(radix):
             mapping = {
                 groups[index // radix]: frame
                 for frame, index in indices.items()
                 if index % radix == slot
             }
-            a.single(mapping, tag="rclt")
+            cpu.a.single(mapping, tag="rclt")
         for left, _, frame in time_windows(frames):
             index = indices[frame]
             events[left][mode] = (offset + index // radix, offset + len(groups) + index % radix)
@@ -91,7 +101,7 @@ def select_frames(cpu, timelines: dict[str, list[str]]) -> dict[int, tuple[int, 
     return selections
 
 
-def playback_variations(font, selections: dict[int, tuple[int, ...]]):
+def playback_variations(font: TTFont, selections: dict[int, tuple[int, ...]]) -> list[object]:
     """Build TIME variations after assembler lookup indices have been remapped."""
     features = font["GSUB"].table.FeatureList.FeatureRecord
     index = next(i for i, record in enumerate(features) if record.FeatureTag == "rclt")
@@ -115,11 +125,11 @@ def playback_variations(font, selections: dict[int, tuple[int, ...]]):
     return records
 
 
-def outline(paths, top):
+def outline(paths: VideoPaths, top: float) -> Glyph:
     """Draw one frame's line and quadratic paths as a static TrueType glyph."""
     pen = TTGlyphPen(None, outputImpliedClosingLine=True)
 
-    def point(segment, offset=0):
+    def point(segment: tuple[float, ...], offset: int = 0) -> tuple[int, int]:
         return round(segment[offset] * 100), round(top - segment[offset + 1] * 100)
 
     for path in paths:

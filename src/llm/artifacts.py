@@ -11,11 +11,17 @@ from .reference import Reference, _integer
 ARTIFACT_VERSION = 1
 
 
-def sha256(path):
+def sha256(path: str | Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def load(directory, *, integer=False, data_directory=None, verify_data=False):
+def load(
+    directory: str | Path,
+    *,
+    integer: bool = False,
+    data_directory: str | Path | None = None,
+    verify_data: bool = False,
+) -> Reference:
     """Load verified weights. Optionally verify the training data snapshots too.
 
     Dataset files may evolve independently of already trained weights. Pass

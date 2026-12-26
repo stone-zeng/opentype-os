@@ -1,11 +1,19 @@
 """A two-axis archery range, selected by the shell's mixed seed."""
 
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 from ...font.color import rgba
 from . import bow_art as art
 from . import trail
 from .variations import ink_glyph, ink_variations
+
+if TYPE_CHECKING:
+    from ...machine.native import NativeMachine
+    from ..framebuffer import Framebuffer
 
 # Two independent four-bit coordinates. Adjacent hit bands never overlap.
 RANGES = range(15, 241, 15)
@@ -20,11 +28,11 @@ HIT = (
 )
 
 
-def celebration(top, reach, height):
+def celebration(top: int, reach: int, height: int) -> tuple[Glyph, list[tuple[float, float]]]:
     """Pixel lettering and sparks that expand only on a double hit."""
     rects = []
 
-    def box(x, y, w, h):
+    def box(x: int, y: int, w: int, h: int) -> None:
         rects.append(((x, y), (x + w, y), (x + w, y + h), (x, y + h)))
 
     for row, line in enumerate(HIT):
@@ -40,31 +48,31 @@ def celebration(top, reach, height):
 
 
 class Bow:
-    def __init__(self, cpu):
+    def __init__(self, cpu: NativeMachine) -> None:
         self.starts = tuple(cpu.g(f"bow.range{x}") for x in RANGES)
         self.heights = tuple(cpu.g(f"bow.height{y}") for y in HEIGHTS)
         self.variations = {}
 
     @staticmethod
-    def fold(byte):
+    def fold(byte: int) -> int:
         """Use both nibbles of one mixed seed byte for a coordinate."""
         return (byte ^ (byte >> 4)) & 15
 
-    def scanout(self, video):
+    def scanout(self, video: Framebuffer) -> None:
         top = video.top(0)
         palette = {key: len(video.colors) + i for i, key in enumerate(art.PALETTE)}
         video.colors.extend(map(rgba, art.PALETTE.values()))
 
-        c = video.cpu
-
-        def glyph(name, outline, dx=0, width=0):
-            name = c.g("bow." + name, width=width, internal=False)
+        def glyph(name: str, outline: Glyph, dx: int = 0, width: int = 0) -> str:
+            name = video.cpu.g("bow." + name, width=width, internal=False)
             if dx:
                 outline.coordinates.translate((dx, 0))
             video.outlines[name] = outline
             return name
 
-        def pixels(name, picture, dx=0):
+        def pixels(
+            name: str, picture: art.Pixels, dx: int = 0
+        ) -> tuple[str, list[tuple[str, int]]]:
             mono = glyph(name, picture.mono.glyph(), dx)
             layers = [
                 (glyph(f"{name}.{key}", picture.layers[key].glyph(), dx), palette[key])
@@ -73,7 +81,7 @@ class Bow:
             ]
             return mono, layers
 
-        def composite(names, dx=0):
+        def composite(names: Iterable[str], dx: int = 0) -> Glyph:
             pen = TTGlyphPen(video.outlines)
             for name in names:
                 pen.addComponent(name, (1, 0, 0, 1, dx, 0))
@@ -92,7 +100,7 @@ class Bow:
             # Put the pen at the ring center. Each row of rings is then
             # shared across all ranges, including in COLRv0 (no transforms).
             origin = trail.LAUNCH[0] + reach // 2
-            space = c.g(f"bow.offset{x}", width=origin, internal=False)
+            space = video.cpu.g(f"bow.offset{x}", width=origin, internal=False)
             screens[marker] = [video.margin, space]
             field = (
                 glyph(f"field{x}", composite([scene], -origin)),
@@ -123,6 +131,6 @@ class Bow:
                 )
                 video.layers[board] = [layer for _, layers in parts for layer in layers]
                 boards[row] = board
-            select.append(c.a.rule(self.heights, c.sub(boards), back=[marker]))
-        c.a.add(select, c.vis(self.starts, self.heights))
-        c.multi(screens)
+            select.append(video.cpu.a.rule(self.heights, video.cpu.sub(boards), back=[marker]))
+        video.cpu.a.add(select, video.cpu.vis(self.starts, self.heights))
+        video.cpu.multi(screens)

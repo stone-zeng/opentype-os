@@ -1,6 +1,11 @@
 """Replay an input prefix and pause after a number of user bytecode fetches."""
 
-from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..machine.native import NativeMachine
+
+from collections.abc import Iterable, Sequence
 
 from fontTools.ttLib import TTFont
 from fontTools.varLib import featureVars
@@ -9,7 +14,7 @@ from fontTools.varLib import featureVars
 ALL = 33
 
 
-def install(font: TTFont, extra=()) -> None:
+def install(font: TTFont, extra: Iterable[object] = ()) -> None:
     """Select one or both rvrn lookups, sharing the entire machine across axes."""
     gsub = font["GSUB"].table
     features = gsub.FeatureList.FeatureRecord
@@ -17,7 +22,7 @@ def install(font: TTFont, extra=()) -> None:
     feature = features[index].Feature
     selections = []
 
-    def axis(number, indices):
+    def axis(number: int, indices: Sequence[int]) -> Iterable[tuple[object, int]]:
         # The default is the maximum, so the axis normalizes to [-1, 0].
         # Both ends are inclusive. Stop one F2DOT14 unit below the next
         # half-step so ties round up, including the unrestricted position.
@@ -27,7 +32,7 @@ def install(font: TTFont, extra=()) -> None:
             high = (n + 0.5) / limit - 1 - 1 / 16384
             yield featureVars.buildConditionTable(number, low, high), lookup
 
-    def select(conditions, lookups):
+    def select(conditions: list[object], lookups: list[int]) -> None:
         substitute = featureVars.buildFeatureTableSubstitutionRecord(index, lookups)
         selections.append(featureVars.buildFeatureVariationRecord(conditions, [substitute]))
 
@@ -49,86 +54,93 @@ def install(font: TTFont, extra=()) -> None:
     gsub.FeatureVariations = featureVars.buildFeatureVariations(selections)
 
 
-def select_input(c: ModuleType) -> None:
+def select_input(cpu: NativeMachine) -> None:
     """Recognize the boot marker and remove everything past the selected ';'."""
-    a, raw = c.a, c.raw
-    prompt, separator = raw[ord(c.PROMPT)], raw[ord(";")]
-    remaining = c.field("history", range(ALL))
-    counts = c.vals(remaining)
-    choices = c.field("stepChoice", c.budget)
+    raw = cpu.raw
+    prompt, separator = raw[ord(cpu.PROMPT)], raw[ord(";")]
+    remaining = cpu.field("history", range(ALL))
+    counts = cpu.vals(remaining)
+    choices = cpu.field("stepChoice", cpu.budget)
     for count in counts:
-        a.single({prompt: count}, tag="rvrn")
+        cpu.a.single({prompt: count}, tag="rvrn")
     # Independent single substitutions let the two selections coexist.
     # No user program can start without at least one command terminator.
     for choice in choices.values():
-        a.single({separator: choice}, tag="rvrn")
+        cpu.a.single({separator: choice}, tag="rvrn")
 
     # Only the first non-space character can boot. Undo rvrn on literal dollar signs.
     nonspace = [v for k, v in raw.items() if k != 32]
     triggers = [prompt, *counts]
-    visible = c.vis(nonspace, counts, c.start, choices)
-    a.add(
+    visible = cpu.vis(nonspace, counts, cpu.start, choices)
+    cpu.a.add(
         [
-            a.rule(triggers, c.const(triggers, prompt), back=[[*visible, ".notdef"]]),
-            a.rule(prompt, c.const(prompt, c.start)),
+            cpu.a.rule(triggers, cpu.const(triggers, prompt), back=[[*visible, ".notdef"]]),
+            cpu.a.rule(prompt, cpu.const(prompt, cpu.start)),
         ],
         visible,
     )
 
     # Latch the selection once, then restore every separator before HIST
     # counts them. The budget follows the boot marker, outside either process.
-    a.multi({v: [v, c.unlimited] for v in (c.start, *counts)})
-    a.add(
+    cpu.a.multi({v: [v, cpu.unlimited] for v in (cpu.start, *counts)})
+    cpu.a.add(
         [
-            a.rule(c.unlimited, c.const(c.unlimited, c.budget[n]), ahead=[choice])
+            cpu.a.rule(cpu.unlimited, cpu.const(cpu.unlimited, cpu.budget[n]), ahead=[choice])
             for n, choice in choices.items()
         ],
-        c.vis(c.unlimited, choices),
+        cpu.vis(cpu.unlimited, choices),
     )
-    a.single(dict.fromkeys(choices.values(), separator), tag="rlig")
-    lock_shutdown(c, counts)
+    cpu.a.single(dict.fromkeys(choices.values(), separator), tag="rlig")
+    lock_shutdown(cpu, counts)
 
     # With other keys filtered out, each separator sees the previous count.
     # At zero, discard the suffix before boot allocates the input FIFO.
-    a.add(
+    cpu.a.add(
         [
-            a.rule(separator, c.const(separator, remaining[n - 1]), back=[remaining[n]])
+            cpu.a.rule(separator, cpu.const(separator, remaining[n - 1]), back=[remaining[n]])
             for n in range(1, ALL)
         ],
-        c.vis(counts, separator),
+        cpu.vis(counts, separator),
     )
-    drop = a.multi({key: [] for key in raw.values()}, tag=None)
-    a.add([a.rule(c.vals(raw), drop, back=[remaining[0]])], c.vis(raw, remaining[0]))
+    drop = cpu.a.multi({key: [] for key in raw.values()}, tag=None)
+    cpu.a.add([cpu.a.rule(cpu.vals(raw), drop, back=[remaining[0]])], cpu.vis(raw, remaining[0]))
 
     # The first count was the boot marker. All subsequent counts were ';'.
-    a.add(
+    cpu.a.add(
         [
-            a.rule(counts, c.const(counts, separator), back=[[c.start, separator]]),
-            a.rule(counts, c.const(counts, c.start)),
+            cpu.a.rule(counts, cpu.const(counts, separator), back=[[cpu.start, separator]]),
+            cpu.a.rule(counts, cpu.const(counts, cpu.start)),
         ],
-        c.vis(counts, c.start, separator),
+        cpu.vis(counts, cpu.start, separator),
     )
 
 
-def lock_shutdown(c: ModuleType, counts: tuple[str, ...]) -> None:
+def lock_shutdown(cpu: NativeMachine, counts: tuple[str, ...]) -> None:
     """Run a line containing a complete bye command with both axes disabled.
 
     The guest still has to reach and execute the command to power off. Only
     replay is disabled here, so an earlier exit still preserves its output.
     """
-    a, raw = c.a, c.raw
+    raw = cpu.raw
     b, y, e, end = (raw[ord(ch)] for ch in "bye;")
-    candidate, shutdown = c.g("byeCandidate"), c.g("byeCommand")
+    candidate, shutdown = cpu.g("byeCandidate"), cpu.g("byeCommand")
     # The letters must be adjacent. Ignore spaces only at the two ends.
-    a.add([a.rule(b, c.const(b, candidate), ahead=[y, e])], c.vals(raw))
-    boundaries = [c.start, *counts, end]
-    a.add(
-        [a.rule(candidate, c.const(candidate, shutdown), back=[boundaries], ahead=[y, e, end])],
-        c.vis(boundaries, candidate, shutdown, [v for k, v in raw.items() if k != 32]),
+    cpu.a.add([cpu.a.rule(b, cpu.const(b, candidate), ahead=[y, e])], cpu.vals(raw))
+    boundaries = [cpu.start, *counts, end]
+    cpu.a.add(
+        [
+            cpu.a.rule(
+                candidate, cpu.const(candidate, shutdown), back=[boundaries], ahead=[y, e, end]
+            )
+        ],
+        cpu.vis(boundaries, candidate, shutdown, [v for k, v in raw.items() if k != 32]),
     )
-    a.add([a.rule(counts, c.const(counts, c.start), ahead=[shutdown])], c.vis(counts, shutdown))
-    a.add(
-        [a.rule(c.vals(c.budget), c.const(c.budget, c.unlimited), ahead=[shutdown])],
-        c.vis(c.budget, shutdown),
+    cpu.a.add(
+        [cpu.a.rule(counts, cpu.const(counts, cpu.start), ahead=[shutdown])],
+        cpu.vis(counts, shutdown),
     )
-    a.single({candidate: b, shutdown: b}, tag="rlig")
+    cpu.a.add(
+        [cpu.a.rule(cpu.vals(cpu.budget), cpu.const(cpu.budget, cpu.unlimited), ahead=[shutdown])],
+        cpu.vis(cpu.budget, shutdown),
+    )
+    cpu.a.single({candidate: b, shutdown: b}, tag="rlig")

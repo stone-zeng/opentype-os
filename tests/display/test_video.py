@@ -97,11 +97,11 @@ def test_calibration_cards_are_independent_of_movie_assets(tmp_path):
 
 def test_movie_sources_do_not_replace_calibration_cards():
     assert CLIPS["p"].count == CLIPS["v"].count == 1
-    assert not isinstance(CLIPS["p"].frame, pixel.Movie)
-    assert not isinstance(CLIPS["v"].frame, naiwa.Movie)
-    if isinstance(CLIPS["b"].frame, pixel.Movie):
+    assert not isinstance(CLIPS["p"].frame, pixel.PixelMovie)
+    assert not isinstance(CLIPS["v"].frame, naiwa.NaiwaMovie)
+    if isinstance(CLIPS["b"].frame, pixel.PixelMovie):
         assert CLIPS["b"].count > 1
-    if isinstance(CLIPS["n"].frame, naiwa.Movie):
+    if isinstance(CLIPS["n"].frame, naiwa.NaiwaMovie):
         assert CLIPS["n"].count > 1
 
 
@@ -176,7 +176,7 @@ def test_naiwa_hand_and_foot_outlines():
     assert inside("mono", 79, 44) and inside("mono", 60, 75)
 
 
-@pytest.mark.skipif(not isinstance(CLIPS["n"].frame, naiwa.Movie), reason="no naiwa.mp4")
+@pytest.mark.skipif(not isinstance(CLIPS["n"].frame, naiwa.NaiwaMovie), reason="no naiwa.mp4")
 def test_naiwa_gradients(machine):
     clip = CLIPS["n"]
     assert (clip.count, clip.fps) == (154, 10)

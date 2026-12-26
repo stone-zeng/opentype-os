@@ -1,13 +1,21 @@
 """Shared game contours and two-axis hit variations."""
 
+from collections.abc import Sequence
 from itertools import product
 from math import ceil, floor
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
+from ..types import Delta, VariationTerms
 
-def ink_glyph(normal_contours, hit_contours, top):
+
+def ink_glyph(
+    normal_contours: Sequence[Sequence[tuple[float, float]]],
+    hit_contours: Sequence[Sequence[tuple[float, float]]],
+    top: float,
+) -> tuple[Glyph, list[Delta]]:
     """Make a default outline and record point deltas to its winning outline."""
     pen = TTGlyphPen(None)
     for contour in (*normal_contours, *hit_contours):
@@ -19,7 +27,7 @@ def ink_glyph(normal_contours, hit_contours, top):
     deltas = []
     start = 0
     for i, end in enumerate(glyph.endPtsOfContours):
-        coords = glyph.coordinates[start : end + 1]
+        coords = [glyph.coordinates[j] for j in range(start, end + 1)]
         anchor = coords[0]
         if i < len(normal_contours):
             deltas.extend((anchor[0] - x, anchor[1] - y) for x, y in coords)
@@ -31,11 +39,11 @@ def ink_glyph(normal_contours, hit_contours, top):
     return glyph, deltas
 
 
-def normalize(value):
+def normalize(value: float) -> float:
     return (value - 128) / (128 if value < 128 else 127)
 
 
-def axis_bounds(center, radius):
+def axis_bounds(center: int, radius: int) -> tuple[int, int]:
     # Enclose endpoints for both floating-point and quantized axis locations.
     return (
         floor(normalize(max(0, center - radius)) * 16384),
@@ -43,7 +51,7 @@ def axis_bounds(center, radius):
     )
 
 
-def axis_terms(tag, low, high):
+def axis_terms(tag: str, low: int, high: int) -> list[VariationTerms]:
     """Represent a plateau between two F2Dot14 bounds with signed tents."""
     if low <= 0 <= high:
         # The default is inside this axis interval. Subtract a unit plateau
@@ -70,7 +78,9 @@ def axis_terms(tag, low, high):
     ]
 
 
-def ink_variations(deltas, target, radius):
+def ink_variations(
+    deltas: Sequence[Delta], target: tuple[int, int], radius: int
+) -> list[TupleVariation]:
     """Apply the deltas inside one rectangular distance band."""
     result = []
     xterms = axis_terms("CURX", *axis_bounds(target[0], radius))

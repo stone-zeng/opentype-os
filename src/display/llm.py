@@ -1,6 +1,9 @@
 """Route validated shell requests through the GSUB language model."""
 
-from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..machine.native import NativeMachine
 
 from .. import ROOT
 
@@ -8,20 +11,24 @@ ASSETS = ROOT / "assets/llm"
 
 
 class LanguageModel:
-    def __init__(self, cpu: ModuleType, *, enabled: bool = False) -> None:
+    def __init__(self, cpu: NativeMachine, *, enabled: bool = False) -> None:
         self.cpu = cpu
         self.enabled = enabled
 
     def begin(self) -> list[int]:
         """Mark output only for the shell's validated LLM request."""
-        c = self.cpu
         if not self.enabled:
-            return [c.setreg("f", 0)]
-        write = c.action(
-            [c.chain([c.pc_all, c.blank], [(1, c.const(c.blank, c.llm_request))])],
-            [c.blank],
+            return [self.cpu.setreg("f", 0)]
+        write = self.cpu.action(
+            [
+                self.cpu.chain(
+                    [self.cpu.pc_all, self.cpu.blank],
+                    [(1, self.cpu.const(self.cpu.blank, self.cpu.llm_request))],
+                )
+            ],
+            [self.cpu.blank],
         )
-        return [c.output_guard(), write, c.setreg("f", 1)]
+        return [self.cpu.output_guard(), write, self.cpu.setreg("f", 1)]
 
     def scanout(self, padding: str) -> dict[int, str]:
         """Replace each completed request with its reply and reserved cells."""
@@ -33,34 +40,32 @@ class LanguageModel:
         from ..llm.gsub.decoder import install_generator
         from ..llm.gsub.encoder import install_encoder
 
-        c = self.cpu
-        a = c.a
-        start = c.g("llmStart", internal=False)
-        end = c.g("llmEnd", internal=False)
-        owned = {chr(n): c.g(f"llmByte{n}", internal=False) for n in range(32, 127)}
-        source = {c.shown[ord(ch)]: name for ch, name in owned.items()}
+        start = self.cpu.g("llmStart", internal=False)
+        end = self.cpu.g("llmEnd", internal=False)
+        owned = {chr(n): self.cpu.g(f"llmByte{n}", internal=False) for n in range(32, 127)}
+        source = {self.cpu.shown[ord(ch)]: name for ch, name in owned.items()}
         previous = [start, *owned.values()]
-        c.sub({c.llm_request: start}, tag="rlig")
-        finish = c.multi({v: [end, v] for v in (c.lf, c.term)}, tag=None)
-        a.add(
+        self.cpu.sub({self.cpu.llm_request: start}, tag="rlig")
+        finish = self.cpu.multi({v: [end, v] for v in (self.cpu.lf, self.cpu.term)}, tag=None)
+        self.cpu.a.add(
             [
-                a.rule(source, c.sub(source), back=[previous]),
-                a.rule([c.lf, c.term], finish, back=[previous]),
+                self.cpu.a.rule(source, self.cpu.sub(source), back=[previous]),
+                self.cpu.a.rule([self.cpu.lf, self.cpu.term], finish, back=[previous]),
             ]
         )
-        trits = install_encoder(a, owned, CompactEncoder.load(ASSETS), consume=True)
-        program = install_generator(a, CompactDecoder.load(ASSETS), trits=trits)
+        trits = install_encoder(self.cpu.a, owned, CompactEncoder.load(ASSETS), consume=True)
+        program = install_generator(self.cpu.a, CompactDecoder.load(ASSETS), trits=trits)
         outputs = tuple(program.output.values())
-        a.add(
+        self.cpu.a.add(
             [
-                a.rule(
+                self.cpu.a.rule(
                     end,
-                    c.multi({end: [padding] * (MAX_OUTPUT - length)}, tag=None),
+                    self.cpu.multi({end: [padding] * (MAX_OUTPUT - length)}, tag=None),
                     back=[outputs] * length + [start],
                 )
                 for length in range(MAX_OUTPUT)
             ],
-            c.vis(start, outputs, end),
+            self.cpu.vis(start, outputs, end),
         )
-        c.multi({g: [] for g in (start, end, *owned.values())})
+        self.cpu.multi({g: [] for g in (start, end, *owned.values())})
         return {ord(tokenizer.decode([token])): glyph for token, glyph in program.output.items()}

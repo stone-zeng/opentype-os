@@ -1,7 +1,7 @@
 """Small GSUB assembler. All matching and state transitions run at shaping time."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, cast
 
 from fontTools.otlLib.builder import (
@@ -18,8 +18,8 @@ from .packing import PackedLookupList, SharedCoverage
 
 # fontTools creates most otTables classes dynamically.
 ot = cast(Any, _ot)
-GlyphSet = str | Iterable[str]
-FeatureTags = str | tuple[str, ...] | None
+type GlyphSet = str | Iterable[str]
+type FeatureTags = str | tuple[str, ...] | None
 
 # A format 2 SingleSubst or MultipleSubst needs at most 10 fixed bytes
 # beyond the per-glyph costs below (including a format 1 coverage). All
@@ -215,7 +215,7 @@ class Assembler:
                         for p in range(pos, len(possible)):
                             possible[p] = None
 
-        def size(kind, mapping):
+        def size(kind: type[Any], mapping: Mapping[str, Any]) -> int:
             # Bound coverage and sequence offsets as well as mapping data.
             if kind is ot.SingleSubst:
                 return 4 * len(mapping)
@@ -277,19 +277,20 @@ class Assembler:
                 key = None
                 if id(lookup) not in direct and lookup.SubTable:
                     sub = lookup.SubTable[0].ExtSubTable if len(lookup.SubTable) == 1 else None
-                    if isinstance(sub, ot.SingleSubst):
+                    mapping = getattr(sub, "mapping", None)
+                    if isinstance(sub, ot.SingleSubst) and mapping is not None:
                         key = (
                             "single",
                             lookup.LookupFlag,
                             getattr(lookup, "MarkFilteringSet", None),
-                            tuple(sorted(sub.mapping.items())),
+                            tuple(sorted(mapping.items())),
                         )
-                    elif isinstance(sub, ot.MultipleSubst):
+                    elif isinstance(sub, ot.MultipleSubst) and mapping is not None:
                         key = (
                             "multiple",
                             lookup.LookupFlag,
                             getattr(lookup, "MarkFilteringSet", None),
-                            tuple(sorted((g, tuple(seq)) for g, seq in sub.mapping.items())),
+                            tuple(sorted((g, tuple(seq)) for g, seq in mapping.items())),
                         )
                     elif all(
                         isinstance(st.ExtSubTable, ot.ChainContextSubst)
@@ -401,7 +402,7 @@ class Assembler:
                 continue
             lookup.SubTable = self._pack_runs(lookup.SubTable)
 
-    def _pack_runs(self, subtables):
+    def _pack_runs(self, subtables: list[Any]) -> list[Any]:
         if len(subtables) < 2:
             return subtables
         packed = self._classes([st.ExtSubTable for st in subtables])
@@ -411,7 +412,7 @@ class Assembler:
         mid = len(subtables) // 2
         return self._pack_runs(subtables[:mid]) + self._pack_runs(subtables[mid:])
 
-    def _classes(self, rules):
+    def _classes(self, rules: list[Any]) -> Any:
         defs, codes = {}, {}
         for kind in ("Backtrack", "Input", "LookAhead"):
             members, ids = {}, {}
@@ -467,7 +468,7 @@ class Assembler:
         gdef.table = record(
             ot.GDEF,
             Version=0x00010002,
-            GlyphClassDef=record(ot.ClassDef, classDefs={g: 3 for g in self.marks}),
+            GlyphClassDef=record(ot.ClassDef, classDefs=dict.fromkeys(self.marks, 3)),
             AttachList=None,
             LigCaretList=None,
             MarkAttachClassDef=None,

@@ -26,7 +26,13 @@ line-length = 100
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "W", "I", "UP", "PIE"]
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "PIE", "B905", "RUF005"]
+
+[tool.pyright]
+include = ["src", "tools"]
+pythonVersion = "3.14"
+venvPath = "."
+venv = ".venv"
 
 [tool.uv]
 package = false

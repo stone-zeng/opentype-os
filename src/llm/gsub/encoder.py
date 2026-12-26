@@ -1,6 +1,6 @@
 """Compile the four-head GSUB encoder."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
@@ -17,10 +17,12 @@ from ..compact import (
     context_ids,
 )
 from .arithmetic import HeadReduction
-from .layout import stage_chunks
+from .layout import ChunkInput, stage_chunks
 
 
-def _select_chunk(assembler, staged, roles, pad):
+def _select_chunk(
+    assembler: Assembler, staged: ChunkInput, roles: Sequence[tuple[str, ...]], pad: str
+) -> None:
     """Right-align up to eight keys so the last active token supplies the query."""
     context = tuple(g for row in staged.trits for g in row)
     select = [assembler.single(dict(zip(staged.tokens, role, strict=True))) for role in roles]
@@ -43,10 +45,20 @@ def _select_chunk(assembler, staged, roles, pad):
     assembler.add(rules, visible=(*context, *staged.tokens, staged.stop))
 
 
-def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
+def _attention_rows(
+    assembler: Assembler,
+    model: CompactEncoder,
+    staged: ChunkInput,
+    roles: Sequence[tuple[str, ...]],
+    pad: str,
+    reduction: HeadReduction,
+    prefix: str,
+) -> list[str]:
     """Fuse each Q/K pair into four weight/V patterns, independent of other tokens."""
     context = [g for row in staged.trits for g in row]
-    sources = [(g, ASCII_COUNT + i, None) for i, g in enumerate(context)]
+    sources: list[tuple[str, int, int | None]] = [
+        (g, ASCII_COUNT + i, None) for i, g in enumerate(context)
+    ]
     for position, role in enumerate(roles[:-1]):
         sources.extend((g, i, position) for i, g in enumerate(role))
     bias = [assembler.glyph(f"{prefix}.skip.{i}") for i in range(ASCII_COUNT)]
@@ -71,6 +83,7 @@ def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
     # In a consumed record the keys are contiguous. For an active chunk with
     # zero context, seed each head with the six keys' combined positive mass
     # and denominator. Keep the individual rows when retaining the prompt.
+    neutral = None
     if not staged.saved:
         zeros = [row[1] for row in staged.trits]
         prior = assembler.glyph(f"{prefix}.initial")
@@ -81,6 +94,7 @@ def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
         )
         context.extend((prior, stub))
         neutral_ids = ASCII_COUNT + context_ids([0] * CONTEXT_SIZE)
+        neutral = prior, stub, neutral_ids
     rules = []
     for q, query in enumerate(roles[-1]):
         entries = {pad: [patterns[0, 0, 0]] * HEADS}
@@ -91,7 +105,8 @@ def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
             last = glyph == query
             entries[glyph] = [patterns[last, int(row[h]), int(bits[key, h])] for h in range(HEADS)]
         entries[query].append(bias[q])
-        if not staged.saved:
+        if neutral is not None:
+            prior, stub, neutral_ids = neutral
             neutral_weights = weights[q, neutral_ids]
             positive = (neutral_weights[:, :, None] * (model.values[neutral_ids] > 0)).sum(axis=0)
             entries[prior] = [
@@ -109,7 +124,9 @@ def _attention_rows(assembler, model, staged, roles, pad, reduction, prefix):
     return bias
 
 
-def _project_heads(assembler, model, reduction, bias):
+def _project_heads(
+    assembler: Assembler, model: CompactEncoder, reduction: HeadReduction, bias: Sequence[str]
+) -> None:
     codes = reduction.codes
     actions = []
     for head in range(HEADS):

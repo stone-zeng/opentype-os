@@ -710,7 +710,7 @@ def write_jsonl(datasets: dict[str, list[dict]], output_dir: Path) -> dict[str, 
     return hashes
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
     parser.add_argument("--output", type=Path, default=DEFAULT_DIR)

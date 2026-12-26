@@ -22,7 +22,7 @@ def generator() -> list[int]:
     poly = [0] * (ECC - 1) + [1]
     root = 1
     for _ in range(ECC):
-        poly = [multiply(x, root) ^ y for x, y in zip(poly, poly[1:] + [0], strict=True)]
+        poly = [multiply(x, root) ^ y for x, y in zip(poly, [*poly[1:], 0], strict=True)]
         root = multiply(root, 2)
     return poly
 
@@ -59,7 +59,7 @@ def layout() -> tuple[set[tuple[int, int]], list[tuple[int, int, bool]]]:
             y = step if stripe % 2 else SIDE - 1 - step
             for x in (right, right - 1):
                 if (x, y) not in fixed:
-                    placements.append((x, y, (x + y) % 2 == 0))
+                    placements.extend([(x, y, (x + y) % 2 == 0)])
     payload = (DATA + ECC) * 8
     assert len(placements) == payload + 7
     for x, y, flip in placements[payload:]:

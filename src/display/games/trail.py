@@ -1,15 +1,25 @@
 """Dashed quadratic arrows with a variable cut at the gold ring."""
 
+from collections.abc import Callable, Iterator, Sequence
 from functools import cache
 from itertools import groupby, product
 from math import ceil, floor
+from typing import TYPE_CHECKING, cast
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 from ...font.color import gradient
 from .bow_art import PIXEL
 from .variations import axis_terms, normalize
+
+if TYPE_CHECKING:
+    from ..framebuffer import Framebuffer
+
+type Contact = tuple[int, int, int] | None
+type Region = dict[str, tuple[float, float, float]]
+type Part = tuple[str, list[tuple[str, int]]]
 
 LAUNCH = (2400, 9100)
 SEGMENTS = 20
@@ -22,19 +32,19 @@ TRAIL_COLORS = gradient(
 )
 
 
-def shot(x, y):
+def shot(x: int, y: int) -> tuple[int, int]:
     """Return the range and apex height for the two cursor coordinates."""
     return 4000 + 20 * x, 2000 + 20 * y
 
 
-def _outline(top, x, y, band):
+def _outline(top: int, x: int, y: int, band: range) -> Glyph:
     """Give each dash two quadratic edges and extend the last one into a tip."""
     reach, height = shot(x, y)
 
-    def point(u):
+    def point(u: float) -> tuple[float, float]:
         return (LAUNCH[0] + reach * u, top - LAUNCH[1] + 4 * height * u * (1 - u))
 
-    def edge(p, u, side):
+    def edge(p: tuple[float, float], u: float, side: int) -> tuple[int, int]:
         return round(p[0]) + side * round(76 * (1 - 2 * u)), round(p[1]) - side * 65
 
     pen = TTGlyphPen(None)
@@ -61,7 +71,7 @@ def _outline(top, x, y, band):
     return pen.glyph()
 
 
-def _contact(distance, height, x, side):
+def _contact(distance: float, height: int, x: int, side: int) -> Contact:
     """Invert the parabola at the ring plane for one rim, at cursor X.
 
     The opening is four pixels high on each side of center and the outer
@@ -82,7 +92,7 @@ def _contact(distance, height, x, side):
     return low, high, round(t * SEGMENTS)
 
 
-def _terms(tag, low, high):
+def _terms(tag: str, low: int, high: int) -> Iterator[tuple[Region, int, bool]]:
     # Adjacent samples meet halfway between integer slider positions. A
     # single F2Dot14 transition avoids both holes and double clipping.
     left = -16384 if low == 0 else round(normalize(low - 0.5) * 16384)
@@ -96,10 +106,12 @@ def _terms(tag, low, high):
             yield {tag: (0, 1, 1)}, 1, True
 
 
-def _cuts(band, contacts):
+def _cuts(
+    band: range, contacts: Sequence[Contact]
+) -> Iterator[tuple[int, Region, int, bool, bool]]:
     """Coalesce cursor columns that hide the same suffix of this color."""
 
-    def region(column):
+    def region(column: int) -> Contact:
         contact = contacts[column]
         if contact is None or contact[2] >= band.stop:
             return None
@@ -119,30 +131,35 @@ def _cuts(band, contacts):
                 yield first, xr | yr, xs * ys, dx, dy
 
 
-def _motion(base, top, band):
+def _motion(base: Glyph, top: int, band: range) -> Iterator[TupleVariation]:
     """The four masters translate every point independently in X and Y."""
     for axis, low, high in (("CURX", (0, 128), (255, 128)), ("CURY", (128, 0), (128, 255))):
         for peak, coords in ((-1, low), (1, high)):
             master = _outline(top, *coords, band)
             deltas = [
-                (mx - bx, my - by)
-                for (mx, my), (bx, by) in zip(master.coordinates, base.coordinates, strict=True)
+                (
+                    master.coordinates[i][0] - base.coordinates[i][0],
+                    master.coordinates[i][1] - base.coordinates[i][1],
+                )
+                for i in range(len(master.coordinates))
             ]
             yield TupleVariation({axis: (min(0, peak), peak, max(0, peak))}, deltas + [(0, 0)] * 4)
 
 
-def _clip(base, motion, band, contacts):
+def _clip(
+    base: Glyph, motion: list[TupleVariation], band: range, contacts: Sequence[Sequence[Contact]]
+) -> None:
     # Closing the stroke onto its curved centerline can still leave a hairline
     # when rasterized. Collapse each dash to its first point instead. Evaluate
     # the moving points at the corners of each region for bilinear interpolation.
-    masters = [variation.coordinates for variation in motion]
+    masters = [cast(Sequence[tuple[float, float]], variation.coordinates) for variation in motion]
 
     @cache
-    def collapse(first, axis, peak, relative):
+    def collapse(first: int, axis: int, peak: float, relative: bool) -> list[int]:
         shift = masters[axis * 2 + (peak > 0)]
         coords = [
             (0 if relative else point[axis]) + abs(peak) * shift[i][axis]
-            for i, point in enumerate(base.coordinates)
+            for i, point in enumerate(cast(Sequence[tuple[float, float]], base.coordinates))
         ]
         deltas = [0] * (len(coords) + 4)
         begin = 0
@@ -169,18 +186,22 @@ def _clip(base, motion, band, contacts):
     # Compute every delta from the open arrow before putting a collision
     # at the default axis location into the glyf outline itself.
     if default is not None:
-        for i, (x, y) in enumerate(base.coordinates):
+        for i, (x, y) in enumerate(cast(Sequence[tuple[float, float]], base.coordinates)):
             dx, dy = default[i]
             base.coordinates[i] = (x + dx, y + dy)
 
 
-def install(video, variations):
+def install(
+    video: Framebuffer, variations: dict[str, list[TupleVariation]]
+) -> Callable[[int, int, int], list[Part]]:
     """Share the start of the shot and clip the remaining color bands."""
     top = video.top(0)
     palette = len(video.colors)
     video.colors.extend(TRAIL_COLORS)
 
-    def make(name, band, origin, contacts=()):
+    def make(
+        name: str, band: range, origin: int, contacts: Sequence[Sequence[Contact]] = ()
+    ) -> str:
         glyph = video.cpu.g(name, internal=False)
         base = _outline(top, 128, 128, band)
         motion = list(_motion(base, top, band))
@@ -192,13 +213,13 @@ def install(video, variations):
         return glyph
 
     @cache
-    def prefix(x, origin):
+    def prefix(x: int, origin: int) -> Part:
         mono = make(f"bow.start{x}", PREFIX, origin)
         return mono, [
             (make(f"bow.start{x}.{i}", range(i, i + 1), origin), palette + i) for i in PREFIX
         ]
 
-    def arrow(x, y, origin):
+    def arrow(x: int, y: int, origin: int) -> list[Part]:
         reach, height = shot(x, y)
         contacts = [[_contact(reach / 2, height, u, side) for u in range(256)] for side in (-1, 1)]
         parts = [prefix(x, origin)]

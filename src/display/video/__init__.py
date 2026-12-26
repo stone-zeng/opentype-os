@@ -3,14 +3,20 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING, Self
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 from ... import ROOT
 from ...font.color import Gradient, rgba
+from ..types import VideoPaths
 from . import controls, naiwa, pixel, vector
 from .codec import outline, pixel_layers, select_frames
+
+if TYPE_CHECKING:
+    from ...machine.native import NativeMachine
+    from ..framebuffer import Framebuffer
 
 
 @dataclass(frozen=True)
@@ -24,29 +30,36 @@ class Clip:
     mode: str
     palette: Mapping[str, str | Gradient]
     ink: str | tuple[str, ...]
-    frame: Callable[[int], dict[str, list]]
+    frame: Callable[[int], Mapping[str, VideoPaths]]
     count: int = 48
     fps: int = 12
     title: str = ""
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not 1 <= self.count <= (1 << 14) or self.fps <= 0:
             raise ValueError("a clip needs a positive frame rate and a valid TIME range")
 
     @classmethod
-    def pixels(cls, palette, ink, rows: Callable[[int], Sequence[str]], count=48, fps=12):
+    def pixels(
+        cls,
+        palette: Mapping[str, str | Gradient],
+        ink: str | tuple[str, ...],
+        rows: Callable[[int], Sequence[str]],
+        count: int = 48,
+        fps: int = 12,
+    ) -> Self:
         """Adapt indexed rows, including a captured screen, to the path renderer."""
         return cls("pixel", palette, ink, lambda i: pixel_layers(rows(i)), count, fps)
 
 
-def load_clips(assets: Path):
+def load_clips(assets: Path) -> dict[str, Clip]:
     card = Clip.pixels(pixel.CARD_PALETTE, pixel.CARD_INK, pixel.card, count=1)
     vector_card = Clip(
         "vector", vector.VECTOR_PALETTE, vector.VECTOR_INK, vector.vector_frame, count=1
     )
     path = assets / "bad-apple.mp4"
     if path.is_file():
-        movie = pixel.Movie(path)
+        movie = pixel.PixelMovie(path)
         raster = Clip(
             "bad-apple",
             {"paper": "ffffff", "black": "000000"},
@@ -60,7 +73,7 @@ def load_clips(assets: Path):
         raster = replace(card, mode="bad-apple")
     path = assets / "naiwa.mp4"
     if path.is_file():
-        movie = naiwa.Movie(path)
+        movie = naiwa.NaiwaMovie(path)
         animation = Clip(
             "naiwa",
             {"paper": "ffffff", **naiwa.PALETTE},
@@ -79,21 +92,24 @@ CLIPS = load_clips(ROOT / "assets")
 
 
 class Player:
-    def __init__(self, cpu):
+    def __init__(self, cpu: NativeMachine) -> None:
         self.starts = {ord(k): cpu.g("video.start." + clip.mode) for k, clip in CLIPS.items()}
         self.variations = {}
 
-    def instructions(self, video):
+    def instructions(self, video: Framebuffer) -> list[int]:
         """Select a source by the guest's A register, replacing the old screen."""
-        c, screen = video.cpu, video.screen
         rules = []
         for code, start in self.starts.items():
-            replace = c.multi({old: [start, video.reset] for old in screen}, tag=None)
-            rules.append(c.chain([c.pc_all, c.A[code], screen], [(2, replace)]))
-        rules.append(c.apply(c.pc_all, [c.const(c.pc_all, c.fault)]))
-        return [c.action(rules, [c.A, screen])]
+            replace = video.cpu.multi({old: [start, video.reset] for old in video.screen}, tag=None)
+            rules.append(
+                video.cpu.chain([video.cpu.pc_all, video.cpu.A[code], video.screen], [(2, replace)])
+            )
+        rules.append(
+            video.cpu.apply(video.cpu.pc_all, [video.cpu.const(video.cpu.pc_all, video.cpu.fault)])
+        )
+        return [video.cpu.action(rules, [video.cpu.A, video.screen])]
 
-    def scanout(self, video):
+    def scanout(self, video: Framebuffer) -> None:
         screens, timelines = {}, {}
         for key, clip in CLIPS.items():
             ui = self._controls(video, clip)
@@ -103,7 +119,7 @@ class Player:
         video.cpu.multi(screens)
         self.selections = select_frames(video.cpu, timelines)
 
-    def _controls(self, video, clip):
+    def _controls(self, video: Framebuffer, clip: Clip) -> str:
         name = f"video.{clip.mode}.ui"
         mono = TTGlyphPen(video.outlines)
         layers = []
@@ -127,7 +143,7 @@ class Player:
         video.layers[name] = layers
         return name
 
-    def _install(self, video, clip):
+    def _install(self, video: Framebuffer, clip: Clip) -> list[str]:
         """Store each distinct drawing once, sharing the pixel ink with COLR."""
         top = video.top(0) - 1400
         palette = {}

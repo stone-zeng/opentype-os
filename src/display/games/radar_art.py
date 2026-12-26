@@ -1,8 +1,14 @@
 """Radar labels, grid, treasure chest and fireworks in screen coordinates."""
 
+from collections.abc import Iterator
 from math import cos, hypot, pi, sin
 
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+
 from ...font.outlines import rectangle
+
+type Polygon = tuple[tuple[int, int], ...]
+type Layers = tuple[list[Polygon], ...]
 
 # A tiny single-stroke display alphabet, drawn as filled pixels.
 FONT = {
@@ -17,7 +23,7 @@ FONT = {
 }
 
 
-def label_pixels(text, x, unit):
+def label_pixels(text: str, x: int, unit: int) -> Iterator[tuple[int, int]]:
     for letter in text:
         rows = FONT[letter]
         for row, bits in enumerate(rows):
@@ -27,18 +33,18 @@ def label_pixels(text, x, unit):
         x += (len(rows[0]) + 1) * unit
 
 
-def label(pen, text, x, y, unit):
+def label(pen: TTGlyphPen, text: str, x: int, y: int, unit: int) -> None:
     for left, down in label_pixels(text, x, unit):
         rectangle(pen, left, y - down - unit, left + unit, y - down)
 
 
-def rings():
+def rings() -> list[Polygon]:
     """Return the radar's grid and dashed rings in screen coordinates."""
     contours = []
     for x in range(2000, 11001, 1500):
         for y in range(2000, 10001, 1600):
-            contours.append(
-                ((x - 65, y - 65), (x + 65, y - 65), (x + 65, y + 65), (x - 65, y + 65))
+            contours.extend(
+                [((x - 65, y - 65), (x + 65, y - 65), (x + 65, y + 65), (x - 65, y + 65))]
             )
     for radius in (1900, 3200, 4500):
         for n in range(24):
@@ -59,7 +65,14 @@ def rings():
 _CANDIDATES = tuple((x, y) for y in (2050, 4750, 7500, 9600) for x in (2200, 5000, 7800, 10800))
 
 
-def _burst(layers, center, scale, phase, color_shift, inner_base=0.48):
+def _burst(
+    layers: Layers,
+    center: tuple[int, int],
+    scale: int,
+    phase: float,
+    color_shift: int,
+    inner_base: float = 0.48,
+) -> None:
     """Draw trails and embers around an open center."""
     cx, cy = center
     for i in range(16):
@@ -119,7 +132,7 @@ _CHEST = (
 )
 
 
-def _chest(layers, x, y):
+def _chest(layers: Layers, x: int, y: int) -> None:
     pitch = 80
     left = x - len(_CHEST[0]) * pitch // 2
     top = y - len(_CHEST) * pitch // 2
@@ -139,7 +152,7 @@ def _chest(layers, x, y):
             col = end
 
 
-def fireworks(x, y):
+def fireworks(x: int, y: int) -> tuple[tuple[Polygon, ...], ...]:
     """Return blue, red and gold polygons around a target in screen coordinates."""
     main = (x, y)
     medium = max(_CANDIDATES, key=lambda p: hypot(p[0] - x, p[1] - y))

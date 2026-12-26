@@ -1,11 +1,10 @@
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from typing import Any, Concatenate
+from typing import TYPE_CHECKING, Concatenate, cast
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
 from ... import debugger
-from ...display.framebuffer import Framebuffer
 from ...font.color import Color
 from ...font.ot import Assembler, GlyphSet
 from .. import brainfuck
@@ -27,8 +26,12 @@ from ..isa import (
 from ..shell import OutputRole, image
 from ..shell import assemble as shell_image
 
+if TYPE_CHECKING:
+    from ...display.bitmap.dma import BitmapDMA
+    from ...display.framebuffer import Framebuffer
+
 type GlyphField = dict[int, str]
-type GlyphInput = str | Iterable[str] | Mapping[Any, str]
+type GlyphInput = str | Iterable[str] | Mapping[int, str] | Mapping[str, str]
 type Effect = tuple[str, int]
 
 SLOTS = BANKS
@@ -72,13 +75,13 @@ class MachineBase:
     PROMPT = PROMPT
 
     def __init__(self) -> None:
-        self._cache: dict[Any, Any] = {}
+        self._cache: dict[object, object] = {}
         self._initialize_state()
 
-    def _cached(self, key: object, builder: Callable[[], Any]) -> Any:
+    def _cached[R](self, key: object, builder: Callable[[], R]) -> R:
         if key not in self._cache:
             self._cache[key] = builder()
-        return self._cache[key]
+        return cast(R, self._cache[key])
 
     def install_overlay(self) -> list[str]:
         raise NotImplementedError
@@ -475,7 +478,7 @@ class MachineBase:
             + [self.limit]
         )
 
-    def terminal_output(self, dma: Any) -> list[str]:
+    def terminal_output(self, dma: BitmapDMA) -> list[str]:
         return self.vis(
             self.shown,
             self.llm_request,

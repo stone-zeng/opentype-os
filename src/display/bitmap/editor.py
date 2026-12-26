@@ -1,182 +1,200 @@
 """GSUB operations on one or two bit planes of a process’s 8 × 8 draft."""
 
+from collections.abc import Callable, Iterable, Sequence
 from itertools import product
-from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ...machine.native import NativeMachine
+    from ...machine.native.core import GlyphField
 
 from . import codec, transfer
 
 
-def instructions(c: ModuleType) -> dict[str, list[int]]:
+def instructions(cpu: NativeMachine) -> dict[str, list[int]]:
     """Expose a private draft to both the resident shell and user programs."""
     keys = [f"n{i}" for i in range(16)]
-    halves = [c.reg[k] for k in keys]
-    name = c.reg["pen"]
+    halves = [cpu.reg[k] for k in keys]
+    name = cpu.reg["pen"]
     # Allocate private registers immediately before this process's RAM.
     # Its first RAM byte also fences off the other process's draft.
-    mode = c.reg["colored"]
+    mode = cpu.reg["colored"]
     prefix = [name[0], *[half[0] for half in halves], mode[0]]
-    grow = c.multi({v: [*prefix, v] for v in c.ram.values()}, tag=None)
-    allocate = c.action([c.chain([c.pc_all, c.vals(c.ram)], [(1, grow)])], [name, c.ram])
-    pen = c.copy("a", "pen", lambda n: n if n in name else 0)
+    grow = cpu.multi({v: [*prefix, v] for v in cpu.ram.values()}, tag=None)
+    allocate = cpu.action(
+        [cpu.chain([cpu.pc_all, cpu.vals(cpu.ram)], [(1, grow)])], [name, cpu.ram]
+    )
+    pen = cpu.copy("a", "pen", lambda n: n if n in name else 0)
     # Keep blank and imported monochrome drafts compact. Grow a second
     # plane on first use by the palette or a two-plane editing operation.
-    high = [c.reg[f"h{i}"] for i in range(16)]
-    extra = [*high, *(c.reg[f"p{i}"] for i in range(6))]
-    grow_planes = c.multi({mode[0]: [*[d[0] for d in extra], mode[0]]}, tag=None)
-    expand = c.action([c.chain([c.pc_all, mode[0]], [(1, grow_planes)])], [high[0], mode, c.ram])
-    clear_high = c.action(
+    high = [cpu.reg[f"h{i}"] for i in range(16)]
+    extra = [*high, *(cpu.reg[f"p{i}"] for i in range(6))]
+    grow_planes = cpu.multi({mode[0]: [*[d[0] for d in extra], mode[0]]}, tag=None)
+    expand = cpu.action(
+        [cpu.chain([cpu.pc_all, mode[0]], [(1, grow_planes)])], [high[0], mode, cpu.ram]
+    )
+    clear_high = cpu.action(
         [
-            c.chain(
-                [c.pc_all, *map(c.vals, high)], [(i + 1, c.setv(d, 0)) for i, d in enumerate(high)]
+            cpu.chain(
+                [cpu.pc_all, *map(cpu.vals, high)],
+                [(i + 1, cpu.setv(d, 0)) for i, d in enumerate(high)],
             )
         ],
-        [*high, c.ram],
+        [*high, cpu.ram],
     )
-    reset = c.fixed(keys, [(k, c.put(k, 0)) for k in keys])
+    reset = cpu.fixed(keys, [(k, cpu.put(k, 0)) for k in keys])
     digits = {ord(ch): int(ch, 16) for ch in "0123456789ABCDEFabcdef"}
     # Decode RAM[0:16] from a file transfer. When exporting, leave room
     # for the name and its terminator at the start of the write buffer.
     take, put = [], []
-    cell = c.g("editOutput")
+    cell = cpu.g("editOutput")
     for i, half in enumerate(halves):
         src = 1 + len(halves) + i
         take.extend(
             [
-                (src, c.move(c.ram, c.send)),
-                (i + 1, c.const(half, c.empty)),
-                (i + 1, c.read_link),
-                (src, c.move(c.send, c.ram)),
-                (i + 1, c.sub({c.receive[n]: half[v] for n, v in digits.items()})),
+                (src, cpu.move(cpu.ram, cpu.send)),
+                (i + 1, cpu.const(half, cpu.empty)),
+                (i + 1, cpu.read_link),
+                (src, cpu.move(cpu.send, cpu.ram)),
+                (i + 1, cpu.sub({cpu.receive[n]: half[v] for n, v in digits.items()})),
             ]
         )
         # Tag one destination at a time. Reading its corresponding nibble
         # with backtrack keeps the write cursor moving forward through RAM.
-        encode = c.table(
+        encode = cpu.table(
             [
-                c.a.rule(cell, c.const(cell, c.ram[ord(f"{n:X}")]), back=[v])
+                cpu.a.rule(cell, cpu.const(cell, cpu.ram[ord(f"{n:X}")]), back=[v])
                 for n, v in half.items()
             ],
-            c.vis(cell, half),
+            cpu.vis(cell, half),
         )
-        put.extend([(3 + i, c.const(c.ram, cell)), (3 + i, encode)])
-    put.append((3 + len(halves), c.setv(c.ram, 0)))
-    values = [c.pc_all, *map(c.vals, halves)]
-    load = c.action([c.chain(values + [[c.ram[n] for n in digits]] * 16, take)], [*halves, c.ram])
-    store = c.action([c.chain([c.pc_all] + [c.vals(c.ram)] * 19, put)], [c.ram])
-    upper = [c.reg[k] for k in c.word[1:]]
-    signed = c.action(
+        put.extend([(3 + i, cpu.const(cpu.ram, cell)), (3 + i, encode)])
+    put.append((3 + len(halves), cpu.setv(cpu.ram, 0)))
+    values = [cpu.pc_all, *map(cpu.vals, halves)]
+    load = cpu.action(
+        [cpu.chain(values + [[cpu.ram[n] for n in digits]] * 16, take)], [*halves, cpu.ram]
+    )
+    store = cpu.action([cpu.chain([cpu.pc_all] + [cpu.vals(cpu.ram)] * 19, put)], [cpu.ram])
+    upper = [cpu.reg[k] for k in cpu.word[1:]]
+    signed = cpu.action(
         [
-            c.chain(
-                [c.pc_all, c.vals(c.F)],
-                [(1, c.put("f", 1))],
+            cpu.chain(
+                [cpu.pc_all, cpu.vals(cpu.F)],
+                [(1, cpu.put("f", 1))],
                 ahead=[low, *[reg[fill] for reg in upper]],
             )
-            for low, fill in [(c.vals(c.A)[:8], 0), (c.vals(c.A)[249:], 255)]
+            for low, fill in [(cpu.vals(cpu.A)[:8], 0), (cpu.vals(cpu.A)[249:], 255)]
         ]
-        + [c.chain([c.pc_all, c.vals(c.F)], [(1, c.put("f", 0))])],
-        [c.F, c.A, *upper],
+        + [cpu.chain([cpu.pc_all, cpu.vals(cpu.F)], [(1, cpu.put("f", 0))])],
+        [cpu.F, cpu.A, *upper],
     )
 
-    def active(ops):
+    def active(ops: list[int]) -> list[int]:
         return [
-            c.action(
+            cpu.action(
                 [
-                    c.apply(c.pc_all, ops, [c.vals(name)[1:]]),
-                    c.apply(c.pc_all, [c.setreg("f", 0)]),
+                    cpu.apply(cpu.pc_all, ops, [cpu.vals(name)[1:]]),
+                    cpu.apply(cpu.pc_all, [cpu.setreg("f", 0)]),
                 ],
-                [name, c.ram],
+                [name, cpu.ram],
             )
         ]
 
-    monochrome = [clear_high, c.setreg("colored", 0)]
-    choose_load = c.action(
+    monochrome = [clear_high, cpu.setreg("colored", 0)]
+    choose_load = cpu.action(
         [
-            c.apply(c.pc_all, [expand, *codec.load(c)], transfer.pattern(c.ram)),
-            c.apply(c.pc_all, [*monochrome, load]),
+            cpu.apply(cpu.pc_all, [expand, *codec.load(cpu)], transfer.pattern(cpu.ram)),
+            cpu.apply(cpu.pc_all, [*monochrome, load]),
         ],
-        [c.ram],
+        [cpu.ram],
     )
-    choose_store = c.action(
+    choose_store = cpu.action(
         [
-            c.apply(c.pc_all, [c.setreg("length", 29), *codec.store(c)], [c.vals(mode)[1:]]),
-            c.apply(c.pc_all, [c.setreg("length", 16), store]),
+            cpu.apply(
+                cpu.pc_all, [cpu.setreg("length", 29), *codec.store(cpu)], [cpu.vals(mode)[1:]]
+            ),
+            cpu.apply(cpu.pc_all, [cpu.setreg("length", 16), store]),
         ],
         [mode],
     )
     palette = [
-        c.copy(f"aux{i}", f"p{2 * i + part}", lambda n, part=part: n >> 4 if part == 0 else n & 15)
+        cpu.copy(
+            f"aux{i}", f"p{2 * i + part}", lambda n, part=part: n >> 4 if part == 0 else n & 15
+        )
         for i in range(3)
         for part in range(2)
     ]
-    set_palette = c.action(
+    set_palette = cpu.action(
         [
-            c.apply(
-                c.pc_all,
-                [expand, *palette, c.setreg("colored", 1), c.setreg("f", 1)],
+            cpu.apply(
+                cpu.pc_all,
+                [expand, *palette, cpu.setreg("colored", 1), cpu.setreg("f", 1)],
                 [[mode[0], mode[1]]],
             ),
-            c.apply(c.pc_all, [c.setreg("f", 0)]),
+            cpu.apply(cpu.pc_all, [cpu.setreg("f", 0)]),
         ],
         [mode],
     )
     duplicate = [
-        c.copy_word(keys[i : i + 4], [f"h{j}" for j in range(i, i + 4)]) for i in range(0, 16, 4)
+        cpu.copy_word(keys[i : i + 4], [f"h{j}" for j in range(i, i + 4)]) for i in range(0, 16, 4)
     ]
-    select_master = c.action(
+    select_master = cpu.action(
         [
-            c.apply(
-                c.pc_all,
-                [expand, *duplicate, c.setreg("colored", n + 1), c.setreg("f", 1)],
-                [c.A[n], *[r[0] for r in upper], mode[0]],
+            cpu.apply(
+                cpu.pc_all,
+                [expand, *duplicate, cpu.setreg("colored", n + 1), cpu.setreg("f", 1)],
+                [cpu.A[n], *[r[0] for r in upper], mode[0]],
             )
             for n in (1, 2)
         ]
         + [
-            c.apply(
-                c.pc_all,
-                [c.setreg("colored", n + 1), c.setreg("f", 1)],
-                [c.A[n], *[r[0] for r in upper], [mode[2], mode[3]]],
+            cpu.apply(
+                cpu.pc_all,
+                [cpu.setreg("colored", n + 1), cpu.setreg("f", 1)],
+                [cpu.A[n], *[r[0] for r in upper], [mode[2], mode[3]]],
             )
             for n in (1, 2)
         ]
-        + [c.apply(c.pc_all, [c.setreg("f", 0)])],
-        [c.A, *upper, mode],
+        + [cpu.apply(cpu.pc_all, [cpu.setreg("f", 0)])],
+        [cpu.A, *upper, mode],
     )
 
     return {
-        "p": active([c.copy("pen", "a"), c.zero_high(), c.setreg("f", 1)]),
+        "p": active([cpu.copy("pen", "a"), cpu.zero_high(), cpu.setreg("f", 1)]),
         "n": [allocate, pen, reset, *monochrome],
         "e": [allocate, pen, choose_load],
         "w": active([choose_store]),
         "a": active([set_palette]),
         "m": active([select_master]),
-        "i": [c.flag_if({"a": c.vals(c.A)[1:9], **{k: c.reg[k][0] for k in c.word[1:]}})],
+        "i": [cpu.flag_if({"a": cpu.vals(cpu.A)[1:9], **{k: cpu.reg[k][0] for k in cpu.word[1:]}})],
         "j": [signed],
-        **{key: active([expand, *ops]) for key, ops in transforms(c).items()},
+        **{key: active([expand, *ops]) for key, ops in transforms(cpu).items()},
     }
 
 
-def transforms(c: ModuleType) -> dict[str, list[int]]:
-    pc, x, y = c.pc_all, c.reg["t"], c.A
-    halves = [c.reg[f"{plane}{i}"] for plane in "nh" for i in range(16)]
-    frame = list(map(c.vals, halves))
+def transforms(cpu: NativeMachine) -> dict[str, list[int]]:
+    pc, x, y = cpu.pc_all, cpu.reg["t"], cpu.A
+    halves = [cpu.reg[f"{plane}{i}"] for plane in "nh" for i in range(16)]
+    frame = list(map(cpu.vals, halves))
     # Tag just the participating registers. The same two-nibble lookup
     # then works on adjacent halves of a row or on two distant rows.
-    temp = c.field("editHalf", range(16))
-    take = c.sub({v: temp[n] for half in halves for n, v in half.items()})
-    put = [c.move(temp, d) for d in halves]
+    temp = cpu.field("editHalf", range(16))
+    take = cpu.sub({v: temp[n] for half in halves for n, v in half.items()})
+    put = [cpu.move(temp, d) for d in halves]
 
-    def pair(fn):
+    def pair(fn: Callable[[int], int]) -> int:
         rules = []
         for byte in range(256):
             a, b = divmod(byte, 16)
             hi, lo = divmod(fn(byte), 16)
             rules.append(
-                c.chain([temp[a], temp[b]], [(0, c.setv(temp, hi)), (1, c.setv(temp, lo))])
+                cpu.chain([temp[a], temp[b]], [(0, cpu.setv(temp, hi)), (1, cpu.setv(temp, lo))])
             )
-        return c.table(rules, c.vals(temp))
+        return cpu.table(rules, cpu.vals(temp))
 
-    def apply_pairs(op, pairs, clear=()):
+    def apply_pairs(
+        op: int, pairs: Iterable[tuple[int, int]], clear: Iterable[int] = ()
+    ) -> list[int]:
         pairs, clear = list(pairs), list(clear)
         result = []
         for plane in (0, 16):
@@ -192,39 +210,41 @@ def transforms(c: ModuleType) -> dict[str, list[int]]:
                         (j + 1, put[j]),
                     ]
                 )
-            steps.extend((i + plane + 1, c.setv(halves[i + plane], 0)) for i in clear)
-            run = c.action([c.chain([pc, *frame], steps)], halves)
-            mode = c.reg["colored"]
+            steps.extend((i + plane + 1, cpu.setv(halves[i + plane], 0)) for i in clear)
+            run = cpu.action([cpu.chain([pc, *frame], steps)], halves)
+            mode = cpu.reg["colored"]
             allowed = [mode[n] for n in ((0, 1, 2) if plane == 0 else (0, 1, 3))]
-            result.append(c.action([c.apply(pc, [run], [allowed])], [mode]))
+            result.append(cpu.action([cpu.apply(pc, [run], [allowed])], [mode]))
         return result
 
-    def point(on):
+    def point(on: bool) -> list[int]:
         rules = []
         for row, col in product(range(8), repeat=2):
             i = 2 * row + col // 4
             bit = 8 >> (col % 4)
-            paint = c.move(temp, temp, lambda v, mask=bit: v | mask if on else v & ~mask)
-            clear = c.move(temp, temp, lambda v, mask=bit: v & ~mask)
+            paint = cpu.move(temp, temp, lambda v, mask=bit: v | mask if on else v & ~mask)
+            clear = cpu.move(temp, temp, lambda v, mask=bit: v & ~mask)
             for mode_values, steps in (
                 ((0, 1, 2), [(3 + i, take), (3 + i, paint), (3 + i, put[i])]),
                 ((0, 1), [(19 + i, take), (19 + i, clear), (19 + i, put[16 + i])]),
                 ((3,), [(19 + i, take), (19 + i, paint), (19 + i, put[16 + i])]),
             ):
                 rules.append(
-                    c.chain(
+                    cpu.chain(
                         [
                             pc,
                             y[row + 1],
                             x[col + 1],
                             *frame,
-                            [c.reg["colored"][n] for n in mode_values],
+                            [cpu.reg["colored"][n] for n in mode_values],
                         ],
                         steps,
                     )
                 )
         # Low and high updates need separate passes when color mode is active.
-        return [c.action(rules[part::3], [y, x, *halves, c.reg["colored"]]) for part in range(3)]
+        return [
+            cpu.action(rules[part::3], [y, x, *halves, cpu.reg["colored"]]) for part in range(3)
+        ]
 
     rows = [(i, i + 1) for i in range(0, 16, 2)]
     mirror = [(i, i ^ 14) for i in range(8)]
@@ -241,17 +261,19 @@ def transforms(c: ModuleType) -> dict[str, list[int]]:
         "d": apply_pairs(swap, reversed(slide), (0, 1)),
         "s": point(True),
         "c": point(False),
-        "o": _row(c, halves, temp, take, put),
+        "o": _row(cpu, halves, temp, take, put),
     }
 
 
-def _row(c, halves, temp, take, put):
+def _row(
+    c: NativeMachine, halves: Sequence[GlyphField], temp: GlyphField, take: int, put: Sequence[int]
+) -> list[int]:
     """Replace row A with eight validated monochrome or color pixels."""
     pc = c.pc_all
     pixels = [c.field(f"editPixels{i}", map(ord, ".#123")) for i in range(2)]
     cells = [pixels[i // 4] for i in range(8)]
 
-    def select_chars(chars):
+    def select_chars(chars: str) -> int:
         valid = [c.ram[ord(ch)] for ch in chars]
         return c.action(
             [

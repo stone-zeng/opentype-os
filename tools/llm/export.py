@@ -163,7 +163,7 @@ def export(checkpoint, directory, data, metrics=None):
     return manifest
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--output", type=Path, default=ROOT / "assets/llm")

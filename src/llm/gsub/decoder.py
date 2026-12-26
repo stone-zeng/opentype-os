@@ -110,10 +110,9 @@ def install_decoder(
         raise ValueError("prefix must be a nonempty string")
     if any(g.startswith(prefix + ".") for g in assembler.glyphs):
         raise ValueError("prefix is already in use")
-    a = assembler
 
     def glyph(name, *, internal=True):
-        return a.glyph(f"{prefix}.{name}", internal=internal)
+        return assembler.glyph(f"{prefix}.{name}", internal=internal)
 
     start = glyph("start", internal=False)
     end = tuple(glyph(f"end.{t}", internal=False) for t in range(MAX_OUTPUT))
@@ -145,10 +144,10 @@ def install_decoder(
     stages = {}
 
     # Mark the latest and penultimate history entries before expanding rows.
-    a.add(
+    assembler.add(
         [
-            a.rule(sources, a.single(latest), ahead=[end]),
-            a.rule(sources, a.single(second), ahead=[sources, end]),
+            assembler.rule(sources, assembler.single(latest), ahead=[end]),
+            assembler.rule(sources, assembler.single(second), ahead=[sources, end]),
         ],
         visible=(*sources, *end),
     )
@@ -172,9 +171,9 @@ def install_decoder(
             ]
             for source, row in rows.items()
         }
-        action = a.multi(mapping, tag=None)
-        query_rules.append(a.rule(tuple(latest.values()), action, ahead=[end[step]]))
-    a.add(query_rules, visible=(*latest.values(), *end))
+        action = assembler.multi(mapping, tag=None)
+        query_rules.append(assembler.rule(tuple(latest.values()), action, ahead=[end[step]]))
+    assembler.add(query_rules, visible=(*latest.values(), *end))
 
     expansion = {}
     for i, row in enumerate(context):
@@ -184,7 +183,7 @@ def install_decoder(
         expansion[source_glyph] = [source_glyph, *fields(BOS_INDEX + row, 1)]
         expansion[second[source_glyph]] = [source_glyph, *fields(BOS_INDEX + row, 2)]
         expansion[latest[source_glyph]] = [source_glyph, prev[row], *fields(BOS_INDEX + row, 4)]
-    a.multi(expansion)
+    assembler.multi(expansion)
 
     # Each head's next slot is DEC_HEADS visible positions to the right.
     # A reverse scan propagates each seed into every source row.
@@ -192,28 +191,28 @@ def install_decoder(
         record(
             ot.ReverseChainSingleSubst,
             Format=1,
-            Coverage=a.cov([pending]),
+            Coverage=assembler.cov([pending]),
             BacktrackCoverage=[],
-            LookAheadCoverage=[a.cov(query)] * (DEC_HEADS - 1) + [a.cov([q])],
+            LookAheadCoverage=[assembler.cov(query)] * (DEC_HEADS - 1) + [assembler.cov([q])],
             Substitute=[q],
         )
         for q in query
     ]
-    a.add(reverse, visible=(pending, *query))
-    stages["pairs"] = len(a.features["rlig"])
+    assembler.add(reverse, visible=(pending, *query))
+    stages["pairs"] = len(assembler.features["rlig"])
     contributions = {}
     for (key, value, weight), source in kv.items():
         for q, qglyph in enumerate(query):
             value_sum = _contribution(key, value, weight, q)
             contributions[source, qglyph] = (last if weight == 4 else terms)[value_sum]
-    a.add([buildLigatureSubstSubtable(contributions)])
-    a.multi({q: [] for q in query})
-    stages["contributions"] = len(a.features["rlig"])
-    bits = install_sums(a, terms, last, prefix + ".sum")
+    assembler.add([buildLigatureSubstSubtable(contributions)])
+    assembler.multi({q: [] for q in query})
+    stages["contributions"] = len(assembler.features["rlig"])
+    bits = install_sums(assembler, terms, last, prefix + ".sum")
     # install_sums ends with sign conversion and temporary-digit cleanup.
-    stages["sums"] = len(a.features["rlig"]) - 1
-    stages["bits"] = len(a.features["rlig"])
-    _install_readout(a, bits, codes, dict(enumerate(prev)), output, model, stages)
+    stages["sums"] = len(assembler.features["rlig"]) - 1
+    stages["bits"] = len(assembler.features["rlig"])
+    _install_readout(assembler, bits, codes, dict(enumerate(prev)), output, model, stages)
     return DecoderProgram(
         start, end, context, bos, history, output, terms, last, bits, codes, stages
     )
@@ -318,20 +317,19 @@ def install_generator(
             raise ValueError("trit glyphs must be distinct and registered")
         if set(names) - assembler.marks:
             raise ValueError("trit glyphs must be marks")
-    a = assembler
 
     if not isinstance(model, CompactDecoder):
         raise TypeError("model must be a CompactDecoder")
     if not isinstance(prefix, str) or not prefix:
         raise ValueError("prefix must be a nonempty string")
-    if any(g.startswith(prefix + ".") for g in a.glyphs):
+    if any(g.startswith(prefix + ".") for g in assembler.glyphs):
         raise ValueError("prefix is already in use")
 
     def glyph(name, internal=True):
-        return a.glyph(f"{prefix}.{name}", internal=internal)
+        return assembler.glyph(f"{prefix}.{name}", internal=internal)
 
     row_ids = _reachable_rows(model, prune)
-    context = (
+    context: tuple[dict[int, str], ...] = (
         tuple({v: glyph(f"context.{i}.{v}") for v in (-1, 0, 1)} for i in range(CONTEXT_SIZE))
         if trits is None
         else tuple(dict(zip((-1, 0, 1), row, strict=True)) for row in trits)
@@ -344,7 +342,7 @@ def install_generator(
     slots = [glyph(f"slot.{h}") for h in range(DEC_HEADS)]
     arrived = [{r: glyph(f"arrived.{h}.{r}") for r in row_ids} for h in range(DEC_HEADS)]
     half_size, triples, half_count, halves, left, right = _transpose_context(
-        a, glyph, context, start, prev[0]
+        assembler, glyph, context, start, prev[0]
     )
 
     # Each lane retains two context halves and the generated history keys.
@@ -366,7 +364,7 @@ def install_generator(
         for n in range(half_count):
             expansion[right[h][n]] = [right[h][n], slots[h]]
     expansion.update({halves[1][n]: [end] for n in range(half_count)})
-    a.multi(expansion)
+    assembler.multi(expansion)
 
     terms = (-32, -16, -8, -4, -2, -1, 1, 2, 4, 8, 16, 32)
     last = (-64, -32, -16, -8, -4, 4, 8, 16, 32, 64)
@@ -410,11 +408,13 @@ def install_generator(
     all_arrived = tuple(g for family in arrived for g in family.values())
     broadcast_rules = []
     for r in row_ids:
-        action = a.single({slots[h]: arrived[h][r] for h in range(DEC_HEADS)})
+        action = assembler.single({slots[h]: arrived[h][r] for h in range(DEC_HEADS)})
         broadcast_rules.append(
-            a.rule(slots, action, back=[(prev[r], *(arrived[h][r] for h in range(DEC_HEADS)))])
+            assembler.rule(
+                slots, action, back=[(prev[r], *(arrived[h][r] for h in range(DEC_HEADS)))]
+            )
         )
-    broadcast_lookup = a.add(
+    broadcast_lookup = assembler.add(
         broadcast_rules, visible=(*slots, *prev.values(), *all_arrived), tag=None
     )
     expand = {
@@ -433,9 +433,9 @@ def install_generator(
     expand.update(
         {prev[r]: ([output[r + tokenizer.EOS], read[r]] if r else [read[r]]) for r in row_ids}
     )
-    expand_lookup = a.multi(expand, tag=None)
+    expand_lookup = assembler.multi(expand, tag=None)
     input_set = set(work.values()) | local_sums.keys() | right_sums.keys()
-    ordered_inputs = tuple(g for g in a.glyphs if g in input_set)
+    ordered_inputs = tuple(g for g in assembler.glyphs if g in input_set)
     reverse = []
     for q in range(1 << KEY_DIM):
         substitutions = {g: first[signature[q]] for g, signature in local_sums.items()}
@@ -450,19 +450,23 @@ def install_generator(
             record(
                 ot.ReverseChainSingleSubst,
                 Format=1,
-                Coverage=a.cov(ordered_inputs),
+                Coverage=assembler.cov(ordered_inputs),
                 BacktrackCoverage=[],
-                LookAheadCoverage=[a.cov(tuple(g for (k, n, z), g in paired.items() if z == q))],
+                LookAheadCoverage=[
+                    assembler.cov(tuple(g for (k, n, z), g in paired.items() if z == q))
+                ],
                 Substitute=[substitutions[g] for g in ordered_inputs],
             )
         )
-    pair_lookup = a.add(reverse, visible=(*ordered_inputs, *paired.values(), *slots), tag=None)
+    pair_lookup = assembler.add(
+        reverse, visible=(*ordered_inputs, *paired.values(), *slots), tag=None
+    )
 
     def prepare_step(step):
         # Copy the previous row into each lane and seed that lane with its
         # step-specific query and weight-four contribution.
-        a.replay(broadcast_lookup)
-        a.replay(expand_lookup)
+        assembler.replay(broadcast_lookup)
+        assembler.replay(expand_lookup)
         arrive_map = {}
         for h in range(DEC_HEADS):
             for r in row_ids:
@@ -476,27 +480,27 @@ def install_generator(
                     paired[latest_term, contribution, q],
                     slots[h],
                 ]
-        a.multi(arrive_map)
-        a.replay(pair_lookup)
+        assembler.multi(arrive_map)
+        assembler.replay(pair_lookup)
 
     prepare_step(0)
     # Arithmetic and readout are shared across all sixteen positions.
-    arithmetic_start = len(a.features["rlig"])
+    arithmetic_start = len(assembler.features["rlig"])
     paired_terms = {g: n for (k, n, q), g in paired.items() if k == ordinary_term}
     paired_last = {paired[latest_term, n, q]: n for n in last for q in range(1 << KEY_DIM)}
     bits = install_generator_sums(
-        a,
+        assembler,
         paired_terms,
         paired_last,
         {g: n for n, g in first.items()},
         prefix + ".sum",
         boundaries=slots,
     )
-    stages = {"sums": len(a.features["rlig"]) - 1, "bits": len(a.features["rlig"])}
+    stages = {"sums": len(assembler.features["rlig"]) - 1, "bits": len(assembler.features["rlig"])}
     codes = [glyph(f"code.{i}") for i in range(1 << DEC_HEADS)]
     stopped = glyph("stopped")
     next_tokens = {tokenizer.EOS: stopped} | {r + tokenizer.EOS: prev[r] for r in row_ids if r}
-    _install_readout(a, bits, codes, read, next_tokens, model, stages)
+    _install_readout(assembler, bits, codes, read, next_tokens, model, stages)
     persistent = (
         *kv.values(),
         *slots,
@@ -504,18 +508,18 @@ def install_generator(
         *(g for row in right for g in row),
     )
     # EOS immediately removes all lane state for the stopped record.
-    drop = a.multi({g: [] for g in persistent}, tag=None)
-    a.add(
-        [a.rule(persistent, drop, back=[stopped])],
+    drop = assembler.multi({g: [] for g in persistent}, tag=None)
+    assembler.add(
+        [assembler.rule(persistent, drop, back=[stopped])],
         visible=(stopped, *persistent),
     )
-    arithmetic_end = len(a.features["rlig"])
+    arithmetic_end = len(assembler.features["rlig"])
     stages["pairs"] = arithmetic_start
     stages["contributions"] = arithmetic_start
     for step in range(1, MAX_OUTPUT):
         prepare_step(step)
-        a.repeat(arithmetic_start, arithmetic_end)
-    a.multi(
+        assembler.repeat(arithmetic_start, arithmetic_end)
+    assembler.multi(
         {
             **{g: [] for g in (start, end, stopped, *persistent)},
             **{prev[r]: ([output[r + tokenizer.EOS]] if r else []) for r in row_ids},

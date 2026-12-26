@@ -8,7 +8,7 @@ VECTOR_PALETTE = {
 VECTOR_INK = "cde"
 
 
-def _circle(cx, cy, r):
+def _circle(cx: float, cy: float, r: float) -> list[tuple[float, ...]]:
     # Eight quadratic arcs, with tangent-intersection control points.
     k = 0.4142135623730951
     q = 0.7071067811865476
@@ -25,7 +25,7 @@ def _circle(cx, cy, r):
     ]
 
 
-def _ring(cx, cy, radius, thickness):
+def _ring(cx: float, cy: float, radius: float, thickness: float) -> list[list[tuple[float, ...]]]:
     # Reverse the inner contour to cut a hole under the nonzero winding rule.
     outer = _circle(cx, cy, radius)
     inner = _circle(cx, cy, radius - thickness)
@@ -40,11 +40,11 @@ def _ring(cx, cy, radius, thickness):
     return [outer, points]
 
 
-def _rect(x, y, width, height):
+def _rect(x: float, y: float, width: float, height: float) -> list[tuple[float, float]]:
     return [(x, y), (x + width, y), (x + width, y + height), (x, y + height)]
 
 
-def vector_frame(i: int) -> dict[str, list]:
+def vector_frame(i: int) -> dict[str, list[list[tuple[float, ...]]]]:
     """Return alignment marks, concentric rings, and calibration ticks."""
     grid = [_rect(x, 7, 0.4, 82) for x in (32, 48, 64, 80, 96)]
     grid += [_rect(8, y, 112, 0.4) for y in (24, 36, 48, 60, 72)]

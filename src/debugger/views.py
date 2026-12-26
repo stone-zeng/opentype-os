@@ -1,5 +1,7 @@
 """Display-only snapshots of the running OpenType machine."""
 
+from collections.abc import Callable, Mapping
+
 from ..display.framebuffer import Framebuffer
 from ..font.color import Color
 from ..font.outlines import ADVANCE
@@ -10,18 +12,17 @@ CPU, RAM, DISK, DISASM, IPC = VIEWS = ("ss01", "ss02", "ss03", "ss04", "ss05")
 
 def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
     """Capture state after scheduling, before the terminal consumes it."""
-    c, tty = video.cpu, video.terminal
-    a = c.a
+    tty = video.terminal
     # The first enabled feature claims the boot marker. Even when multiple
     # sets are enabled, only one view can replace the terminal.
-    modes = {tag: c.g(f"debug.{tag}") for tag in VIEWS}
+    modes = {tag: video.cpu.g(f"debug.{tag}") for tag in VIEWS}
     for tag, marker in modes.items():
-        a.add(
+        video.cpu.a.add(
             [
-                c.chain([c.overrun], [], ahead=[c.powered_off]),
-                c.apply(c.overrun, [c.const(c.overrun, marker)]),
+                video.cpu.chain([video.cpu.overrun], [], ahead=[video.cpu.powered_off]),
+                video.cpu.apply(video.cpu.overrun, [video.cpu.const(video.cpu.overrun, marker)]),
             ],
-            [c.overrun, c.powered_off],
+            [video.cpu.overrun, video.cpu.powered_off],
             tag=tag,
         )
 
@@ -30,17 +31,17 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
     # the positions of the remaining state in the shaping buffer.
     digits = {}
     for ch in "0123456789ABCDEF":
-        name = c.g(f"debug.value.{ord(ch)}", ch, ADVANCE, internal=False)
-        c.output_colors[name] = Color.NUMBER
+        name = video.cpu.g(f"debug.value.{ord(ch)}", ch, ADVANCE, internal=False)
+        video.cpu.output_colors[name] = Color.NUMBER
         digits[ch] = tty.ink(name)
     chars = {}
     for n in range(32, 127):
-        name = c.g(f"debug.char.{n}", chr(n), ADVANCE, internal=False)
+        name = video.cpu.g(f"debug.char.{n}", chr(n), ADVANCE, internal=False)
         chars[n] = tty.ink(name)
-    zero_name = c.g("debug.zero.48", "0", ADVANCE, internal=False)
-    c.output_colors[zero_name] = Color.SEPARATOR
+    zero_name = video.cpu.g("debug.zero.48", "0", ADVANCE, internal=False)
+    video.cpu.output_colors[zero_name] = Color.SEPARATOR
     zero = tty.ink(zero_name)
-    hi, lo, asc = (c.g("debug.ram." + s) for s in ("hi", "lo", "ascii"))
+    hi, lo, asc = (video.cpu.g("debug.ram." + s) for s in ("hi", "lo", "ascii"))
     payload = {
         glyph: [
             hi,
@@ -50,15 +51,17 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
             asc,
             chars[n if 32 <= n < 127 else 46],
         ]
-        for n, glyph in c.ram.items()
+        for n, glyph in video.cpu.ram.items()
     }
 
     # Each numeric byte is converted to ink before the CPU registers are
     # discarded. Distinct placeholders give every digit a fixed coordinate.
     digit_positions = {}
 
-    def register(field, tag, row, col, name, width=2):
-        places = [c.g(f"debug.{name}.{i}") for i in range(width)]
+    def register(
+        field: Mapping[int, str], tag: str, row: int, col: int, name: str, width: int = 2
+    ) -> None:
+        places = [video.cpu.g(f"debug.{name}.{i}") for i in range(width)]
         digit_positions.update({place: tty.cells[row, col + i] for i, place in enumerate(places)})
         mapping = {}
         for value, glyph in field.items():
@@ -69,20 +72,22 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
                 for part in (place, zero if value == 0 else digits[ch])
             ]
         mode = modes[tag]
-        a.add(
-            [a.rule(field.values(), c.multi(mapping, tag=None), back=[mode])],
-            c.vis(field, mode),
+        video.cpu.a.add(
+            [video.cpu.a.rule(field.values(), video.cpu.multi(mapping, tag=None), back=[mode])],
+            video.cpu.vis(field, mode),
             tag=tag,
         )
 
-    def address(high, low, row, col, name):
+    def address_register(
+        high: Mapping[int, str], low: Mapping[int, str], row: int, col: int, name: str
+    ) -> None:
         # X holds two bytes. RET uses base 32, so the bottom three bits of
         # its row complete the low byte. Color only an all-zero word gray.
-        places = [c.g(f"debug.{name}.{i}") for i in range(4)]
+        places = [video.cpu.g(f"debug.{name}.{i}") for i in range(4)]
         digit_positions.update({place: tty.cells[row, col + i] for i, place in enumerate(places)})
 
-        def byte(field, offset, convert):
-            return c.multi(
+        def byte(field: Mapping[int, str], offset: int, convert: Callable[[int], int]) -> int:
+            return video.cpu.multi(
                 {
                     glyph: [
                         places[offset],
@@ -98,28 +103,28 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
         radix = len(low)
         rows_per_byte = 256 // radix
         upper = byte(high, 0, lambda n: n // rows_per_byte)
-        clear = c.multi(
+        clear = video.cpu.multi(
             {
                 high[0]: [places[0], zero, places[1], zero],
                 low[0]: [places[2], zero, places[3], zero],
             },
             tag=None,
         )
-        rules = [c.chain([high[0], low[0]], [(1, clear), (0, clear)], back=[modes[CPU]])]
+        rules = [video.cpu.chain([high[0], low[0]], [(1, clear), (0, clear)], back=[modes[CPU]])]
         for i in range(rows_per_byte):
             lower = byte(low, 2, lambda n, i=i: i * radix + n)
             rules.append(
-                c.chain(
-                    [c.vals(high)[i::rows_per_byte], c.vals(low)],
+                video.cpu.chain(
+                    [video.cpu.vals(high)[i::rows_per_byte], video.cpu.vals(low)],
                     [(1, lower), (0, upper)],
                     back=[modes[CPU]],
                 )
             )
-        a.add(rules, c.vis(high, low, modes[CPU]), tag=CPU)
+        video.cpu.a.add(rules, video.cpu.vis(high, low, modes[CPU]), tag=CPU)
 
-    registers = (
-        ("ACC", c.word[::-1]),
-        ("PRIV", c.private[::-1]),
+    registers: tuple[tuple[str, tuple[str, ...]], ...] = (
+        ("ACC", tuple(video.cpu.word[::-1])),
+        ("PRIV", tuple(video.cpu.private[::-1])),
         ("X", ("xhi", "xlo")),
         ("Y", ("y",)),
         ("FLAG", ("f",)),
@@ -131,11 +136,14 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
         ("Q", ("q",)),
         ("RET", ("rethi", "retlo")),
     )
-    for process, bank in enumerate((c.reg, c.parked)):
+    for process, bank in enumerate((video.cpu.reg, video.cpu.parked)):
         column = 6 + process * 24
         for row, (label, keys) in enumerate(registers, 1):
-            if label in ("RET", "X"):
-                address(bank[keys[0]], bank[keys[1]], row, column, f"cpu{process}.{label.lower()}")
+            if label == "RET":
+                address_register(bank["rethi"], bank["retlo"], row, column, f"cpu{process}.ret")
+                continue
+            if label == "X":
+                address_register(bank["xhi"], bank["xlo"], row, column, f"cpu{process}.x")
                 continue
             for index, key in enumerate(keys):
                 register(
@@ -147,17 +155,17 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
                 )
     for row, keys in ((5, "ponm"), (6, "gwvu")):
         for index, key in enumerate(keys):
-            register(c.reg[key], IPC, row, 12 + index * 2, f"ipc.{key}")
-    mailbox_tags = {n: c.g(f"debug.mailbox.{n}") for n in range(2)}
-    a.add(
+            register(video.cpu.reg[key], IPC, row, 12 + index * 2, f"ipc.{key}")
+    mailbox_tags = {n: video.cpu.g(f"debug.mailbox.{n}") for n in range(2)}
+    video.cpu.a.add(
         [
-            a.rule(
-                c.reg["mailbox"].values(),
-                c.move(c.reg["mailbox"], mailbox_tags),
+            video.cpu.a.rule(
+                video.cpu.reg["mailbox"].values(),
+                video.cpu.move(video.cpu.reg["mailbox"], mailbox_tags),
                 back=[modes[IPC]],
             )
         ],
-        c.vis(c.reg["mailbox"], modes[IPC]),
+        video.cpu.vis(video.cpu.reg["mailbox"], modes[IPC]),
         tag=IPC,
     )
 
@@ -167,23 +175,23 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
     instruction_status = capture_status(video, modes[DISASM], DISASM)
     status_tags = capture_status(video, modes[IPC], IPC)
     hide_display(video, modes)
-    action = c.multi(payload, tag=None)
-    a.add(
-        [a.rule(c.ram.values(), action, back=[[modes[RAM], asc]])],
-        c.vis(c.ram, modes[RAM], asc),
+    action = video.cpu.multi(payload, tag=None)
+    video.cpu.a.add(
+        [video.cpu.a.rule(video.cpu.ram.values(), action, back=[[modes[RAM], asc]])],
+        video.cpu.vis(video.cpu.ram, modes[RAM], asc),
         tag=RAM,
     )
 
     # Reserve the screen width after both RAM banks have been emitted.
-    a.add(
+    video.cpu.a.add(
         [
-            a.rule(
+            video.cpu.a.rule(
                 video.dma.scratch,
-                c.multi({video.dma.scratch: [video.dma.scratch, tty.width]}, tag=None),
+                video.cpu.multi({video.dma.scratch: [video.dma.scratch, tty.width]}, tag=None),
                 back=[list(modes.values())],
             )
         ],
-        c.vis(video.dma.scratch, modes),
+        video.cpu.vis(video.dma.scratch, modes),
         tag=VIEWS,
     )
 
@@ -191,9 +199,9 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
     # previous base selects its coordinate. This also handles repeated bytes.
     positions = []
     for process in range(2):
-        for address in range(c.RAM):
-            row = process * 7 + 1 + address // 8
-            col = address % 8
+        for address_offset in range(video.cpu.RAM):
+            row = process * 7 + 1 + address_offset // 8
+            col = address_offset % 8
             positions += [
                 (hi, tty.cells[row, 4 + col * 3]),
                 (lo, tty.cells[row, 5 + col * 3]),
@@ -202,18 +210,22 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
     rules = []
     for i in range(1, len(positions)):
         mark, cell = positions[i]
-        rules.append(a.rule(mark, c.const(mark, cell), back=[positions[i - 1][1]]))
-    rules.append(a.rule(positions[0][0], c.const(positions[0][0], positions[0][1])))
-    a.add(rules, [hi, lo, asc], tag=RAM)
+        rules.append(
+            video.cpu.a.rule(mark, video.cpu.const(mark, cell), back=[positions[i - 1][1]])
+        )
+    rules.append(
+        video.cpu.a.rule(positions[0][0], video.cpu.const(positions[0][0], positions[0][1]))
+    )
+    video.cpu.a.add(rules, [hi, lo, asc], tag=RAM)
 
-    def text(row: int, col: int, value: str, role=None) -> list[str]:
+    def text(row: int, col: int, value: str, role: Color | None = None) -> list[str]:
         result = []
         for offset, ch in enumerate(value):
             if role is None:
                 ink = chars[ord(ch)]
             else:
-                name = c.g(f"debug.role{int(role)}.{ord(ch)}", ch, ADVANCE, internal=False)
-                c.output_colors[name] = role
+                name = video.cpu.g(f"debug.role{int(role)}.{ord(ch)}", ch, ADVANCE, internal=False)
+                video.cpu.output_colors[name] = role
                 ink = tty.ink(name)
             result.extend((tty.cells[row, col + offset], ink))
         return result
@@ -236,17 +248,19 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
         + text(5, 0, "SHARED")
         + text(6, 0, "MAILBOX")
         + text(8, 0, "QUANTUM")
-        + text(8, 12, f"{c.QUANTUM} STEPS")
+        + text(8, 12, f"{video.cpu.QUANTUM} STEPS")
     )
     # The scheduler allocates the second register bank on the first spawn.
     # An unallocated bank has no values, so omit its register labels as well.
-    alloc = c.g("allocChild")
+    alloc = video.cpu.g("allocChild")
     missing = text(0, 24, "PROCESS B", Color.COMMAND) + text(0, 34, "NOT CREATED", Color.SEPARATOR)
-    empty_cpu = c.multi({modes[CPU]: first_cpu + missing}, tag=None)
-    a.add([a.rule(modes[CPU], empty_cpu, ahead=[alloc])], [modes[CPU], alloc], tag=CPU)
-    c.sub(digit_positions, tag=(CPU, IPC))
+    empty_cpu = video.cpu.multi({modes[CPU]: first_cpu + missing}, tag=None)
+    video.cpu.a.add(
+        [video.cpu.a.rule(modes[CPU], empty_cpu, ahead=[alloc])], [modes[CPU], alloc], tag=CPU
+    )
+    video.cpu.sub(digit_positions, tag=(CPU, IPC))
     ipc_labels += text(2, 0, "PROCESS A") + text(3, 0, "PROCESS B")
-    c.multi(
+    video.cpu.multi(
         {
             tag: text(
                 6, 22, "EMPTY" if n == 0 else "FULL", Color.SEPARATOR if n == 0 else Color.SUCCESS
@@ -255,7 +269,7 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
         },
         tag=IPC,
     )
-    c.multi(
+    video.cpu.multi(
         {
             tag: text(
                 2 + process,
@@ -274,120 +288,128 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
         modes[DISASM]: disasm.render(video, disasm_snapshot, text, instruction_status),
         modes[IPC]: ipc_labels,
     }
-    c.multi(panels, tag=VIEWS)
+    video.cpu.multi(panels, tag=VIEWS)
 
 
 def capture_status(video: Framebuffer, mode: str, tag: str) -> dict[tuple[int, str], str]:
     """Map the active and parked PCs, including wait reasons, to status markers."""
-    c = video.cpu
-    a = c.a
     status_tags = {}
 
-    def status_tag(process, label):
+    def status_tag(process: int, label: str) -> str:
         key = (process, label)
         if key not in status_tags:
-            status_tags[key] = c.g(f"debug.{tag}.status.{process}.{label}")
+            status_tags[key] = video.cpu.g(f"debug.{tag}.status.{process}.{label}")
         return status_tags[key]
 
     astates = [
-        (c.vis(c.pendingPC, c.end), "WAIT INPUT"),
-        (c.vals(video.wait), "WAIT VIDEO"),
-        ([c.done], "HALT"),
-        ([c.fault], "FAULT"),
-        ([c.overflow], "OUTPUT LIMIT"),
-        ([c.timeout], "TIMEOUT"),
-        (c.pc_all, "RUNNING"),
+        (video.cpu.vis(video.cpu.pendingPC, video.cpu.end), "WAIT INPUT"),
+        (video.cpu.vals(video.wait), "WAIT VIDEO"),
+        ([video.cpu.done], "HALT"),
+        ([video.cpu.fault], "FAULT"),
+        ([video.cpu.overflow], "OUTPUT LIMIT"),
+        ([video.cpu.timeout], "TIMEOUT"),
+        (video.cpu.pc_all, "RUNNING"),
     ]
-    apcs = c.vis(c.anchor, c.pendingPC, video.wait)
+    apcs = video.cpu.vis(video.cpu.anchor, video.cpu.pendingPC, video.wait)
     arules = [
-        a.rule(
-            c.pc_all,
-            c.const(c.pc_all, status_tag(0, label)),
+        video.cpu.a.rule(
+            video.cpu.pc_all,
+            video.cpu.const(video.cpu.pc_all, status_tag(0, label)),
             back=[mode],
-            ahead=[c.reg["blocked"][n]],
+            ahead=[video.cpu.reg["blocked"][n]],
         )
         for n, label in ((1, "WAIT SEND"), (2, "WAIT RECV"))
     ]
     arules += [
-        a.rule(values, c.const(values, status_tag(0, label)), back=[mode])
+        video.cpu.a.rule(values, video.cpu.const(values, status_tag(0, label)), back=[mode])
         for values, label in astates
     ]
-    a.add(arules, c.vis(apcs, mode, c.reg["blocked"]), tag=tag)
+    video.cpu.a.add(arules, video.cpu.vis(apcs, mode, video.cpu.reg["blocked"]), tag=tag)
 
-    bpcs = c.vis(c.otherpc, c.pendingB, video.park)
-    alloc = c.g("allocChild")
+    bpcs = video.cpu.vis(video.cpu.otherpc, video.cpu.pendingB, video.park)
+    alloc = video.cpu.g("allocChild")
     brules = [
-        a.rule(
-            c.inactive,
-            c.const(c.inactive, status_tag(1, "NOT CREATED")),
-            back=[c.vals(c.sleep), mode],
+        video.cpu.a.rule(
+            video.cpu.inactive,
+            video.cpu.const(video.cpu.inactive, status_tag(1, "NOT CREATED")),
+            back=[video.cpu.vals(video.cpu.sleep), mode],
             ahead=[alloc],
         ),
         *[
-            a.rule(bpcs, c.const(bpcs, status_tag(1, label)), back=[c.sleep[n], mode])
+            video.cpu.a.rule(
+                bpcs, video.cpu.const(bpcs, status_tag(1, label)), back=[video.cpu.sleep[n], mode]
+            )
             for n, label in ((3, "WAIT SEND"), (4, "WAIT RECV"))
         ],
-        a.rule(
-            c.vals(c.pendingB),
-            c.const(c.pendingB, status_tag(1, "WAIT INPUT")),
-            back=[c.vals(c.sleep), mode],
+        video.cpu.a.rule(
+            video.cpu.vals(video.cpu.pendingB),
+            video.cpu.const(video.cpu.pendingB, status_tag(1, "WAIT INPUT")),
+            back=[video.cpu.vals(video.cpu.sleep), mode],
         ),
     ]
     bstates = [
-        ([c.inactive], "HALT"),
-        ([c.otherpc[c.end]], "WAIT INPUT"),
-        (c.vals(video.park), "WAIT VIDEO"),
-        ([c.otherpc[c.fault]], "FAULT"),
-        ([c.otherpc[c.timeout]], "TIMEOUT"),
-        ([c.otherpc[c.overflow]], "OUTPUT LIMIT"),
-        ([c.otherpc[p] for p in c.pc_all], "RUNNING"),
+        ([video.cpu.inactive], "HALT"),
+        ([video.cpu.otherpc[video.cpu.end]], "WAIT INPUT"),
+        (video.cpu.vals(video.park), "WAIT VIDEO"),
+        ([video.cpu.otherpc[video.cpu.fault]], "FAULT"),
+        ([video.cpu.otherpc[video.cpu.timeout]], "TIMEOUT"),
+        ([video.cpu.otherpc[video.cpu.overflow]], "OUTPUT LIMIT"),
+        ([video.cpu.otherpc[p] for p in video.cpu.pc_all], "RUNNING"),
     ]
     brules += [
-        a.rule(values, c.const(values, status_tag(1, label)), back=[c.vals(c.sleep), mode])
+        video.cpu.a.rule(
+            values,
+            video.cpu.const(values, status_tag(1, label)),
+            back=[video.cpu.vals(video.cpu.sleep), mode],
+        )
         for values, label in bstates
     ]
-    a.add(brules, c.vis(bpcs, mode, alloc, c.sleep), tag=tag)
+    video.cpu.a.add(brules, video.cpu.vis(bpcs, mode, alloc, video.cpu.sleep), tag=tag)
     # HALT and wait reasons still take precedence over a debugger pause.
     for process in range(2):
         live = status_tag(process, "RUNNING")
-        a.add(
-            [a.rule(live, c.const(live, status_tag(process, "PAUSED")), ahead=[c.paused])],
-            [live, c.paused],
+        video.cpu.a.add(
+            [
+                video.cpu.a.rule(
+                    live,
+                    video.cpu.const(live, status_tag(process, "PAUSED")),
+                    ahead=[video.cpu.paused],
+                )
+            ],
+            [live, video.cpu.paused],
             tag=tag,
         )
     return status_tags
 
 
 def hide_display(video: Framebuffer, modes: dict[str, str]) -> None:
-    c = video.cpu
-    a = c.a
     # Remove the original display only for an enabled snapshot. Everything
     # emitted above is deliberately excluded from this set.
-    original = c.vis(
-        c.lit,
-        c.inp,
-        c.used,
-        c.raw,
-        c.outmark,
-        c.terminal_output(video.dma),
-        c.record_start,
-        c.anchor,
-        c.otherpc,
-        c.sleep,
-        c.paused,
+    original = video.cpu.vis(
+        video.cpu.lit,
+        video.cpu.inp,
+        video.cpu.used,
+        video.cpu.raw,
+        video.cpu.outmark,
+        video.cpu.terminal_output(video.dma),
+        video.cpu.record_start,
+        video.cpu.anchor,
+        video.cpu.otherpc,
+        video.cpu.sleep,
+        video.cpu.paused,
         video.margin,
         video.storage(),
-        c.limit,
-        c.more_output,
+        video.cpu.limit,
+        video.cpu.more_output,
     )
-    hidden = c.g("debug.hidden")
+    hidden = video.cpu.g("debug.hidden")
     for start in range(0, len(original), 5000):
         chunk = original[start : start + 5000]
-        erase = c.const(chunk, hidden)
-        a.add(
+        erase = video.cpu.const(chunk, hidden)
+        video.cpu.a.add(
             [
-                a.rule(chunk, erase, back=[[*modes.values(), hidden]]),
+                video.cpu.a.rule(chunk, erase, back=[[*modes.values(), hidden]]),
             ],
-            c.vis(chunk, modes, hidden),
+            video.cpu.vis(chunk, modes, hidden),
             tag=VIEWS,
         )

@@ -1,6 +1,9 @@
 """Shared axis session and staged values for guest-controlled interpolation."""
 
-from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ...machine.native import NativeMachine
 
 from .codec import symbol_lane
 
@@ -8,7 +11,7 @@ LEVELS = 16
 
 
 class Axis:
-    def __init__(self, cpu: ModuleType) -> None:
+    def __init__(self, cpu: NativeMachine) -> None:
         self.c = cpu
         self.anchor = cpu.g("axis.session")
         chars = [0, *map(ord, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")]
@@ -42,7 +45,9 @@ class Axis:
         pending_min, pending_max = range(26, 34), range(34, 42)
         default, level = 42, 43
 
-        def cell_copy(source, dest, src_field, dst_field):
+        def cell_copy(
+            source: int, dest: int, src_field: dict[int, str], dst_field: dict[int, str]
+        ) -> list[tuple[int, int]]:
             first = source < dest
             return [
                 (source, c.move(src_field, c.send)),
@@ -52,7 +57,7 @@ class Axis:
                 (dest, c.move(c.receive, dst_field)),
             ]
 
-        def frame_action(steps):
+        def frame_action(steps: list[tuple[int, int]]) -> int:
             return c.action([c.chain([pc, *frame], steps)], visible)
 
         # Stage four characters from RAM, requiring a complete token.
@@ -100,7 +105,7 @@ class Axis:
         split_high = c.move(c.receive, nib, lambda n: n >> 4)
         split_low = c.move(c.receive, nib, lambda n: n & 15)
 
-        def save_word(offset):
+        def save_word(offset: int) -> int:
             steps = []
             for i, field in enumerate(word):
                 for part, split in enumerate((split_high, split_low)):
@@ -127,7 +132,7 @@ class Axis:
         ]
         merge_low = c.table(low_rules, c.vis(c.receive, c.send))
 
-        def load_word(offset):
+        def load_word(offset: int) -> int:
             steps = []
             for i, field in enumerate(word):
                 dst, hi, lo = 1 + i, 5 + offset + 2 * i, 6 + offset + 2 * i
@@ -150,7 +155,7 @@ class Axis:
         ]
         equal = c.action(equal_rules, [c.F, c.send, c.receive])
         compare_steps = []
-        for a, b in zip(active_name, pending_name):
+        for a, b in zip(active_name, pending_name, strict=True):
             compare_steps += [
                 (a, c.move(name, c.send)),
                 (b, c.move(name, c.receive)),
@@ -172,21 +177,23 @@ class Axis:
         copy_bounds = frame_action(
             [
                 step
-                for src, dst in zip([*active_min, *active_max], [*pending_min, *pending_max])
+                for src, dst in zip(
+                    [*active_min, *active_max], [*pending_min, *pending_max], strict=True
+                )
                 for step in cell_copy(src, dst, nib, nib)
             ]
         )
         find = [exists, compare, c.action([c.apply(pc, [copy_bounds], [c.F[1]])], [c.F])]
 
         commit_steps = []
-        for src, dst in zip(pending_name, active_name):
+        for src, dst in zip(pending_name, active_name, strict=True):
             commit_steps += cell_copy(src, dst, name, name)
-        for src, dst in zip([*pending_min, *pending_max], [*active_min, *active_max]):
+        for src, dst in zip([*pending_min, *pending_max], [*active_min, *active_max], strict=True):
             commit_steps += cell_copy(src, dst, nib, nib)
         commit = frame_action(commit_steps)
 
         # A is already range-checked by the guest; preserve its upper lanes.
-        def level_from_acc(field):
+        def level_from_acc(field: dict[int, str]) -> int:
             decoder = c.table(
                 [
                     c.a.rule(c.vals(field), c.setv(field, n), back=[c.A[n]])

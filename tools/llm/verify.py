@@ -195,7 +195,7 @@ def verify(
     }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path, default=ROOT / "assets/llm")
     parser.add_argument("--data", type=Path, default=ROOT / "assets/llm")

@@ -15,7 +15,7 @@ BOLD_SOURCE = SOURCE.with_name("GeistMono-Bold.ttf")
 ADVANCE = 600
 
 
-def rectangle(pen, x0, y0, x1, y1):
+def rectangle(pen: TTGlyphPen, x0: float, y0: float, x1: float, y1: float) -> None:
     pen.moveTo((x0, y0))
     pen.lineTo((x0, y1))
     pen.lineTo((x1, y1))

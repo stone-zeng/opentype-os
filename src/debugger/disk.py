@@ -1,5 +1,7 @@
 """Display the writable VFS banks without changing their contents."""
 
+from collections.abc import Callable
+
 from ..display.framebuffer import Framebuffer
 from ..font.color import Color
 
@@ -15,16 +17,16 @@ def capture(
     A deleted bank's zero first byte claims an empty marker, so stale header
     bytes cannot appear in the snapshot.
     """
-    c, tty = video.cpu, video.terminal
-    a = c.a
+    tty = video.terminal
     nulls_by_bank = {
-        bank: [c.g(f"debug.disk.bank{bank}.null{i}") for i in range(8)] for bank in c.slots
+        bank: [video.cpu.g(f"debug.disk.bank{bank}.null{i}") for i in range(8)]
+        for bank in video.cpu.slots
     }
     mask = {
-        i: c.sub(
+        i: video.cpu.sub(
             {
                 glyph: nulls_by_bank[bank][i]
-                for bank, slot in c.slots.items()
+                for bank, slot in video.cpu.slots.items()
                 for glyph in slot.values()
             }
         )
@@ -34,15 +36,15 @@ def capture(
     # Logical offset, column within the half-screen and formatting role.
     fields = [(i, 3 + i, "name") for i in range(8)]
     fields += [(9, 11, "parent"), (10, 14, "type")]
-    fields += [(c.BASE + i, 16 + i, "data") for i in range(7)]
+    fields += [(video.cpu.BASE + i, 16 + i, "data") for i in range(7)]
     mappings = [{} for _ in fields]
     records = []
-    for bank, slot in c.slots.items():
+    for bank, slot in video.cpu.slots.items():
         side, row = divmod(bank, 16)
         col = side * 24
-        places = [c.g(f"debug.disk.bank{bank}.field{i}") for i in range(len(fields))]
-        parent_lo = c.g(f"debug.disk.bank{bank}.parentlo")
-        empty = c.g(f"debug.disk.bank{bank}.empty")
+        places = [video.cpu.g(f"debug.disk.bank{bank}.field{i}") for i in range(len(fields))]
+        parent_lo = video.cpu.g(f"debug.disk.bank{bank}.parentlo")
+        empty = video.cpu.g(f"debug.disk.bank{bank}.empty")
         nulls = nulls_by_bank[bank]
         positions.update(
             {
@@ -60,7 +62,7 @@ def capture(
                     mapping[glyph] = [nulls[index]]
                 elif kind == "parent":
                     # The guest stores zero for root and 48+bank otherwise.
-                    value = n - 48 if 48 < n < 48 + c.SLOTS else n
+                    value = n - 48 if 48 < n < 48 + video.cpu.SLOTS else n
                     hi, lo = f"{value:02X}"
                     mapping[glyph] = [places[index], number[hi], parent_lo, number[lo]]
                 elif kind == "type":
@@ -68,15 +70,15 @@ def capture(
                 else:
                     mapping[glyph] = [places[index]] + ([inks[n]] if n else [])
         records.append((slot, places, parent_lo, empty, nulls))
-    actions = [c.multi(mapping, tag=None) for mapping in mappings]
+    actions = [video.cpu.multi(mapping, tag=None) for mapping in mappings]
     # Boot puts the first byte of every bank in one contiguous directory.
     # Walk it once. The final bank's marker ends the chain before the rest
     # of the headers, even if every bank is occupied.
-    first = c.vis(*c.slots.values())
+    first = video.cpu.vis(*video.cpu.slots.values())
     markers = [v for _, places, _, empty, _ in records for v in (places[0], empty)]
-    a.add(
-        [a.rule(first, actions[0], back=[[mode, *markers[:-2]]])],
-        c.vis(mode, first, markers),
+    video.cpu.a.add(
+        [video.cpu.a.rule(first, actions[0], back=[[mode, *markers[:-2]]])],
+        video.cpu.vis(mode, first, markers),
         tag=TAG,
     )
     for slot, places, parent_lo, empty, nulls in records:
@@ -87,20 +89,25 @@ def capture(
             if index == 8:
                 previous = [previous, nulls[index - 1]]
             if index < 8:
-                rules.append(a.rule(slot.values(), mask[index], back=[nulls[index - 1]]))
+                rules.append(video.cpu.a.rule(slot.values(), mask[index], back=[nulls[index - 1]]))
             rules.append(
-                a.rule(slot.values(), actions[index], back=[c.vals(slot)] * gap + [previous])
+                video.cpu.a.rule(
+                    slot.values(), actions[index], back=[video.cpu.vals(slot)] * gap + [previous]
+                )
             )
-        a.add(rules, c.vis(mode, slot, places, nulls, parent_lo, empty), tag=TAG)
+        video.cpu.a.add(rules, video.cpu.vis(mode, slot, places, nulls, parent_lo, empty), tag=TAG)
     return positions
 
 
-def render(video: Framebuffer, state: dict[str, str], text) -> list[str]:
+def render(
+    video: Framebuffer,
+    state: dict[str, str],
+    text: Callable[..., list[str]],
+) -> list[str]:
     """Promote the captured marks to coordinates after the display is hidden."""
-    c = video.cpu
-    c.sub(state, tag=TAG)
+    video.cpu.sub(state, tag=TAG)
     labels = text(0, 0, "ID NAME    P  T DATA", Color.SEPARATOR)
-    for bank in c.slots:
+    for bank in video.cpu.slots:
         side, row = divmod(bank, 16)
         labels += text(row, side * 24, f"{bank:02X}", Color.SEPARATOR)
     return labels

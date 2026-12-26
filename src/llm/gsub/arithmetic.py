@@ -273,16 +273,17 @@ class HeadReduction:
 
     def _scan(self, terms, sums, totals, width, *, skip_marks=False):
         """Add a row to the previous row as HarfBuzz scans from left to right."""
-        a = self.assembler
         trail = [(*sums, *totals)] * (width - 1)
-        rules = [a.rule(terms, self.bank[j], back=[*trail, glyph]) for j, glyph in enumerate(sums)]
-        rules.append(a.rule(terms, self.bank[0]))
-        a.add(rules, visible=(*terms, *sums, *totals) if skip_marks else None)
-        a.replay(self.clear)
+        rules = [
+            self.assembler.rule(terms, self.bank[j], back=[*trail, glyph])
+            for j, glyph in enumerate(sums)
+        ]
+        rules.append(self.assembler.rule(terms, self.bank[0]))
+        self.assembler.add(rules, visible=(*terms, *sums, *totals) if skip_marks else None)
+        self.assembler.replay(self.clear)
 
     def attention(self):
         """Reduce interleaved (positive mass × 4, denominator) rows for all heads."""
-        a = self.assembler
         self._scan(
             (*self.term, *self.last, *self.last_denom),
             self.running,
@@ -290,21 +291,20 @@ class HeadReduction:
             HEADS * (VALUE_DIM + 1),
             skip_marks=True,
         )
-        drop_denom = a.multi({g: [] for g in self.denoms}, tag=None)
+        drop_denom = self.assembler.multi({g: [] for g in self.denoms}, tag=None)
         rules = [
-            a.chain(
+            self.assembler.chain(
                 [self.totals] * VALUE_DIM + [glyph],
                 [(i, self.bank[d]) for i in range(VALUE_DIM)] + [(VALUE_DIM, drop_denom)],
             )
             for d, glyph in enumerate(self.denoms)
             if d
         ]
-        a.add(rules)
-        a.replay(self.fold)
+        self.assembler.add(rules)
+        self.assembler.replay(self.fold)
 
     def project(self, trits):
         """Sum the four head-local projections and query residual, then apply sign."""
-        a = self.assembler
         self._scan((*self.partial, *self.residual), self.projected, self.output, CONTEXT_SIZE)
         actions = []
         center = 2 * (HEADS + 1)
@@ -313,8 +313,8 @@ class HeadReduction:
                 g: row[0 if n < center else 2 if n > center else 1]
                 for n, g in enumerate(self.output)
             }
-            actions.append((i, a.single(mapping)))
-        a.add([a.chain([self.output] * CONTEXT_SIZE, actions)])
+            actions.append((i, self.assembler.single(mapping)))
+        self.assembler.add([self.assembler.chain([self.output] * CONTEXT_SIZE, actions)])
 
     def finish(self, staged, end):
         """Restore the record and retain six position-specific ternary outputs."""

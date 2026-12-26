@@ -1,11 +1,12 @@
 """Color palettes and COLR layers for the terminal display."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
 from fontTools.colorLib.builder import ColorPaletteType, populateCOLRv0
 from fontTools.fontBuilder import FontBuilder
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables.otTables import PaintFormat
 
 
@@ -19,7 +20,7 @@ class Color(IntEnum):
     ERROR = 6
 
 
-RGBA = tuple[float, float, float, float]
+type RGBA = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ class Gradient:
     radial: bool = False
     clip_above: bool = False
 
-    def paint(self, glyph, indices):
+    def paint(self, glyph: Glyph, indices: Sequence[int]) -> dict[str, object]:
         stops = [
             {"StopOffset": i / 2, "PaletteIndex": index, "Alpha": 1.0}
             for i, index in enumerate(indices)
@@ -97,8 +98,8 @@ def install(
     font: FontBuilder,
     semantic_colors: Mapping[str, Color],
     *,
-    extra_colors: list[RGBA | Gradient] | None = None,
-    extra_layers: Mapping[str, list[tuple[str, int]]] | None = None,
+    extra_colors: Sequence[RGBA | Gradient] | None = None,
+    extra_layers: Mapping[str, Sequence[tuple[str, int]]] | None = None,
 ) -> None:
     """Share layer glyphs between gradient paints and flat-color fallbacks."""
     roles = {
@@ -110,14 +111,16 @@ def install(
         ),
         **semantic_colors,
     }
-    layers = {name: [(name, int(role))] for name, role in roles.items()}
+    layers: dict[str, Sequence[tuple[str, int]]] = {
+        name: [(name, int(role))] for name, role in roles.items()
+    }
     # The video palette is identical for dark and light terminals. Its
     # indices start at zero in VRAM, after the terminal roles in CPAL.
     offset = len(PALETTES[0])
     for glyph, parts in (extra_layers or {}).items():
         layers[glyph] = [(name, offset + index) for name, index in parts]
-    colors = list(extra_colors or [])
-    gradients = {}
+    colors: list[RGBA | Gradient] = list(extra_colors or [])
+    gradients: dict[int, tuple[Gradient, tuple[int, int, int]]] = {}
     for i, fill in enumerate(extra_colors or []):
         if isinstance(fill, Gradient):
             colors[i] = rgba(fill.midtone)

@@ -35,22 +35,27 @@ def ste(raw, discrete):
 class Student(nn.Module):
     """Four 16-wide heads. All post-attention nonlinearities stay within a head."""
 
+    positions: torch.Tensor
+
     def __init__(self, teacher):
         super().__init__()
-        c = teacher.config
         if (
-            c.enc_heads,
-            c.enc_dim,
-            c.enc_key,
-            c.enc_value,
-            c.context_size,
-            c.chunk_size,
-            c.enc_len,
+            teacher.config.enc_heads,
+            teacher.config.enc_dim,
+            teacher.config.enc_key,
+            teacher.config.enc_value,
+            teacher.config.context_size,
+            teacher.config.chunk_size,
+            teacher.config.enc_len,
         ) != (4, 64, 16, 4, 6, 8, 35):
             raise ValueError("unsupported teacher encoder layout")
-        e = teacher.encoder
         self.embedding = nn.Parameter(
-            torch.cat((e.token_embedding.weight[FIRST:], e.trit_embedding.weight)).detach()
+            torch.cat(
+                (
+                    teacher.encoder.token_embedding.weight[FIRST:],
+                    teacher.encoder.trit_embedding.weight,
+                )
+            ).detach()
         )
         self.q = nn.Linear(64, 64, bias=False)
         self.k = nn.Linear(64, 64, bias=False)
@@ -133,7 +138,7 @@ def examples(teacher, rows):
     return tuple(torch.cat(parts) for parts in zip(*samples, strict=True)), previous
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=ROOT / "assets/llm")
     parser.add_argument("--output", type=Path, default=ROOT / "build/llm/encoder.npz")

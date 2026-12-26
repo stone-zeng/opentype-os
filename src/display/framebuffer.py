@@ -4,11 +4,16 @@ The CPU expands a region on first access. Both fonts use the same pixel
 indices, address decoding and positioning. Only the color tables differ.
 """
 
-from collections.abc import Callable
-from types import ModuleType
+from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..machine.native import NativeMachine
+    from ..machine.native.core import GlyphField, GlyphInput
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 from ..font import color
 from .bitmap import ColorGlyphs, codepoints, editor
@@ -44,7 +49,7 @@ def foreground(index: int) -> bool:
 
 
 class Framebuffer:
-    def __init__(self, cpu: ModuleType, *, with_llm: bool = False) -> None:
+    def __init__(self, cpu: NativeMachine, *, with_llm: bool = False) -> None:
         self.cpu = cpu
         self.terminal = Terminal(cpu)
         self.llm = LanguageModel(cpu, enabled=with_llm)
@@ -65,7 +70,7 @@ class Framebuffer:
         # Blit snapshots are consumed during service, before QR scanout.
         # The first two lanes can then hold QR data and parity work bytes.
         self.transfer = cpu.shared_scratch_lanes()
-        self.colors = [rgb(i) for i in self.mem] + self.games.colors
+        self.colors: list[color.RGBA | color.Gradient] = [*map(rgb, self.mem), *self.games.colors]
         self.outlines = {}
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
         self.editor = editor.instructions(cpu) | self.axis.instructions()
@@ -106,7 +111,7 @@ class Framebuffer:
         self.cols, self.whole, self.groups = {}, {}, {}
         self.tiles = {v: [self.mem[i]] * TILE for i, v in self.span.items()}
 
-        def column(name, values, solid=False):
+        def column(name: str, values: Sequence[int], solid: bool = False) -> str:
             cold = cpu.g("cold_" + name)
             ink = cpu.g(name, width=PITCH, internal=False)
             self.whole[cold] = ink
@@ -144,76 +149,82 @@ class Framebuffer:
 
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
-        c = self.cpu
-        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQbqh!"]
+        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQbqh!"]
         # Replace a QR image, color preview, game or video with a blank screen on
         # first pixel access. RESET discards the old payload at flush.
         inactive = [v for v in self.screen if v != self.margin]
-        power_on = c.multi(
+        power_on = self.cpu.multi(
             {self.off: [self.base], **{v: [self.base, self.reset] for v in inactive[1:]}}, tag=None
         )
-        c.a.add(
-            [c.a.rule(inactive, power_on, back=[video_ops, c.pc_all, service])],
-            c.vis(service, c.pc_all, c.IM, inactive),
+        self.cpu.a.add(
+            [self.cpu.a.rule(inactive, power_on, back=[video_ops, self.cpu.pc_all, service])],
+            self.cpu.vis(service, self.cpu.pc_all, self.cpu.IM, inactive),
         )
-        c.multi(self.screens)
-        c.multi(self.groups)
+        self.cpu.multi(self.screens)
+        self.cpu.multi(self.groups)
 
     def request(self) -> int:
         """Dispatch terminal and graphics instructions, suspending for buffer growth."""
-        c = self.cpu
         # Non-consuming poll of the terminal input FIFO.
-        ready = c.action(
+        ready = self.cpu.action(
             [
-                c.chain([c.pc_all, c.vals(c.F)], [(1, c.put("f", 1))], ahead=[c.vals(c.inp)]),
-                c.chain([c.pc_all, c.vals(c.F)], [(1, c.put("f", 0))]),
+                self.cpu.chain(
+                    [self.cpu.pc_all, self.cpu.vals(self.cpu.F)],
+                    [(1, self.cpu.put("f", 1))],
+                    ahead=[self.cpu.vals(self.cpu.inp)],
+                ),
+                self.cpu.chain(
+                    [self.cpu.pc_all, self.cpu.vals(self.cpu.F)], [(1, self.cpu.put("f", 0))]
+                ),
             ],
-            [c.F, c.inp],
+            [self.cpu.F, self.cpu.inp],
         )
 
         def coordinate(target: str) -> int:
-            upper = c.word[1:]
-            steps = [c.copy("a", target)]
+            upper = self.cpu.word[1:]
+            steps = [self.cpu.copy("a", target)]
             if target == "xlo":
-                steps.append(c.setreg("xhi", 0))
-            return c.action(
+                steps.append(self.cpu.setreg("xhi", 0))
+            return self.cpu.action(
                 [
-                    c.apply(c.pc_all, steps, [c.reg[k][0] for k in upper]),
-                    c.apply(c.pc_all, [c.const(c.pc_all, c.fault)]),
+                    self.cpu.apply(self.cpu.pc_all, steps, [self.cpu.reg[k][0] for k in upper]),
+                    self.cpu.apply(
+                        self.cpu.pc_all, [self.cpu.const(self.cpu.pc_all, self.cpu.fault)]
+                    ),
                 ],
-                [c.reg[k] for k in upper],
+                [self.cpu.reg[k] for k in upper],
             )
 
-        return c.action(
+        return self.cpu.action(
             [
                 *[
-                    c.apply(c.pc_all, [coordinate(k)], [c.IM[ord(op)]])
-                    for op, k in zip("ABCD", c.aux, strict=True)
+                    self.cpu.apply(self.cpu.pc_all, [coordinate(k)], [self.cpu.IM[ord(op)]])
+                    for op, k in zip("ABCD", self.cpu.aux, strict=True)
                 ],
-                c.apply(c.pc_all, [coordinate("xlo")], [c.IM[ord("X")]]),
-                c.apply(c.pc_all, [coordinate("t")], [c.IM[ord("Y")]]),
-                c.apply(c.pc_all, [self.dma.valid()], [c.IM[ord("H")]]),
-                c.apply(c.pc_all, self.dma.print_bitmap, [c.IM[ord("T")]]),
-                c.apply(c.pc_all, self.dma.load, [c.IM[ord("S")]]),
-                c.apply(c.pc_all, self.dma.store, [c.IM[ord("v")]]),
-                c.apply(c.pc_all, [ready], [c.IM[ord("?")]]),
-                c.apply(
-                    c.rom_pc[c.shell.labels["llm_request"]],
+                self.cpu.apply(self.cpu.pc_all, [coordinate("xlo")], [self.cpu.IM[ord("X")]]),
+                self.cpu.apply(self.cpu.pc_all, [coordinate("t")], [self.cpu.IM[ord("Y")]]),
+                self.cpu.apply(self.cpu.pc_all, [self.dma.valid()], [self.cpu.IM[ord("H")]]),
+                self.cpu.apply(self.cpu.pc_all, self.dma.print_bitmap, [self.cpu.IM[ord("T")]]),
+                self.cpu.apply(self.cpu.pc_all, self.dma.load, [self.cpu.IM[ord("S")]]),
+                self.cpu.apply(self.cpu.pc_all, self.dma.store, [self.cpu.IM[ord("v")]]),
+                self.cpu.apply(self.cpu.pc_all, [ready], [self.cpu.IM[ord("?")]]),
+                self.cpu.apply(
+                    self.cpu.rom_pc[self.cpu.shell.labels["llm_request"]],
                     self.llm.begin(),
-                    [c.IM[ord("M")]],
+                    [self.cpu.IM[ord("M")]],
                 ),
                 *[
-                    c.apply(c.pc_all, ops, [c.IM[ord(op)]])
-                    for op, ops in codepoints.instructions(c, self.dma).items()
+                    self.cpu.apply(self.cpu.pc_all, ops, [self.cpu.IM[ord(op)]])
+                    for op, ops in codepoints.instructions(self.cpu, self.dma).items()
                 ],
                 *[
-                    c.apply(c.pc_all, ops, [c.IM[ord(op)]])
+                    self.cpu.apply(self.cpu.pc_all, ops, [self.cpu.IM[ord(op)]])
                     for op, ops in self.editor.items()
                     if op not in "ne"
                 ],
-                c.apply(c.pc_all, [c.sub(self.wait)]),
+                self.cpu.apply(self.cpu.pc_all, [self.cpu.sub(self.wait)]),
             ],
-            [c.IM],
+            [self.cpu.IM],
         )
 
     def service(self) -> None:
@@ -222,84 +233,101 @@ class Framebuffer:
         An I/O wait PC encodes the calling address. Only the operand and
         affected lanes of a waiting background task need to be unparked.
         """
-        c = self.cpu
-        parked = c.vals(self.park)
-        lanes = c.sequence(["f", "b", "xhi", "xlo", "y", "t", "im", *c.word, *c.aux])
+        parked = self.cpu.vals(self.park)
+        lanes = self.cpu.sequence(
+            ["f", "b", "xhi", "xlo", "y", "t", "im", *self.cpu.word, *self.cpu.aux]
+        )
 
-        def swap(pcs, src, dst):
-            c.a.add(
+        def swap(
+            pcs: GlyphInput, src: Mapping[str, GlyphField], dst: Mapping[str, GlyphField]
+        ) -> None:
+            self.cpu.a.add(
                 [
-                    c.chain(
-                        [pcs, *[c.vals(src[k]) for k in lanes]],
-                        [(i + 1, c.move(src[k], dst[k])) for i, k in enumerate(lanes)],
+                    self.cpu.chain(
+                        [self.cpu.vals(pcs), *[self.cpu.vals(src[k]) for k in lanes]],
+                        [(i + 1, self.cpu.move(src[k], dst[k])) for i, k in enumerate(lanes)],
                     )
                 ],
-                c.vis(pcs, *[src[k] for k in lanes]),
+                self.cpu.vis(pcs, *[src[k] for k in lanes]),
             )
 
-        service = c.g("videoService")
-        next_ip = c.sub({v: c.dyn.get(k + 2, c.done) for k, v in c.dyn.items()} | c.next_pc)
-        instructions, blit_flush = self.instructions()
-        dispatch = c.action(
-            [c.apply(c.pc_all, ops, [c.IM[ord(key)]]) for key, ops in instructions.items()]
-            + [c.apply(c.pc_all, [c.const(c.pc_all, c.fault)])],
-            [c.IM],
+        service = self.cpu.g("videoService")
+        next_ip = self.cpu.sub(
+            {v: self.cpu.dyn.get(k + 2, self.cpu.done) for k, v in self.cpu.dyn.items()}
+            | self.cpu.next_pc
         )
-        c.multi({v: [service, k] for k, v in self.wait.items()})
-        start = len(c.a.features["rlig"])
+        instructions, blit_flush = self.instructions()
+        dispatch = self.cpu.action(
+            [
+                self.cpu.apply(self.cpu.pc_all, ops, [self.cpu.IM[ord(key)]])
+                for key, ops in instructions.items()
+            ]
+            + [self.cpu.apply(self.cpu.pc_all, [self.cpu.const(self.cpu.pc_all, self.cpu.fault)])],
+            [self.cpu.IM],
+        )
+        self.cpu.multi({v: [service, k] for k, v in self.wait.items()})
+        start = len(self.cpu.a.features["rlig"])
         self.allocate(service)
-        c.a.add([c.chain([c.pc_all], [(0, dispatch)], back=[service])], c.vis(service, c.pc_all))
-        self.qr.flush(c)
+        self.cpu.a.add(
+            [self.cpu.chain([self.cpu.pc_all], [(0, dispatch)], back=[service])],
+            self.cpu.vis(service, self.cpu.pc_all),
+        )
+        self.qr.flush(self.cpu)
         blit_flush()
         self.flush()
-        end = len(c.a.features["rlig"])
-        remove = c.multi({service: []}, tag=None)
-        finished = c.vis(c.pc_all, c.fault, c.overflow)
-        c.a.add(
-            [c.chain([service, finished], [(1, next_ip), (0, remove)])], c.vis(service, finished)
+        end = len(self.cpu.a.features["rlig"])
+        remove = self.cpu.multi({service: []}, tag=None)
+        finished = self.cpu.vis(self.cpu.pc_all, self.cpu.fault, self.cpu.overflow)
+        self.cpu.a.add(
+            [self.cpu.chain([service, finished], [(1, next_ip), (0, remove)])],
+            self.cpu.vis(service, finished),
         )
-        swap(parked, c.parked, c.reg)
-        c.multi({self.park[v]: [service, k] for k, v in self.wait.items()})
-        c.a.repeat(start, end, 1)
+        swap(parked, self.cpu.parked, self.cpu.reg)
+        self.cpu.multi({self.park[v]: [service, k] for k, v in self.wait.items()})
+        self.cpu.a.repeat(start, end, 1)
         # Only the background transfer still has a service marker. Use it
         # to restore the registers before parking the PC, avoiding a second
         # temporary glyph for each possible return address.
-        swap(service, c.reg, c.parked)
-        c.a.add(
-            [c.chain([service, finished], [(1, next_ip), (1, c.sub(c.otherpc)), (0, remove)])],
-            c.vis(service, finished),
+        swap(service, self.cpu.reg, self.cpu.parked)
+        self.cpu.a.add(
+            [
+                self.cpu.chain(
+                    [service, finished],
+                    [(1, next_ip), (1, self.cpu.sub(self.cpu.otherpc)), (0, remove)],
+                )
+            ],
+            self.cpu.vis(service, finished),
         )
 
     def instructions(self) -> tuple[dict[str, list[int]], Callable[[], None]]:
-        c = self.cpu
-        chain, vals, vis = c.chain, c.vals, c.vis
-        pc, x, y, low = c.pc_all, c.X_LO, c.reg["t"], c.A
+        chain, vals, vis = self.cpu.chain, self.cpu.vals, self.cpu.vis
+        pc, x, y, low = self.cpu.pc_all, self.cpu.X_LO, self.cpu.reg["t"], self.cpu.A
         mem, blocks = vals(self.mem), vals(self.block)
-        col = c.field("vx", range(TILE))
+        col = self.cpu.field("vx", range(TILE))
         # The CPU restores its RAM bus before service. Row selection
         # consumes this temporary before the pixel value uses the same bus.
-        row = c.ram_bus
-        segment = c.field("vseg", range(TILE))
+        row = self.cpu.ram_bus
+        segment = self.cpu.field("vseg", range(TILE))
         # The two nibbles of X select a group, then a column. The two
         # nibbles of T select a vertical page, then a pixel in that page.
         # Mark filters skip all sibling content on each descent.
         active = self.active
-        open_col = self.open_col = c.multi(self.cols, tag=None)
-        self.candidate = c.field("vstart", self.block)
+        open_col = self.open_col = self.cpu.multi(self.cols, tag=None)
+        self.candidate = self.cpu.field("vstart", self.block)
         opening = vis(blocks, self.candidate)
-        open_tile = self.open_tile = c.table(
-            [chain([opening, vals(self.span)], [(1, c.multi(self.tiles, tag=None))])],
+        open_tile = self.open_tile = self.cpu.table(
+            [chain([opening, vals(self.span)], [(1, self.cpu.multi(self.tiles, tag=None))])],
             vis(opening, self.span, mem),
         )
         columns = [self.column, *self.cols]
-        descend = c.table(
+        descend = self.cpu.table(
             [
                 chain(
                     [col[i]] + [columns] * (i + 1),
                     [
-                        (0, c.const(col, self.group)),
+                        (0, self.cpu.const(col, self.group)),
                         (1 + i, open_col),
-                        (1 + i, c.const(self.column, active)),
+                        (1 + i, self.cpu.const(self.column, active)),
                     ],
                 )
                 for i in col
@@ -308,15 +336,15 @@ class Framebuffer:
         )
         groups = [self.group]
 
-        def select_column(register, action, offset=0):
-            return c.action(
+        def select_column(register: GlyphField, action: int, offset: int = 0) -> int:
+            return self.cpu.action(
                 [
                     chain(
                         [pc, register[n]] + [groups] * ((n + offset) // TILE + 1),
                         [
                             (
                                 2 + (n + offset) // TILE,
-                                c.const(self.group, col[(n + offset) % TILE]),
+                                self.cpu.const(self.group, col[(n + offset) % TILE]),
                             ),
                             (2 + (n + offset) // TILE, action),
                         ],
@@ -326,13 +354,13 @@ class Framebuffer:
                 [register, groups],
             )
 
-        def insert(marker):
-            prefix = c.multi({k: [marker, k] for k in columns}, tag=None)
-            return prefix, c.table(
+        def insert(marker: str) -> tuple[int, int]:
+            prefix = self.cpu.multi({k: [marker, k] for k in columns}, tag=None)
+            return prefix, self.cpu.table(
                 [
                     chain(
                         [col[i]] + [columns] * (i + 1),
-                        [(0, c.const(col, self.group)), (1 + i, prefix)],
+                        [(0, self.cpu.const(col, self.group)), (1 + i, prefix)],
                     )
                     for i in col
                 ],
@@ -341,74 +369,85 @@ class Framebuffer:
 
         choose_col = select_column(x, descend)
         begin = select_column(x, insert(self.begin)[1])
-        stop = select_column(c.reg["aux1"], insert(self.stop)[1], 1)
+        stop = select_column(self.cpu.reg["aux1"], insert(self.stop)[1], 1)
         # Mark just the addressed byte so the bus skips all other pixels.
-        data = c.ram_bus
-        mark = c.move(self.mem, data)
-        cell = c.table(
+        data = self.cpu.ram_bus
+        mark = self.cpu.move(self.mem, data)
+        cell = self.cpu.table(
             [chain([segment[i]] + [mem] * (i + 1), [(1 + i, mark)]) for i in segment],
             vis(segment, mem),
         )
-        inside = c.table(
+        inside = self.cpu.table(
             [
                 chain(
                     [row[n]] + [blocks] * (n // TILE + 1),
                     [
-                        (0, c.const(row, self.column)),
+                        (0, self.cpu.const(row, self.column)),
                         (1 + n // TILE, open_tile),
-                        (1 + n // TILE, c.const(self.block, segment[n % TILE])),
+                        (1 + n // TILE, self.cpu.const(self.block, segment[n % TILE])),
                         (1 + n // TILE, cell),
-                        (1 + n // TILE, c.const(segment, self.block[n // TILE])),
+                        (1 + n // TILE, self.cpu.const(segment, self.block[n // TILE])),
                     ],
                 )
                 for n in row
             ],
             vis(row, blocks),
         )
-        choose_row = c.action(
-            [chain([pc, y[n], active], [(2, c.const(active, row[n])), (2, inside)]) for n in row],
+        choose_row = self.cpu.action(
+            [
+                chain([pc, y[n], active], [(2, self.cpu.const(active, row[n])), (2, inside)])
+                for n in row
+            ],
             [y, active],
         )
         address = [choose_col, choose_row]
         # Stores truncate the accumulator to one byte. Loads zero-extend it.
         write = [
-            c.action(
-                [chain([pc, low[i], vals(data)], [(2, c.const(data, self.mem[i]))]) for i in data],
+            self.cpu.action(
+                [
+                    chain([pc, low[i], vals(data)], [(2, self.cpu.const(data, self.mem[i]))])
+                    for i in data
+                ],
                 [low, data],
             ),
         ]
         read = [
-            c.zero_high(),
-            c.read_byte(data),
-            c.action([chain([pc, vals(data)], [(1, c.move(data, self.mem))])], [data]),
+            self.cpu.zero_high(),
+            self.cpu.read_byte(data),
+            self.cpu.action(
+                [chain([pc, vals(data)], [(1, self.cpu.move(data, self.mem))])], [data]
+            ),
         ]
 
-        def check(ops):
-            return c.action(
+        def check(ops: list[int]) -> int:
+            return self.cpu.action(
                 [
-                    c.apply(pc, address + ops, [c.X_HI[0]]),
-                    c.apply(pc, [c.const(pc, c.fault)]),
+                    self.cpu.apply(pc, address + ops, [self.cpu.X_HI[0]]),
+                    self.cpu.apply(pc, [self.cpu.const(pc, self.cpu.fault)]),
                 ],
-                [c.X_HI],
+                [self.cpu.X_HI],
             )
 
-        redraw = c.action(
-            [chain([pc, self.margin], [(1, c.const(self.margin, self.test))])], [self.margin]
+        redraw = self.cpu.action(
+            [chain([pc, self.margin], [(1, self.cpu.const(self.margin, self.test))])], [self.margin]
         )
-        wallpaper = c.action(
-            [chain([pc, self.margin], [(1, c.const(self.margin, self.reset))])], [self.margin]
+        wallpaper = self.cpu.action(
+            [chain([pc, self.margin], [(1, self.cpu.const(self.margin, self.reset))])],
+            [self.margin],
         )
         # Erase both output devices at the same service boundary. A later
         # VRAM access will power up a fresh, zero-filled framebuffer.
-        screen = self.screen
-        erase = c.action(
+        erase = self.cpu.action(
             [
                 chain(
-                    [pc, c.outmark, screen],
-                    [(1, c.const(c.outmark, c.display)), (2, c.const(screen, self.off))],
+                    [pc, self.cpu.outmark, self.screen],
+                    [
+                        (1, self.cpu.const(self.cpu.outmark, self.cpu.display)),
+                        (2, self.cpu.const(self.screen, self.off)),
+                    ],
                 )
             ],
-            [c.outmark, screen],
+            [self.cpu.outmark, self.screen],
         )
         fetch = self.dma.fetch()
         blit, flush = transfers(self, select_column, insert, fetch)
@@ -429,12 +468,12 @@ class Framebuffer:
         }
         # Automatic editing previews show the selected master. Explicit
         # SHOW commands and inline text use the current axis value.
-        fresh, mode = self.glyphs.fresh, c.reg["colored"]
-        select = c.action(
+        fresh, mode = self.glyphs.fresh, self.cpu.reg["colored"]
+        select = self.cpu.action(
             [
-                c.chain(
-                    [pc, mode[n], fresh[ord("!")], fresh[ord("V")], c.vals(fresh)],
-                    [(4, c.setv(fresh, ord(value)))],
+                self.cpu.chain(
+                    [pc, mode[n], fresh[ord("!")], fresh[ord("V")], self.cpu.vals(fresh)],
+                    [(4, self.cpu.setv(fresh, ord(value)))],
                 )
                 for n, value in ((2, "0"), (3, "G"))
             ],
@@ -443,13 +482,16 @@ class Framebuffer:
         instructions["Z"] = [*instructions["W"], select]
         return instructions, flush
 
-    def rectangle(self, begin, stop) -> list[int]:
+    def rectangle(self, begin: int, stop: int) -> list[int]:
         """Select an inclusive X interval. A full repaint never expands the old image."""
-        c = self.cpu
-        pc, x, y, right, bottom = c.pc_all, c.X_LO, *(c.reg[k] for k in c.aux[:3])
-        fault = c.const(pc, c.fault)
+        pc, x, y, right, bottom = (
+            self.cpu.pc_all,
+            self.cpu.X_LO,
+            *(self.cpu.reg[k] for k in self.cpu.aux[:3]),
+        )
+        fault = self.cpu.const(pc, self.cpu.fault)
 
-        def ordered(lo, hi):
+        def ordered(lo: GlyphField, hi: GlyphField) -> int:
             # The most significant bit where the coordinates differ
             # decides their order. Equal endpoints need no substitution.
             rules = []
@@ -458,53 +500,58 @@ class Framebuffer:
                 for bit in (0, mask):
                     left = [v for n, v in lo.items() if n & mask == bit]
                     right = [v for n, v in hi.items() if n & mask != bit]
-                    rules.append(c.apply(pc, [fault] if bit else [], [left, right]))
-            return c.action(rules, [lo, hi])
+                    rules.append(self.cpu.apply(pc, [fault] if bit else [], [left, right]))
+            return self.cpu.action(rules, [lo, hi])
 
-        clear = c.action(
+        clear = self.cpu.action(
             [
-                c.chain([pc, c.A[i], self.margin], [(2, c.const(self.margin, flag))])
+                self.cpu.chain(
+                    [pc, self.cpu.A[i], self.margin], [(2, self.cpu.const(self.margin, flag))]
+                )
                 for i, flag in self.clear.items()
             ],
-            [c.A, self.margin],
+            [self.cpu.A, self.margin],
         )
         return [
-            c.action(
+            self.cpu.action(
                 [
-                    c.apply(pc, [fault], [c.vals(c.X_HI)[1:]]),
-                    c.apply(pc, [clear], [c.X_HI[0], x[0], y[0], right[255], bottom[255]]),
-                    c.apply(pc, [ordered(x, right), ordered(y, bottom), stop, begin]),
+                    self.cpu.apply(pc, [fault], [self.cpu.vals(self.cpu.X_HI)[1:]]),
+                    self.cpu.apply(
+                        pc, [clear], [self.cpu.X_HI[0], x[0], y[0], right[255], bottom[255]]
+                    ),
+                    self.cpu.apply(pc, [ordered(x, right), ordered(y, bottom), stop, begin]),
                 ],
-                [c.X_HI, x, y, right, bottom],
+                [self.cpu.X_HI, x, y, right, bottom],
             )
         ]
 
     def paint(self) -> None:
         """Broadcast the rectangle across columns, then paint the selected bars."""
-        c = self.cpu
-        vals, vis, chain = c.vals, c.vis, c.chain
+        vals, vis, chain = self.cpu.vals, self.cpu.vis, self.cpu.chain
         columns = [self.column, *self.cols]
         # Preserve the source of each cold column at both ends of the
         # selected interval. Open columns already have addressable pages.
-        cold = {k: c.g("fill_" + k) for k in self.cols}
-        top, bottom = c.g("fillTop"), c.g("fillBottom")
-        activate = c.multi(
+        cold = {k: self.cpu.g("fill_" + k) for k in self.cols}
+        top, bottom = self.cpu.g("fillTop"), self.cpu.g("fillBottom")
+        activate = self.cpu.multi(
             {k: [v, top, bottom, v] for k, v in cold.items()} | {self.column: [self.active]},
             tag=None,
         )
-        c.a.add(
+        self.cpu.a.add(
             [chain([columns], [(0, activate)], back=[vis(self.active, self.begin, cold)])],
             vis(columns, self.active, self.begin, self.stop, cold),
         )
-        c.multi({self.stop: [], self.begin: []})
+        self.cpu.multi({self.stop: [], self.begin: []})
 
-        def broadcast(target, source, result):
+        def broadcast(target: str, source: GlyphField, result: GlyphField) -> None:
             # Each updated cell carries the byte to the next one. Unrelated
             # cells are invisible, so no scan back to the CPU is needed.
-            c.a.add(
+            self.cpu.a.add(
                 [
                     chain(
-                        [target], [(0, c.const(target, result[i]))], back=[[source[i], result[i]]]
+                        [target],
+                        [(0, self.cpu.const(target, result[i]))],
+                        back=[[source[i], result[i]]],
                     )
                     for i in result
                 ],
@@ -512,60 +559,68 @@ class Framebuffer:
             )
 
         candidate = self.candidate
-        selected = c.field("vpaint", self.block)
+        selected = self.cpu.field("vpaint", self.block)
         ignored, bounds = self.scratch
         pixels = vis(self.mem, ignored)
         headers = vis(self.block, candidate)
-        skip = c.move(self.mem, ignored)
-        middle = c.g("vmiddle")
-        edge = c.field("vedge", self.block)
-        expand = c.multi(self.tiles, tag=None)
+        skip = self.cpu.move(self.mem, ignored)
+        middle = self.cpu.g("vmiddle")
+        edge = self.cpu.field("vedge", self.block)
+        expand = self.cpu.multi(self.tiles, tag=None)
         for start, reg, before, after in (
             (True, "aux0", self.active, middle),
             (False, "aux2", middle, self.column),
         ):
-            broadcast(before, c.reg[reg], bounds)
+            broadcast(before, self.cpu.reg[reg], bounds)
             rules = []
-            mark = c.move(self.block, candidate) if start else c.move(candidate, selected)
+            mark = (
+                self.cpu.move(self.block, candidate)
+                if start
+                else self.cpu.move(candidate, selected)
+            )
             src, dst = (self.block, candidate) if start else (candidate, selected)
             for n, glyph in bounds.items():
                 j, i = divmod(n, TILE)
                 interval = range(j, len(self.block)) if start else range(j + 1)
                 cut = i != (0 if start else TILE - 1)
-                actions = [(k + 1, c.move(src, edge) if cut and k == j else mark) for k in interval]
+                actions = [
+                    (k + 1, self.cpu.move(src, edge) if cut and k == j else mark) for k in interval
+                ]
                 rules.append(chain([glyph] + [headers] * len(self.block), actions))
-            c.a.add(rules, vis(bounds, headers))
+            self.cpu.a.add(rules, vis(bounds, headers))
 
             # Expand boundary bars in stream order, never in a caller that
             # has to rewind to a preceding page marker afterwards.
-            c.a.add(
-                [c.a.rule(vals(self.span), expand, back=[vals(edge)])], vis(edge, self.span, pixels)
+            self.cpu.a.add(
+                [self.cpu.a.rule(vals(self.span), expand, back=[vals(edge)])],
+                vis(edge, self.span, pixels),
             )
             trim = []
             for i in range(TILE):
                 omit = range(i) if start else range(i + 1, TILE)
                 if omit:
-                    protect = c.table(
+                    protect = self.cpu.table(
                         [
                             chain(
                                 [vals(edge)] + [pixels] * TILE,
-                                [(0, c.move(edge, dst))] + [(k + 1, skip) for k in omit],
+                                [(0, self.cpu.move(edge, dst))] + [(k + 1, skip) for k in omit],
                             )
                         ],
                         vis(edge, pixels),
                     )
                     trim.append(chain([vals(edge)], [(0, protect)], back=[vals(bounds)[i::TILE]]))
-            c.a.add(trim, vis(bounds, edge))
-            c.sub(dict.fromkeys(vals(bounds), after), tag="rlig")
+            self.cpu.a.add(trim, vis(bounds, edge))
+            self.cpu.sub(dict.fromkeys(vals(bounds), after), tag="rlig")
 
-        c.sub({v: self.block[j] for j, v in candidate.items()}, tag="rlig")
-        bar, point = c.g("vbarInk"), c.g("vdotInk")
-        restore = c.move(selected, self.block)
-        target = c.const(self.mem, point)
-        c.a.add(
+        self.cpu.sub({v: self.block[j] for j, v in candidate.items()}, tag="rlig")
+        bar, point = self.cpu.g("vbarInk"), self.cpu.g("vdotInk")
+        restore = self.cpu.move(selected, self.block)
+        target = self.cpu.const(self.mem, point)
+        self.cpu.a.add(
             [
                 chain(
-                    [vals(selected), vals(self.span)], [(0, restore), (1, c.const(self.span, bar))]
+                    [vals(selected), vals(self.span)],
+                    [(0, restore), (1, self.cpu.const(self.span, bar))],
                 ),
                 chain(
                     [vals(selected)] + [pixels] * TILE,
@@ -578,16 +633,25 @@ class Framebuffer:
         # and suffix packed until the ink is known, so a wide rectangle
         # doesn't exceed the shaper's operation budget moving between bars.
 
-        upper, lower = c.field("fillUpper", self.block), c.field("fillLower", self.block)
-        head, tail = c.field("fillHead", range(TILE)), c.field("fillTail", range(TILE))
-        prefix, suffix = c.field("fillPrefix", self.block), c.field("fillSuffix", self.block)
+        upper, lower = (
+            self.cpu.field("fillUpper", self.block),
+            self.cpu.field("fillLower", self.block),
+        )
+        head, tail = (
+            self.cpu.field("fillHead", range(TILE)),
+            self.cpu.field("fillTail", range(TILE)),
+        )
+        prefix, suffix = (
+            self.cpu.field("fillPrefix", self.block),
+            self.cpu.field("fillSuffix", self.block),
+        )
 
-        broadcast(top, c.reg["aux0"], bounds)
-        c.multi(
+        broadcast(top, self.cpu.reg["aux0"], bounds)
+        self.cpu.multi(
             {g: [prefix[n // TILE], head[n % TILE], upper[n // TILE]] for n, g in bounds.items()}
         )
-        broadcast(bottom, c.reg["aux2"], bounds)
-        c.multi(
+        broadcast(bottom, self.cpu.reg["aux2"], bounds)
+        self.cpu.multi(
             {g: [lower[n // TILE], tail[n % TILE], suffix[n // TILE]] for n, g in bounds.items()}
         )
 
@@ -595,13 +659,13 @@ class Framebuffer:
         # of at most four bars, so there are only 32 distinct run shapes.
         # Both boundary broadcasts have consumed bounds before pairs appear.
         pairs = bounds
-        remove = c.multi({k: [] for k in upper.values()}, tag=None)
+        remove = self.cpu.multi({k: [] for k in upper.values()}, tag=None)
         combine = []
         for n in upper:
-            pack = c.move(lower, pairs, lambda i, n=n: n * TILE + i)
+            pack = self.cpu.move(lower, pairs, lambda i, n=n: n * TILE + i)
             combine.append(chain([upper[n], vals(lower)], [(1, pack), (0, remove)]))
-        c.a.add(combine, vis(upper, lower))
-        first, last, same = c.g("fillFirst"), c.g("fillLast"), c.g("fillSame")
+        self.cpu.a.add(combine, vis(upper, lower))
+        first, last, same = self.cpu.g("fillFirst"), self.cpu.g("fillLast"), self.cpu.g("fillSame")
         layouts, chunks = {}, {}
         for n, glyph in pairs.items():
             lo, hi = divmod(n, TILE)
@@ -615,50 +679,57 @@ class Framebuffer:
                 pages = tuple(i for i in range(offset, offset + 4) if lo < i < hi)
                 if pages:
                     if pages not in chunks:
-                        chunks[pages] = c.g(f"fillBars{pages[0]}_{pages[-1]}")
+                        chunks[pages] = self.cpu.g(f"fillBars{pages[0]}_{pages[-1]}")
                     interior.append(chunks[pages])
             layouts[glyph] = [first, *interior, self.block[hi], last]
-        c.multi(layouts)
+        self.cpu.multi(layouts)
 
         # The low nibbles trim just the first and last bars. A rectangle
         # contained in one bar has both cuts on the same run.
-        runs = c.field("fillRun", range(1, TILE + 1))
-        cuts = [c.a.rule(first, c.const(first, runs[TILE - i]), back=[head[i]]) for i in head]
-        cuts += [c.a.rule(last, c.const(last, runs[i + 1]), ahead=[tail[i]]) for i in tail]
+        runs = self.cpu.field("fillRun", range(1, TILE + 1))
+        cuts = [
+            self.cpu.a.rule(first, self.cpu.const(first, runs[TILE - i]), back=[head[i]])
+            for i in head
+        ]
         cuts += [
-            c.a.rule(same, c.const(same, runs[j - i + 1]), back=[head[i]], ahead=[tail[j]])
+            self.cpu.a.rule(last, self.cpu.const(last, runs[i + 1]), ahead=[tail[i]]) for i in tail
+        ]
+        cuts += [
+            self.cpu.a.rule(
+                same, self.cpu.const(same, runs[j - i + 1]), back=[head[i]], ahead=[tail[j]]
+            )
             for i in head
             for j in range(i, TILE)
         ]
-        c.a.add(cuts, vis(head, tail, first, last, same))
+        self.cpu.a.add(cuts, vis(head, tail, first, last, same))
 
         # One color transfer per run. Expand it at the destination cursor.
         # The layout expansion has consumed all boundary pairs.
-        seed, ink = c.g("fillSeed"), pairs
+        seed, ink = self.cpu.g("fillSeed"), pairs
         markers = vis(runs, chunks.values())
-        c.multi({r: [r, seed] for r in markers})
-        broadcast(seed, c.A, ink)
+        self.cpu.multi({r: [r, seed] for r in markers})
+        broadcast(seed, self.cpu.A, ink)
         launch = []
         for count, marker in runs.items():
             emit = {
                 v: [self.span[i]] if count == TILE else [self.mem[i]] * count
                 for i, v in ink.items()
             }
-            launch.append(c.a.rule(vals(ink), c.multi(emit, tag=None), back=[marker]))
+            launch.append(self.cpu.a.rule(vals(ink), self.cpu.multi(emit, tag=None), back=[marker]))
         for pages, marker in chunks.items():
             emit = {
                 v: [q for k in pages for q in (self.block[k], self.span[i])] for i, v in ink.items()
             }
-            launch.append(c.a.rule(vals(ink), c.multi(emit, tag=None), back=[marker]))
-        c.a.add(launch, vis(markers, ink))
-        c.multi({k: [] for k in markers})
+            launch.append(self.cpu.a.rule(vals(ink), self.cpu.multi(emit, tag=None), back=[marker]))
+        self.cpu.a.add(launch, vis(markers, ink))
+        self.cpu.multi({k: [] for k in markers})
 
         for marker, field in ((bar, self.span), (point, self.mem)):
             # The preceding launch consumed the ink; each broadcast below
             # also consumes it before the next one starts.
-            broadcast(marker, c.A, ink)
-            c.sub({v: field[i] for i, v in ink.items()}, tag="rlig")
-        c.sub({v: self.mem[i] for i, v in ignored.items()}, tag="rlig")
+            broadcast(marker, self.cpu.A, ink)
+            self.cpu.sub({v: field[i] for i, v in ink.items()}, tag="rlig")
+        self.cpu.sub({v: self.mem[i] for i, v in ignored.items()}, tag="rlig")
 
         # Each cold column is [column, scan0, span0, ..., scan15, span15, end].
         # Splice intact bars around the fill. Only the two boundary colors
@@ -671,22 +742,26 @@ class Framebuffer:
         pieces = []
         for j in self.block:
             k = 2 * j + 2
-            heads = {cold[g]: col[:k] + [front[col[k]]] for g, col in self.cols.items()}
-            tails = {cold[g]: [back[col[k]]] + col[k + 1 :] for g, col in self.cols.items()}
-            pieces.append(c.a.rule(vals(cold), c.multi(heads, tag=None), ahead=[prefix[j]]))
-            pieces.append(c.a.rule(vals(cold), c.multi(tails, tag=None), back=[suffix[j]]))
-        c.a.add(pieces, vis(cold, prefix, suffix))
-        c.multi({k: [] for k in vis(prefix, suffix)})
+            heads = {cold[g]: [*col[:k], front[col[k]]] for g, col in self.cols.items()}
+            tails = {cold[g]: [back[col[k]], *col[k + 1 :]] for g, col in self.cols.items()}
+            pieces.append(
+                self.cpu.a.rule(vals(cold), self.cpu.multi(heads, tag=None), ahead=[prefix[j]])
+            )
+            pieces.append(
+                self.cpu.a.rule(vals(cold), self.cpu.multi(tails, tag=None), back=[suffix[j]])
+            )
+        self.cpu.a.add(pieces, vis(cold, prefix, suffix))
+        self.cpu.multi({k: [] for k in vis(prefix, suffix)})
         crop = []
         for n in range(TILE):
-            emit = c.multi(
+            emit = self.cpu.multi(
                 {v: [self.mem[i]] * n for field in (before, after) for i, v in field.items()},
                 tag=None,
             )
-            crop.append(c.a.rule(vals(before), emit, ahead=[head[n]]))
-            crop.append(c.a.rule(vals(after), emit, back=[tail[TILE - n - 1]]))
-        c.a.add(crop, vis(before, after, head, tail))
-        c.multi({k: [] for k in vis(head, tail)})
+            crop.append(self.cpu.a.rule(vals(before), emit, ahead=[head[n]]))
+            crop.append(self.cpu.a.rule(vals(after), emit, back=[tail[TILE - n - 1]]))
+        self.cpu.a.add(crop, vis(before, after, head, tail))
+        self.cpu.multi({k: [] for k in vis(head, tail)})
 
     def storage(self) -> list[str]:
         """All VRAM glyphs, from unopened groups down to individual pixels."""
@@ -708,49 +783,50 @@ class Framebuffer:
 
     def flush(self) -> None:
         """Finish bulk updates before the other process can touch VRAM."""
-        c = self.cpu
         # Exit diagnostics live in the other process's PC until render.
         # A clear acknowledges those errors without touching a live PC.
-        errors = (c.fault, c.timeout, c.overflow)
-        dismiss = {v: c.done for v in errors} | {c.otherpc[v]: c.inactive for v in errors}
-        c.a.add(
-            [c.a.rule(dismiss.keys(), c.sub(dismiss), ahead=[c.display])],
-            c.vis(dismiss.keys(), c.display, c.outmark),
+        errors = (self.cpu.fault, self.cpu.timeout, self.cpu.overflow)
+        dismiss = dict.fromkeys(errors, self.cpu.done) | {
+            self.cpu.otherpc[v]: self.cpu.inactive for v in errors
+        }
+        self.cpu.a.add(
+            [self.cpu.a.rule(dismiss.keys(), self.cpu.sub(dismiss), ahead=[self.cpu.display])],
+            self.cpu.vis(dismiss.keys(), self.cpu.display, self.cpu.outmark),
         )
 
         # Each deletion exposes the next cell to the same reset marker.
         # Rebuild the terminal from its boot layout, since one inline glyph
         # may occupy 16 or 29 physical cells but only one logical character.
-        reset = c.vis(self.reset, self.test, self.clear, self.off, c.display)
-        old = c.vis(
+        reset = self.cpu.vis(self.reset, self.test, self.clear, self.off, self.cpu.display)
+        old = self.cpu.vis(
             self.storage(),
-            c.terminal_output(self.dma),
-            c.record_start,
-            c.blank,
-            c.more_output,
-            c.limit,
+            self.cpu.terminal_output(self.dma),
+            self.cpu.record_start,
+            self.cpu.blank,
+            self.cpu.more_output,
+            self.cpu.limit,
         )
-        drop = c.multi({g: [] for g in old}, tag=None)
-        c.a.add([c.a.rule(old, drop, back=[reset])], c.vis(old, reset))
-        c.multi(
+        drop = self.cpu.multi({g: [] for g in old}, tag=None)
+        self.cpu.a.add([self.cpu.a.rule(old, drop, back=[reset])], self.cpu.vis(old, reset))
+        self.cpu.multi(
             {
                 self.reset: [],
-                c.display: c.fresh_terminal(),
+                self.cpu.display: self.cpu.fresh_terminal(),
                 **self.screens,
                 **self.qr.publish(),
                 **self.glyphs.publish(),
             }
         )
-        columns = c.vals(self.dma.columns)
+        columns = self.cpu.vals(self.dma.columns)
         first = {k: [self.dma.scratch, self.margin, *v] for k, v in self.wall.items()}
-        c.a.add(
+        self.cpu.a.add(
             [
-                c.chain([columns] * 8, [(0, c.multi(first, tag=None))]),
+                self.cpu.chain([columns] * 8, [(0, self.cpu.multi(first, tag=None))]),
             ],
             columns,
         )
-        c.multi(self.wall)
-        c.multi(self.groups)
+        self.cpu.multi(self.wall)
+        self.cpu.multi(self.groups)
         self.paint()
 
     def scanout(self) -> None:
@@ -761,7 +837,7 @@ class Framebuffer:
         space = self.cpu.g("videoMargin", width=1200, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
 
-    def outline(self, name):
+    def outline(self, name: str) -> Glyph:
         """Use the same shapes for COLR layers and monochrome fallback ink."""
         pen = TTGlyphPen(None)
         if name in self.rects:

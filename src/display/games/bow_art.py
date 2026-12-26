@@ -1,5 +1,6 @@
 """Pixel scenery, archer and targets on a 128 × 128 grid."""
 
+from collections.abc import Sequence
 from itertools import groupby
 
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -98,12 +99,12 @@ RING = (
 class Pixels:
     """Collect runs by paint and keep a separate, legible one-bit silhouette."""
 
-    def __init__(self, top):
+    def __init__(self, top: int) -> None:
         self.top = top
         self.mono = TTGlyphPen(None)
-        self.layers = {}
+        self.layers: dict[str, TTGlyphPen] = {}
 
-    def box(self, color, x, y, w, h, ink=False):
+    def box(self, color: str | None, x: int, y: int, w: int, h: int, ink: bool = False) -> None:
         bounds = x * PIXEL, self.top - (y + h) * PIXEL, (x + w) * PIXEL, self.top - y * PIXEL
         if color:
             if color not in self.layers:
@@ -112,7 +113,7 @@ class Pixels:
         if ink:
             rectangle(self.mono, *bounds)
 
-    def sprite(self, image, x, y, ink="KR"):
+    def sprite(self, image: Sequence[str], x: int, y: int, ink: str = "KR") -> None:
         for row, line in enumerate(image):
             left = x
             for color, pixels in groupby(line):
@@ -122,7 +123,7 @@ class Pixels:
                 left += width
 
 
-def landscape(top):
+def landscape(top: int) -> Pixels:
     art = Pixels(top)
     box = art.box
     for color, y in (("sky", 0), ("haze", 31), ("mist", 56)):
@@ -173,7 +174,7 @@ def landscape(top):
     return art
 
 
-def target(top, launch, reach):
+def target(top: int, launch: tuple[int, int], reach: int) -> Pixels:
     art = Pixels(top)
     x, y = launch
     cx, cy = (x + reach) // PIXEL, y // PIXEL
@@ -184,7 +185,7 @@ def target(top, launch, reach):
     return art
 
 
-def ring(top, launch, height):
+def ring(top: int, launch: tuple[int, int], height: int) -> tuple[Pixels, Pixels]:
     """Only the left wall beside the open center passes behind the arrow.
 
     Keep both caps intact in front, even when the shot grazes the rim.

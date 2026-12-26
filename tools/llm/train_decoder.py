@@ -41,28 +41,28 @@ class BinaryDecoder(nn.Module):
 
     def __init__(self, model):
         super().__init__()
-        c = model.config
         if (
-            c.dec_dim,
-            c.dec_heads,
-            c.dec_key,
-            c.dec_value,
-            c.dec_ff,
-            c.context_size,
-            c.max_output,
+            model.config.dec_dim,
+            model.config.dec_heads,
+            model.config.dec_key,
+            model.config.dec_value,
+            model.config.dec_ff,
+            model.config.context_size,
+            model.config.max_output,
         ) != (384, 8, 4, 1, 1536, 6, 16):
             raise ValueError("unsupported decoder layout")
-        d = model.decoder
         self.embedding = nn.Parameter(
             torch.cat(
                 (
-                    d.trit_embedding.weight,
-                    d.token_embedding.weight[1:2],
-                    d.token_embedding.weight[tokenizer.FIRST :],
+                    model.decoder.trit_embedding.weight,
+                    model.decoder.token_embedding.weight[1:2],
+                    model.decoder.token_embedding.weight[tokenizer.FIRST :],
                 )
             ).detach()
         )
-        self.position = nn.Parameter(d.position_embedding.weight[CONTEXT_SIZE:-1].detach().clone())
+        self.position = nn.Parameter(
+            model.decoder.position_embedding.weight[CONTEXT_SIZE:-1].detach().clone()
+        )
         self.q = nn.Linear(384, DEC_HEADS * KEY_DIM, bias=False)
         self.k = nn.Linear(384, DEC_HEADS * KEY_DIM, bias=False)
         self.v = nn.Linear(384, DEC_HEADS, bias=False)
@@ -226,7 +226,7 @@ def examples(prepared):
         context = context_ids(state)
         answer = tokenizer.encode(item["response"], MAX_OUTPUT)
         history = [*context, BOS_INDEX]
-        for t, token in enumerate((answer + [tokenizer.EOS])[:MAX_OUTPUT]):
+        for t, token in enumerate(([*answer, tokenizer.EOS])[:MAX_OUTPUT]):
             padding = [0] * (MAX_OUTPUT - 1 - t)
             histories.append(history + padding)
             positions.append([*history_weights(t), *padding])
@@ -236,7 +236,7 @@ def examples(prepared):
     return tuple(torch.tensor(x, dtype=torch.long) for x in (histories, steps, positions, targets))
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=ROOT / "assets/llm")
     parser.add_argument("--output", type=Path, default=ROOT / "build/llm/decoder.npz")
