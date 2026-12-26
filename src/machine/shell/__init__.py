@@ -116,7 +116,7 @@ def command_loop(sh: ShellImage) -> None:
     jump("J", "input")
     label("help")
     sh.puts("Files   ls;write f hi;cat f;")
-    sh.puts("Math    calc 13 + 12 * 2;")
+    sh.puts("Math    calc 13 * 12;")
     jump("J", "help_video")
 
     # Read one whole line. NUL separates the filename and payload, so keep a
@@ -330,33 +330,55 @@ def arithmetic(sh: ShellImage) -> None:
 
     # Evaluate a signed binary integer expression.
     label("calc")
-    emit("},")
     expect(" ")
     jump("&", "number")
-    emit("w")
-    emit("},")
+    emit("w,")
     expect(" ")
+    emit("},")
     emit("=+")
     jump("T", "calc_add")
     emit("=-")
     jump("T", "calc_sub")
     emit("=*")
     jump("T", "calc_mul")
+    emit("=/")
+    jump("T", "calc_div")
     jump("J", "error")
 
     def calc_operand(operation: str, target: str) -> None:
         label(operation)
+        emit("},")
         expect(" ")
         jump("&", "number")
         emit("W")
         jump("&", "require_end")
         emit("UUy,=a")
+        if target == "multiply":
+            emit("v")
         jump("J", target)
 
     calc_operand("calc_add", "do_add")
     calc_operand("calc_sub", "do_sub")
     calc_operand("calc_mul", "multiply")
+    calc_operand("calc_div", "do_div")
 
+    # Divide unsigned magnitudes, then restore the sign. B counts negative
+    # operands, so exactly one negative operand produces a negative quotient.
+    label("do_div")
+    emit("[R`")
+    jump("T", "error")
+    emit("M")
+    jump("|", "divisor_positive")
+    emit("NW]")
+    label("divisor_positive")
+    emit("vM")
+    jump("|", "dividend_positive")
+    emit("N]")
+    label("dividend_positive")
+    emit(r"\!WV=1R")
+    jump("|", "decimal")
+    emit("N")
+    jump("J", "decimal")
 
     label("math_cmd")
     emit("=a")

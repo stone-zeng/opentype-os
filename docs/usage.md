@@ -128,7 +128,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | `exit` | Stop the current shell. |
 | `cls` | Clear the terminal and display, then continue in the same directory with files, drafts and processes intact. |
 | `bye` | Shut down both processes, clear the screen and ignore later commands. A complete `bye;` command anywhere in the input disables both replay axes for that line. The original text stays visible. |
-| `calc expression` | Evaluate a signed decimal integer expression using `+`, `-` and `*`. Spaces are required around the operator; 32-bit results wrap around. |
+| `calc a op b` | Calculate with two signed decimal integers and one operator (`+`, `-`, `*` or `/`). Separate each part with one space. Division truncates toward zero; division by zero returns `ERR`. Results wrap around at 32 bits. |
 
 ### Graphics
 

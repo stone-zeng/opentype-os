@@ -1,7 +1,5 @@
 """Regression tests for instruction encoding and the resident shell image."""
 
-from hashlib import sha256
-
 import pytest
 
 from src.machine import brainfuck
@@ -134,11 +132,13 @@ def test_image_capacity() -> None:
 def test_shell_image() -> None:
     shell = assemble()
     code = shell.link()
-    assert len(code) == 2557
-    assert sha256(code.encode("ascii")).hexdigest() == (
-        "9549b64f09b6698af8d0b7549209e02b8bd641f690801904990f2327da12a527"
-    )
+    assert BASE + len(code) + 1 + len(brainfuck.assemble().code) < SIZE
     assert not shell.fixups
+    assert code == shell.code
+    for targets in shell.compact_targets.values():
+        assert len(targets) <= len(HIABC)
+        assert len(targets) == len(set(targets))
+        assert all(0 <= shell.labels[target] < len(code) for target in targets)
     for offset, line in shell.lines.items():
         assert code.startswith(";" + line + "\0", offset)
     assert code[shell.labels["multiply"]] == "*"

@@ -56,7 +56,7 @@ def screen(machine, text):
             char = "□"
         elif source.startswith("dout"):
             char = chr(int(source.removeprefix("dout").split(".")[0]))
-        elif source == "input_gap":
+        elif source in ("input_gap", "calc_gap"):
             char = " "
         else:
             prefix = next(
@@ -65,6 +65,7 @@ def screen(machine, text):
                     "literal",
                     "command_",
                     "number_",
+                    "calc_number_",
                     "filename_",
                     "write_filename_",
                     "text_",

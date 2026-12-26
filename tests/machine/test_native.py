@@ -91,12 +91,25 @@ def test_plain_text_does_not_start_machine(text: str, machine) -> None:
         ("$calc 13 + 12;", "25"),
         ("$calc -12 - -76;", "64"),
         ("$calc 1 + 2;", "3"),
+        ("$calc 13 * 12;", "156"),
+        ("$calc -7 * 9;", "-63"),
         ("$calc +0003 - 0002;", "1"),
         ("$calc 2147483647 + 1;", "-2147483648"),
+        ("$calc 13 / 5;", "2"),
+        ("$calc -13 / 5;", "-2"),
+        ("$calc 13 / -5;", "-2"),
+        ("$calc -13 / -5;", "2"),
+        ("$calc 0 / -5;", "0"),
+        ("$calc 2147483647 / 3;", "715827882"),
+        ("$calc -2147483648 / -1;", "-2147483648"),
+        ("$calc 1 / 0;", "ERR"),
         ("$calc;", "ERR"),
         ("$calc 1 +;", "ERR"),
         ("$calc 1 + x;", "ERR"),
         ("$calc 1 + 2 3;", "ERR"),
+        ("$calc1 + 2;", "ERR"),
+        ("$calc 1+ 2;", "ERR"),
+        ("$calc 1 +2;", "ERR"),
         ("$write p ++W_+++uOH;run p;", "OK | 00000005"),
         ("$write p ++W_+++sOH;run p;", "OK | 00000001"),
         ("$write p ++W_+++*OH;run p;", "OK | 00000006"),
@@ -104,6 +117,21 @@ def test_plain_text_does_not_start_machine(text: str, machine) -> None:
 )
 def test_arithmetic(text: str, expected: str, machine) -> None:
     assert run_machine(text, machine) == expected
+
+
+@pytest.mark.parametrize(
+    ("program", "expected"),
+    [
+        (r"++W_+++++++++++\!OH", "00000005"),
+        (r"+W_-\!OH", "FFFFFFFF"),
+        (r"++W_-\!OH", "7FFFFFFF"),
+        (r"+++W_-\!OH", "55555555"),
+        (r"-W_-\!OH", "00000001"),
+        (r"-W_+\!OH", "00000000"),
+    ],
+)
+def test_unsigned_division_instruction(machine, program, expected) -> None:
+    assert run_machine(f"$write p {program};run p;", machine) == "OK | " + expected
 
 
 def test_arithmetic_against_integer_reference(machine) -> None:
@@ -116,6 +144,11 @@ def test_arithmetic_against_integer_reference(machine) -> None:
         result = (a + b) & 0xFFFFFFFF
         signed = result if result < (1 << 31) else result - (1 << 32)
         assert run_machine(f"$calc {a} + {b};", machine) == str(signed)
+        if b:
+            quotient = abs(a) // abs(b)
+            if (a < 0) != (b < 0):
+                quotient = -quotient
+            assert run_machine(f"$calc {a} / {b};", machine) == str(quotient)
 
 
 def test_program_can_modify_shell_dispatch(machine) -> None:
@@ -149,7 +182,8 @@ def test_extended_user_budget(machine) -> None:
 def test_unterminated_command_waits(machine) -> None:
     assert run_machine("$echo hello", machine) == ""
     assert run_machine("$calc 3 + 2", machine) == ""
-    assert run_machine("$calc 3 + 2;echo hello", machine) == "5 | hello"
+    assert run_machine("$calc 3 + 2;echo hello", machine) == "5"
+    assert run_machine("$calc 3 + 2;echo hello;", machine) == "5 | hello"
 
 
 @pytest.mark.parametrize(
@@ -167,7 +201,7 @@ def test_unterminated_command_waits(machine) -> None:
         ("$ write f hi  there  ; cat f ;", "OK | hi  there  "),
         ("$write p IEIEH;exec p; X;", "OK |  X"),
         ("$write p IEIEH;exec p;  X;", "OK |   "),
-        ("$  calc 3 + 2 ; echo hello", "5 | hello"),
+        ("$  calc 3 + 2 ; echo hello", "5"),
     ],
 )
 def test_spaces_around_command_delimiters(text: str, expected: str, machine) -> None:
@@ -188,10 +222,14 @@ def test_ram_stores_full_bytes(machine) -> None:
 
 
 def test_shared_scratch_across_processes_blit_and_qr(machine) -> None:
-    # The child multiplies in bytecode while the shell parses and prints a
-    # decimal product, then blit runs before QR scanout uses the same lanes.
-    prefix = "$write p ++W_+++*OH;run p;calc 123 + 45 * 2;vga 1 1 45;blit 1 1 2 2 1 1;vga 2 2;"
-    assert run_framebuffer(machine, prefix)[0] == "OK | 00000006 | 5535 | OK | OK | 45"
+    # Arithmetic and display operations reuse the same scratch lanes.
+    prefix = (
+        "$write p ++W_+++*OH;run p;calc 123 * 45;calc -2147483648 / -3;"
+        "vga 1 1 45;blit 1 1 2 2 1 1;vga 2 2;"
+    )
+    assert run_framebuffer(machine, prefix)[0] == (
+        "OK | 00000006 | 5535 | 715827882 | OK | OK | 45"
+    )
     result = shape(machine, prefix + "qr Hi;")
     reference = shape(machine, "$qr Hi;")
 

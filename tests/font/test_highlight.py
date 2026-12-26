@@ -2,9 +2,12 @@
 
 import pytest
 
+from src.font.color import Color
+from src.font.ot import Assembler
+from src.machine.highlight import highlight_input
 from src.machine.isa import BASE, addr
 from src.machine.shell import assemble
-from tests.support.fonts import color_layers, glyph_run
+from tests.support.fonts import GSUBFont, color_layers, glyph_run
 
 shell = assemble()
 MULTIPLY = addr(BASE + shell.labels["multiply"])
@@ -23,11 +26,39 @@ def shaped(text, machine):
 @pytest.mark.parametrize(
     ("text", "runs"),
     [
-        ("$calc 3 + -2;", [("calc", 1), (" ", None), ("3", 2), (" ", None), ("+", 2), (" ", None), ("-2", 2), (";", 0)]),
+        (
+            "$calc 3 + -2;",
+            [
+                ("calc", 1),
+                (" ", None),
+                ("3", 2),
+                (" ", None),
+                ("+", 2),
+                (" ", None),
+                ("-2", 2),
+                (";", 0),
+            ],
+        ),
+        (
+            "$calc -7 / 2;",
+            [
+                ("calc", 1),
+                (" ", None),
+                ("-7", 2),
+                (" ", None),
+                ("/", 2),
+                (" ", None),
+                ("2", 2),
+                (";", 0),
+            ],
+        ),
         ("$calc", [("calc", 1)]),
         ("$  calc", [("  ", None), ("calc", 1)]),
         ("$calcx 3 + 4;", [("calcx 3 + 4", None), (";", 0)]),
-        ("$calc 1 + x;", [("calc", 1), (" ", None), ("1", 2), (" + x", None), (";", 0)]),
+        (
+            "$calc 1 + x;",
+            [("calc", 1), (" ", None), ("1", 2), (" ", None), ("+", 2), (" x", None), (";", 0)],
+        ),
         (
             "  $  calc 3 + 2 ;  calc 8 - 5;",
             [
@@ -38,6 +69,8 @@ def shaped(text, machine):
                 (" ", None),
                 ("+", 2),
                 (" ", None),
+                ("2", 2),
+                (" ", None),
                 (";", 0),
                 ("  ", None),
                 ("calc", 1),
@@ -45,6 +78,8 @@ def shaped(text, machine):
                 ("8", 2),
                 (" ", None),
                 ("-", 2),
+                (" ", None),
+                ("5", 2),
                 (";", 0),
             ],
         ),
@@ -86,6 +121,8 @@ def shaped(text, machine):
                 ("3", 2),
                 (" ", None),
                 ("+", 2),
+                (" ", None),
+                ("4", 2),
                 (";", 0),
             ],
         ),
@@ -124,6 +161,8 @@ def shaped(text, machine):
                 ("calc", 1),
                 (" ", None),
                 ("13", 2),
+                (" ", None),
+                ("*", 2),
                 (" ", None),
                 ("12", 2),
                 (";", 0),
@@ -266,3 +305,49 @@ def test_output_colors(text: str, expected: list[tuple[str, int | None]], machin
     expected_chars = [(char, color) for fragment, color in expected for char in fragment]
     actual_chars = [(char, color) for fragment, color in actual for char in fragment]
     assert actual_chars == expected_chars
+
+
+@pytest.fixture(scope="module")
+def highlighter():
+    assembler = Assembler()
+    cmap = {}
+    for code in range(32, 127):
+        char = chr(code)
+        name = f"literal{code}"
+        assembler.glyph(name, char, 600, internal=False)
+        cmap[char] = name
+    for name, char in (("prompt", "$"), ("separator", ";"), ("divider", "")):
+        assembler.glyph(name, char, 600, internal=False)
+        if char:
+            cmap[char] = name
+    colors = {}
+
+    def glyph(name, char):
+        return assembler.glyph(name, char, 600, internal=False)
+
+    highlight_input(assembler, colors, glyph, "separator")
+    return GSUBFont(assembler, cmap), colors
+
+
+@pytest.mark.parametrize("expression", ["3 * 2", "12 + -3", "+12 - 3", "-7 / 2"])
+def test_calc_expression_characters_are_colored(highlighter, expression):
+    font, colors = highlighter
+    glyphs, _ = font.shape_text(f"$calc {expression};")
+    # The command prefix and separator retain their own colors.
+    for char, glyph in zip(expression, glyphs[6:-1], strict=True):
+        assert colors.get(glyph) == (None if char == " " else Color.NUMBER)
+
+
+def test_calc_punctuation_does_not_color_other_numeric_commands(highlighter):
+    font, colors = highlighter
+    glyphs, _ = font.shape_text("$vga 1 * 2;")
+    assert colors.get(glyphs[7]) is None
+
+
+@pytest.mark.parametrize("expression", ["(4 + 2)", "4 % 2"])
+def test_unsupported_calc_punctuation_is_not_colored(highlighter, expression):
+    font, colors = highlighter
+    glyphs, _ = font.shape_text(f"$calc {expression};")
+    for char, glyph in zip(expression, glyphs[6:-1], strict=True):
+        if char in "()%":
+            assert colors.get(glyph) is None

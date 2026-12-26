@@ -1156,8 +1156,15 @@ def assemble(video: Framebuffer, stops: debugger.StopAddresses) -> int:
                 else steps
             ),
         )
-    arithmetic(handlers)
-    op("\\", video.request())
+    division = arithmetic(handlers)
+    # The immediate selects a CPU extension or the existing video device.
+    op(
+        "\\",
+        action(
+            [apply(pc_all, [division], [IM[ord("!")]]), apply(pc_all, [video.request()])],
+            [IM],
+        ),
+    )
 
     op("A", setreg("free", 0))
     op("F", setreg("free", 1), fixed(private, [(k, put(k, 0)) for k in private]))
@@ -2008,7 +2015,7 @@ order = [
 assert len(order) == len(reg) and set(order) == set(reg)
 
 
-def word_add() -> int:
+def word_add(*, report_carry: bool = False) -> int:
     # Fixed arithmetic operations restore their lanes before another operation starts.
     wide = arithmetic_scratch(512)
     carry = table(
@@ -2037,8 +2044,32 @@ def word_add() -> int:
                 match = [rhs[n] for n in D if n // scale % 16 == digit]
                 rules.append(apply(vals(wide), [shift], [match]))
             steps.append((key, table(rules, vis(wide, rhs))))
-    steps.extend((key, move(wide, reg[key], lambda n: n % 256)) for key in word)
-    return fixed(word, steps)
+    restore = [(key, move(wide, reg[key], lambda n: n % 256)) for key in word]
+    if not report_carry:
+        return fixed(word, [*steps, *restore])
+
+    # The last temporary lane retains the carry out of the high byte.
+    carry_flag = action(
+        [
+            chain(
+                [pc_all, vals(F), vals(wide), vals(wide), vals(wide), vals(wide)[256:]],
+                [(1, put("f", 1))],
+            ),
+            chain([pc_all, vals(F)], [(1, put("f", 0))]),
+        ],
+        [F, wide],
+    )
+    return action(
+        [
+            chain(
+                [pc_all, vals(F), *[vals(reg[k]) for k in word]],
+                [(2 + word.index(key), lookup) for key, lookup in steps]
+                + [(0, carry_flag)]
+                + [(2 + word.index(key), lookup) for key, lookup in restore],
+            )
+        ],
+        [F, *[reg[k] for k in word]],
+    )
 
 
 def decimal_shift(divide: bool) -> int:
@@ -2084,7 +2115,7 @@ def decimal_shift(divide: bool) -> int:
     return fixed(word, steps)
 
 
-def arithmetic(handlers: dict[str, list[int]]) -> None:
+def arithmetic(handlers: dict[str, list[int]]) -> int:
     add = word_add()
     invert = fixed(word, [(k, move(reg[k], reg[k], lambda n: 255 - n)) for k in word])
     handlers["u"] = [add]
@@ -2120,3 +2151,34 @@ def arithmetic(handlers: dict[str, list[int]]) -> None:
             )
         )
     handlers["*"] = multiply
+
+    # Unsigned long division. Shift the dividend left through AUX, filling
+    # the freed low bits with quotient bits. ACC holds the remainder and P
+    # the nonzero divisor. The carry from ~A + P indicates a borrow.
+    carry_add = word_add(report_carry=True)
+    divide = [*handlers["w"], *handlers["_"]]
+    high = reg[aux[-1]]
+    add_bit = action([apply(pc_all, handlers["+"], [vals(high)[128:]])], [high])
+    double_aux = action(
+        [
+            chain(
+                [
+                    pc_all,
+                    *[vals(reg[k])[b * 128 : b * 128 + 128] for k, b in zip(aux, bits)],
+                    vals(reg[aux[-1]]),
+                ],
+                [
+                    (i + 1, move(reg[k], reg[k], lambda n, c=c: (n * 2 + c) % 256))
+                    for i, (k, c) in enumerate(zip(aux, (0, *bits)))
+                ],
+            )
+            for bits in product((0, 1), repeat=3)
+        ],
+        [reg[k] for k in aux],
+    )
+    undo = action([apply(pc_all, [add], [F[1]])], [F])
+    low = reg[aux[0]]
+    set_bit = fixed(["f", aux[0]], [(aux[0], move(low, low, lambda n: n | 1))], {"f": F[0]})
+    divide.extend([double, add_bit, double_aux, invert, carry_add, invert, undo, set_bit] * 32)
+    divide.extend(handlers["v"])
+    return action([apply(pc_all, divide)], [F, *[reg[k] for k in (*word, *private, *aux)]])

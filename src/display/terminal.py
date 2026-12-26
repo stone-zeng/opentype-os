@@ -118,7 +118,7 @@ class Terminal:
             output[v] for v in c.vis(c.inp, c.shown, c.missing_char, *c.shown_roles.values())
         }
         sources.update(c.input_colors)
-        sources.add("input_gap")
+        sources.update(("input_gap", "calc_gap"))
         sources.difference_update([separator, dollar, greater])
         data = {v: [slot, self.ink(v)] for v in sorted(sources)}
         data[self.padding] = [slot]

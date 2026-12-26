@@ -145,7 +145,7 @@ class Framebuffer:
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
         c = self.cpu
-        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQbqh"]
+        video_ops = [v for n, v in c.IM.items() if chr(n) not in "JTneQbqh!"]
         # Replace a QR image, color preview, game or video with a blank screen on
         # first pixel access. RESET discards the old payload at flush.
         inactive = [v for v in self.screen if v != self.margin]

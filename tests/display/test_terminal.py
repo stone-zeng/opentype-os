@@ -20,7 +20,7 @@ def test_interleaved_input_and_output(machine):
         "> OK",
         "$ cat f",
         "> hello",
-        "$ mul 13 12",
+        "$ calc 13 * 12",
         "> 156",
         "$",
     ]
@@ -120,7 +120,7 @@ def test_help_examples_repeat_and_clear(machine):
     help_rows = [
         "$ help",
         "> Files   ls;write f hi;cat f;",
-        "> Math    calc 13 + 12 * 2;",
+        "> Math    calc 13 * 12;",
         "> Video   vga;",
         "> Glyph   new A;row 4 .######.;show;",
     ]

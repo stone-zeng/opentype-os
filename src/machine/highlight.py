@@ -49,7 +49,6 @@ def highlight_input(
         "pal",
         "master",
         "axis",
-        "calc",
         "vga",
         "fill",
         "blit",
@@ -60,7 +59,19 @@ def highlight_input(
         "row",
     )
     commands += ("liga", "salt", "ord", "chr", "map", "play", "game")
-    commands += (*numeric, "wall", "glyph", "type", "show", "new", "edit", "save", "dump", "flip")
+    commands += (
+        *numeric,
+        "calc",
+        "wall",
+        "glyph",
+        "type",
+        "show",
+        "new",
+        "edit",
+        "save",
+        "dump",
+        "flip",
+    )
     space = literal(" ")
     gap = glyph("input_gap", " ")
     # Propagate across spaces at a command boundary without changing their
@@ -108,6 +119,7 @@ def highlight_input(
 
     printable = [chr(k) for k in range(33, 127) if k != 59]
     number = colored("number", "0123456789+-", Color.NUMBER)
+    calc_number = colored("calc_number", "0123456789+-*/", Color.NUMBER)
     filename = colored("filename", printable, Color.FILENAME)
     write_filename = colored("write_filename", printable, Color.FILENAME)
     text = colored("text", [*printable, " "], Color.TEXT)
@@ -124,6 +136,14 @@ def highlight_input(
             [space, tuple(number.values())],
         ],
     )
+    # Keep the expression context through any number of uncolored spaces.
+    # Separate glyphs prevent calc punctuation from affecting other commands.
+    calc_gap = glyph("calc_gap", " ")
+    calc_subjects = tuple(calc_number.values())
+    calc_contexts = [after("calc"), [calc_subjects], [calc_gap]]
+    rules += arguments(calc_number, calc_contexts)
+    gap_action = sub({space: calc_gap})
+    rules += [a.rule(space, gap_action, back=context) for context in calc_contexts]
     files = ("mkdir", "cat", "cd", "rm", "run", "exec", "show", "new", "edit", "save", "dump")
     rules += arguments(filename, [*[after(word) for word in files], [tuple(filename.values())]])
     rules += arguments(

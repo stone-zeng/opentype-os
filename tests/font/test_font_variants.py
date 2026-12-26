@@ -99,7 +99,9 @@ def test_command_glyphs_use_geist_mono_bold(fonts: tuple[TTFont, TTFont]) -> Non
             assert len(layers) == 1 and layers[0].name == name and layers[0].colorID == 1
 
 
-@pytest.mark.parametrize("prefix", ["text_", "filename_", "write_filename_", "number_"])
+@pytest.mark.parametrize(
+    "prefix", ["text_", "filename_", "write_filename_", "number_", "calc_number_"]
+)
 def test_noncommand_glyphs_remain_regular(prefix: str, fonts: tuple[TTFont, TTFont]) -> None:
     names = [name for name in fonts[0].getGlyphOrder() if name.startswith(prefix)]
     assert names
