@@ -1,7 +1,6 @@
 """Build the OpenType OS font and its native GSUB machine."""
 
 import argparse
-from importlib import reload
 from pathlib import Path
 from shutil import copyfile
 
@@ -15,7 +14,7 @@ from .display import gpos
 from .display.framebuffer import Framebuffer
 from .display.video.codec import TIME_MAX, playback_variations
 from .font import color, outlines
-from .machine import native
+from .machine.native import NativeMachine
 
 OUTPUT = ROOT / "build" / "opentype-os.ttf"
 COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")
@@ -23,14 +22,14 @@ COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")
 TIMESTAMP = 3_880_872_000
 
 
-def setup_glyphs(font: FontBuilder, video: Framebuffer) -> None:
+def setup_glyphs(font: FontBuilder, cpu: NativeMachine, video: Framebuffer) -> None:
     """Install the shared text, bitmap, display, and zero-advance terminal glyphs."""
-    assembler = native.a
+    assembler = cpu.a
     components = outlines.load()
     command_chars = "".join(
         text
         for name, (text, _, _, _) in assembler.glyphs.items()
-        if native.input_colors.get(name) == color.Color.COMMAND
+        if cpu.input_colors.get(name) == color.Color.COMMAND
     )
     components.update(outlines.load(outlines.BOLD_SOURCE, bold=True, chars=command_chars))
     for name in components:
@@ -40,12 +39,12 @@ def setup_glyphs(font: FontBuilder, video: Framebuffer) -> None:
     if len(assembler.glyphs) > 65535 or len(names) + len(standardGlyphOrder) > 65536:
         raise ValueError("Glyph or post name limit exceeded. Reduce the video frame rate.")
     font.setupGlyphOrder(list(assembler.glyphs))
-    font.setupCharacterMap(native.cmap)
+    font.setupCharacterMap(cpu.cmap)
     glyphs: dict[str, Glyph] = dict(components)
     metrics: dict[str, tuple[int, int]] = {
         name: (outlines.ADVANCE, getattr(glyph, "xMin", 0)) for name, glyph in components.items()
     }
-    for index, row in enumerate(native.bitmap_parts):
+    for index, row in enumerate(cpu.bitmap_parts):
         for value, name in row.items():
             glyph = outlines.bitmap(index, value)
             if value:
@@ -78,7 +77,7 @@ def setup_glyphs(font: FontBuilder, video: Framebuffer) -> None:
             outlines.notdef()
             if name == ".notdef"
             else outlines.draw(
-                text, components, bold=native.input_colors.get(name) == color.Color.COMMAND
+                text, components, bold=cpu.input_colors.get(name) == color.Color.COMMAND
             )
         )
         if name == ".notdef" or text.strip():
@@ -106,7 +105,9 @@ def setup_axes(font: FontBuilder, user_steps: int) -> None:
     font.setupStat([{"tag": tag, "name": name} for tag, _, _, name in axes])
 
 
-def setup_names(font: FontBuilder, family: str, ps_name: str) -> None:
+def setup_names(
+    font: FontBuilder, family: str, ps_name: str, *, user_steps: int | None = None
+) -> None:
     font.setupNameTable(
         {
             "copyright": (
@@ -124,21 +125,20 @@ def setup_names(font: FontBuilder, family: str, ps_name: str) -> None:
             "version": "Version 0.1.0",
         }
     )
-    setup_axes(font, native.USER_STEPS)
+    if user_steps is None:
+        user_steps = NativeMachine.USER_STEPS
+    setup_axes(font, user_steps)
 
 
 def build_font(*, with_llm: bool = False) -> tuple[FontBuilder, Framebuffer]:
     """Assemble the VM and its display once, before adding color tables."""
-    # The generator stores its state in the module. Start afresh when the
-    # builder is called more than once in the same Python process.
-    if native.a.lookups:
-        reload(native)
-    video = Framebuffer(native, with_llm=with_llm)
-    native.run(video)
-    assembler = native.a
+    cpu = NativeMachine()
+    video = Framebuffer(cpu, with_llm=with_llm)
+    cpu.run(video)
+    assembler = cpu.a
     font = FontBuilder(1000, isTTF=True)
-    setup_glyphs(font, video)
-    setup_names(font, "OpenType OS", "OpenTypeOS-Regular")
+    setup_glyphs(font, cpu, video)
+    setup_names(font, "OpenType OS", "OpenTypeOS-Regular", user_steps=cpu.USER_STEPS)
     font.setupGvar(video.games.variations | video.player.variations)
     font.setupOS2(
         sTypoAscender=1005,
