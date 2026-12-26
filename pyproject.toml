@@ -18,16 +18,18 @@ dev = [
     "uharfbuzz>=0.57.0",
 ]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.ruff]
 line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "PIE"]
 
 [tool.uv]
 package = false
-
-[tool.uv.sources]
-torch = [
-    { index = "pytorch-cpu" },
-]
 
 [[tool.uv.index]]
 url = "https://pypi.org/simple"
@@ -37,3 +39,8 @@ default = true
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu" },
+]

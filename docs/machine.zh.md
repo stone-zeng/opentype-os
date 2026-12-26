@@ -4,7 +4,7 @@ OpenType OS 运行在文本 shaper 内部。Python 代码仅用于生成字体�
 
 ## 以字符形表示状态
 
-[`src/machine/native.py`](../src/machine/native.py) 为每个字段的所有可能取值分配独立字符形。例如，累加器的低字节对应 256 个字符形，将其一替换为另一字符形即改写该字节的值。一个活动帧是一条包含当前程序计数器、寄存器、RAM、磁盘单元、终端、显示器及其他设备状态的字符形序列。上下文替换匹配这些字符形的组合，并调用嵌套替换进行更新。GDEF 标记过滤（mark filtering）使查找表仅关注所需字段并跳过无关状态。
+[`src/machine/native/`](../src/machine/native/) 为每个字段的所有可能取值分配独立字符形。例如，累加器的低字节对应 256 个字符形，将其一替换为另一字符形即改写该字节的值。一个活动帧是一条包含当前程序计数器、寄存器、RAM、磁盘单元、终端、显示器及其他设备状态的字符形序列。上下文替换匹配这些字符形的组合，并调用嵌套替换进行更新。GDEF 标记过滤（mark filtering）使查找表仅关注所需字段并跳过无关状态。
 
 累加器为 32 位字，由 `a`、`z`、`j`、`k` 四个字节字段组成，其中 `a` 为低字节。其余字段包括条件标志、代码与磁盘存储体（bank）选择器、磁盘与 RAM 游标、返回地址、指令锁存器（instruction latch）及临时寄存器。回绕（wraparound）算术由按字节进位运算实现。每个进程拥有独立寄存器、40 字节 RAM 和一份字符形草稿。共享状态包含一个 32 位字和一个单消息 32 位信箱（mailbox）。
 
@@ -22,7 +22,7 @@ OpenType OS 运行在文本 shaper 内部。Python 代码仅用于生成字体�
 
 Shell 命令 `$write p -OH;run p;` 将三个 ASCII 指令字节写入文件 `p`，并在第二个进程中启动。累加器初值为 0：`-` 对其执行 32 位回绕自减，`O` 以十六进制输出结果，`H` 停机，最终输出 `FFFFFFFF`。
 
-指令名见 [`disasm.py` 中的 `NAMES` 与 `JUMPS`](../src/debugger/disasm.py)，具体行为由 [`native.py`](../src/machine/native.py) 中的处理函数定义；可写代码与 ROM 对同一字节的解释可能不同。单步跟踪时可使用 `ss04` 视图查看当前指令与上次取到的操作码。
+指令名见 [`disasm.py` 中的 `NAMES` 与 `JUMPS`](../src/debugger/disasm.py)，具体行为由 [`native/exec.py`](../src/machine/native/exec.py) 中的处理函数定义；可写代码与 ROM 对同一字节的解释可能不同。单步跟踪时可使用 `ss04` 视图查看当前指令与上次取到的操作码。
 
 ## 调度与阻塞
 
@@ -38,7 +38,7 @@ Shell 命令 `$write p -OH;run p;` 将三个 ASCII 指令字节写入文件 `p`�
 
 ## 修改位置
 
-- Shell 命令在 `src/machine/shell/` 中实现，原生指令在 `native.py` 中实现。
+- Shell 命令在 `src/machine/shell/` 中实现，原生指令在 `src/machine/native/` 中实现。
 - 调整指令格式时，请同步更新 `isa.py` 中的地址编码、重定位与 ROM 容量检查。
-- 磁盘访问与空间分配位于 `native.py` 的 `access_disk()` 与 `allocate()`；`tests/machine/test_vfs.py` 覆盖文件系统行为。
+- 磁盘访问与空间分配位于 [`native/memory.py`](../src/machine/native/memory.py) 的 `access_disk()` 与 `allocate()`；`tests/machine/test_vfs.py` 覆盖文件系统行为。
 - `tests/machine/test_isa.py` 检查链接结果与常驻镜像，其余机器测试在 shaper 中直接验证指令执行、进程调度与 Brainfuck 解释器。

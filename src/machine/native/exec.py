@@ -1,26 +1,14 @@
-from __future__ import annotations
-
-GlyphField = dict[int, str]
-GlyphInput = str | list[str] | dict[object, str]
-Effect = tuple[str, int]
-
 from collections import defaultdict
 
 from ... import debugger
 from ...display.framebuffer import Framebuffer
 from ..isa import ABC, BASE, BRANCH, BYTES, HIABC, IMM, ROM_BRANCHES
 from ..shell import OutputRole
+from .core import GlyphField, cached
+from .memory import MemoryMixin
 
 
-def _instance_cached(fn):
-    def wrapped(self, *args, **kwargs):
-        key = (fn.__module__, fn.__qualname__, args, tuple(kwargs.items()))
-        return self._cached(key, lambda: fn(self, *args, **kwargs))
-
-    return wrapped
-
-
-class ExecMixin:
+class ExecMixin(MemoryMixin):
     def advance(self, d: GlyphField, delta: int, *stops: int) -> int:
         """Update a cursor and its boundary flag in a single transaction."""
         step = self.move(d, d, lambda n: (n + delta) % len(d))
@@ -442,7 +430,7 @@ class ExecMixin:
             }
         )
 
-        def swap(source, dest):
+        def swap(source: dict[str, GlyphField], dest: dict[str, GlyphField]) -> int:
             fields = [source[k] for k in self.parked]
             effects = [(i, self.move(source[k], dest[k])) for i, k in enumerate(self.parked)]
             return self.table([self.chain(map(self.vals, fields), effects)], self.vis(*fields))
@@ -743,7 +731,7 @@ class ExecMixin:
         )
         return (self.action([self.apply(self.vals(target), [hi, lo])], []), hi, prefix)
 
-    @_instance_cached
+    @cached
     def link_reg(self, width: int) -> int:
         """Save PC + instruction width, including the carry into the next row."""
         digits = []

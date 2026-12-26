@@ -1,26 +1,14 @@
-from __future__ import annotations
-
-GlyphField = dict[int, str]
-GlyphInput = str | list[str] | dict[object, str]
-Effect = tuple[str, int]
-
 from collections import defaultdict
 from collections.abc import Sequence
 
 from fontTools.ttLib.tables.otBase import BaseTable
 
 from ..isa import ABC, BASE, BF_BANK, BRANCH, BYTES, HIABC, IMM, POOL, SIZE
+from .alu import ALUMixin
+from .core import GlyphField, GlyphInput, cached
 
 
-def _instance_cached(fn):
-    def wrapped(self, *args, **kwargs):
-        key = (fn.__module__, fn.__qualname__, args, tuple(kwargs.items()))
-        return self._cached(key, lambda: fn(self, *args, **kwargs))
-
-    return wrapped
-
-
-class MemoryMixin:
+class MemoryMixin(ALUMixin):
     def address(self, device: GlyphField, offset: str, base: int = 0, store: bool = False) -> int:
         ptr = self.reg[offset]
         size = self.RAM if device is self.ram else self.ROW
@@ -60,7 +48,7 @@ class MemoryMixin:
             [self.A, self.bus],
         )
 
-    @_instance_cached
+    @cached
     def peek_ram(self) -> int:
         """Read RAM[Y] into the low byte without clearing the upper lanes."""
         return self.peek_byte(self.ram, self.Y, range(self.RAM))
@@ -130,7 +118,7 @@ class MemoryMixin:
         )
         return steps
 
-    @_instance_cached
+    @cached
     def open_bank(self) -> int:
         """Expand the rest of a header on first use. Probes need only byte zero."""
         init = {i: self.g("init" + str(i)) for i in self.slots}
@@ -146,7 +134,7 @@ class MemoryMixin:
             rules.append(self.apply(self.pc_all, [split], [self.B[i]]))
         return self.action(rules, [self.B])
 
-    @_instance_cached
+    @cached
     def allocate(self) -> list[int]:
         """Reserve a replacement body in the shared pool, returning success in F.
 
@@ -539,7 +527,9 @@ class MemoryMixin:
         prefix = [self.pc_all, self.vals(self.F)] if forward else [self.pc_all]
         rules = []
 
-        def case(high, low, effects, flag=0):
+        def case(
+            high: GlyphInput, low: GlyphInput, effects: list[tuple[int, int]], flag: int = 0
+        ) -> None:
             updates = [(1, self.put("f", flag))] if forward else []
             rules.append(self.chain([*prefix, high, low], updates + effects))
 
@@ -568,7 +558,7 @@ class MemoryMixin:
         case(self.vals(self.X_HI), self.vals(self.X_LO), [(lo_pos, step)])
         return self.action(rules, fields)
 
-    @_instance_cached
+    @cached
     def seek_x(self) -> int:
         """Decode an absolute base-32 operand into the two byte lanes of X."""
         row = self.field("seek", range(8))

@@ -4,7 +4,7 @@ OpenType OS executes inside a text shaper. The Python code generates a font; it 
 
 ## State as glyphs
 
-[`src/machine/native.py`](../src/machine/native.py) assigns a glyph to each possible value of a field. For example, the accumulator's low byte has 256 glyphs; replacing one with another changes its value. A live frame is a sequence containing the active program counter, registers, RAM, disk cells, terminal, display, and other device state. Contextual substitutions match combinations of these glyphs and invoke nested substitutions to update them. GDEF mark filtering lets a lookup see the fields it needs while skipping unrelated state.
+[`src/machine/native/`](../src/machine/native/) assigns a glyph to each possible value of a field. For example, the accumulator's low byte has 256 glyphs; replacing one with another changes its value. A live frame is a sequence containing the active program counter, registers, RAM, disk cells, terminal, display, and other device state. Contextual substitutions match combinations of these glyphs and invoke nested substitutions to update them. GDEF mark filtering lets a lookup see the fields it needs while skipping unrelated state.
 
 The accumulator is a 32-bit word composed of four byte fields, `a`, `z`, `j`, and `k`, with `a` as the low byte. Other fields include a condition flag, code and disk bank selectors, disk and RAM cursors, a return address, an instruction latch, and scratch registers. Byte-wise carry operations implement wrapping arithmetic. Each process has its own registers, 40-byte RAM, and glyph draft. The shared state includes a 32-bit word and a one-message 32-bit mailbox.
 
@@ -22,7 +22,7 @@ Writable programs use a separate dynamic PC. A fetch reads a three-byte window f
 
 The shell command `$write p -OH;run p;` writes three ASCII instruction bytes to file `p` and starts it in the second process. Its accumulator starts at zero: `-` decrements it with 32-bit wraparound, `O` prints the result as hexadecimal, and `H` halts. The output is `FFFFFFFF`.
 
-For instruction names, see [`NAMES` and `JUMPS` in `disasm.py`](../src/debugger/disasm.py). The handlers in [`native.py`](../src/machine/native.py) define the behavior; writable code and ROM can interpret the same byte differently. The `ss04` view can show the current instruction and the last fetched opcode while stepping through a program.
+For instruction names, see [`NAMES` and `JUMPS` in `disasm.py`](../src/debugger/disasm.py). The handlers in [`native/exec.py`](../src/machine/native/exec.py) define the behavior; writable code and ROM can interpret the same byte differently. The `ss04` view can show the current instruction and the last fetched opcode while stepping through a program.
 
 ## Scheduling and blocking
 
@@ -38,7 +38,7 @@ Physical payload cells need not be contiguous. Per-bank glyph names and mark fil
 
 ## Where to make changes
 
-- Implement shell commands in `src/machine/shell/` and native instructions in `native.py`.
+- Implement shell commands in `src/machine/shell/` and native instructions in `src/machine/native/`.
 - Keep the address encoding, relocation, and ROM capacity checks in `isa.py` in sync with any instruction format changes.
-- Disk access and allocation are in `access_disk()` and `allocate()` in `native.py`; `tests/machine/test_vfs.py` exercises filesystem behavior.
+- Disk access and allocation are in `access_disk()` and `allocate()` in [`native/memory.py`](../src/machine/native/memory.py); `tests/machine/test_vfs.py` exercises filesystem behavior.
 - `tests/machine/test_isa.py` checks linking and the resident images. Other machine tests exercise instruction execution, processes, and the Brainfuck interpreter in a shaper.

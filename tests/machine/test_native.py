@@ -3,6 +3,7 @@
 import pytest
 
 from src.machine.isa import BASE, addr
+from src.machine.native import NativeMachine
 from src.machine.shell import assemble
 from tests.support.fonts import shape_buffer
 from tests.support.framebuffer import run as run_framebuffer
@@ -251,3 +252,13 @@ def test_cpu_arithmetic_reuses_display_scratch_glyphs(machine) -> None:
     names = set(machine[0].getGlyphOrder())
     assert not any(name.startswith("arith_") for name in names)
     assert all(f"transfer{lane}_{value}" in names for lane in range(16) for value in range(256))
+
+
+def test_machine_instances_isolated() -> None:
+    first = NativeMachine()
+    second = NativeMachine()
+    original = dict(second.a.glyphs)
+    first.a.glyph("instance_only", text="x", width=123)
+    assert "instance_only" not in second.a.glyphs
+    assert second.a.glyphs == original
+    assert first.a is not second.a

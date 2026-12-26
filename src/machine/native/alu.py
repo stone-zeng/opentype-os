@@ -1,25 +1,12 @@
-from __future__ import annotations
-
-GlyphField = dict[int, str]
-GlyphInput = str | list[str] | dict[object, str]
-Effect = tuple[str, int]
-
 from collections.abc import Callable, Mapping, Sequence
 from itertools import product
 
 from ...font.ot import GlyphSet
 from ..isa import BYTES
+from .core import GlyphField, MachineBase, cached
 
 
-def _instance_cached(fn):
-    def wrapped(self, *args, **kwargs):
-        key = (fn.__module__, fn.__qualname__, args, tuple(kwargs.items()))
-        return self._cached(key, lambda: fn(self, *args, **kwargs))
-
-    return wrapped
-
-
-class ALUMixin:
+class ALUMixin(MachineBase):
     def copy(self, src: str, dst: str, fn: Callable[[int], int] = lambda n: n) -> int:
         u, v = (self.reg[src], self.reg[dst])
         first = self.order.index(src) < self.order.index(dst)
@@ -101,11 +88,12 @@ class ALUMixin:
             rules = []
             for bits in product((0, 1), repeat=3):
                 ins = [
-                    self.vals(self.reg[k])[b * 128 : b * 128 + 128] for k, b in zip(self.word, bits)
+                    self.vals(self.reg[k])[b * 128 : b * 128 + 128]
+                    for k, b in zip(self.word[:-1], bits, strict=True)
                 ]
                 acts = [
                     (i + 1, self.move(self.reg[k], self.reg[k], lambda n, c=c: (n * 2 + c) % 256))
-                    for i, (k, c) in enumerate(zip(self.word, (0, *bits)))
+                    for i, (k, c) in enumerate(zip(self.word, (0, *bits), strict=True))
                 ]
                 rules.append(
                     self.chain([self.pc_all, *ins, self.vals(self.reg[self.word[-1]])], acts)
@@ -140,7 +128,7 @@ class ALUMixin:
             )
         return self.fixed([*src, *dst], effects)
 
-    @_instance_cached
+    @cached
     def zero_high(self) -> int:
         upper = [self.reg[k] for k in self.word[1:]]
         clear = self.fixed(self.word[1:], [(k, self.put(k, 0)) for k in self.word[1:]])
@@ -177,7 +165,7 @@ class ALUMixin:
             self.vals(wide),
         )
         steps = []
-        for i, (key, src) in enumerate(zip(self.word, self.private)):
+        for i, (key, src) in enumerate(zip(self.word, self.private, strict=True)):
             steps.append((key, self.move(self.reg[key], wide)))
             if i:
                 steps.append((key, carry))
@@ -317,7 +305,7 @@ class ALUMixin:
                         self.pc_all,
                         *[
                             self.vals(self.reg[k])[b * 128 : b * 128 + 128]
-                            for k, b in zip(self.aux, bits)
+                            for k, b in zip(self.aux[:-1], bits, strict=True)
                         ],
                         self.vals(self.reg[self.aux[-1]]),
                     ],
@@ -326,7 +314,7 @@ class ALUMixin:
                             i + 1,
                             self.move(self.reg[k], self.reg[k], lambda n, c=c: (n * 2 + c) % 256),
                         )
-                        for i, (k, c) in enumerate(zip(self.aux, (0, *bits)))
+                        for i, (k, c) in enumerate(zip(self.aux, (0, *bits), strict=True))
                     ],
                 )
                 for bits in product((0, 1), repeat=3)
