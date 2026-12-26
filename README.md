@@ -53,6 +53,7 @@ Each edit replays the line from the initial state; the caret and copied text sti
 - [Font](docs/font.md): generated OpenType tables, outlines, and color.
 - [Display](docs/display.md): terminal, graphics, glyph editing, and QR codes.
 - [Debugger](docs/debugger.md): replay controls and diagnostic views.
+- [Security](docs/security.md): execution boundaries, spoofing, DoS, and parser risks.
 - [References and related projects](docs/references.md): OpenType specifications and comparable font experiments.
 
 ## License

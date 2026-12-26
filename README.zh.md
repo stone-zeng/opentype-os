@@ -53,6 +53,7 @@ $write greeting hello;cat greeting;
 - [字体](docs/font.zh.md)：生成的 OpenType 表、轮廓与颜色。
 - [显示](docs/display.zh.md)：终端、图形、字符形编辑与二维码。
 - [调试器](docs/debugger.zh.md)：重放控制与诊断视图。
+- [安全性](docs/security.zh.md)：执行边界、视觉欺骗、拒绝服务与解析器风险。
 - [参考资料与相关项目](docs/references.zh.md)：OpenType 规范与同类字体实验。
 
 ## 许可证
