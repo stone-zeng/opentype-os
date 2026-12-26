@@ -236,6 +236,59 @@ def test_blit_reuses_lanes_through_the_last_column(machine, height):
     }
 
 
+@pytest.mark.parametrize(
+    "source,target,width,height,pattern",
+    [
+        ((40, 40), (44, 40), 16, 16, "columns"),  # x < dx
+        ((44, 40), (40, 40), 16, 16, "columns"),  # x > dx
+        ((41, 40), (40, 44), 8, 8, "columns"),  # dx + 1 == x, sy < dy
+        ((41, 44), (40, 40), 8, 8, "columns"),  # dx + 1 == x, sy > dy
+        ((41, 40), (40, 40), 8, 8, "columns"),  # dx + 1 == x, sy == dy
+        ((41, 40), (40, 44), 16, 16, "columns"),
+        ((41, 44), (40, 40), 16, 16, "columns"),
+        ((41, 40), (40, 40), 16, 16, "columns"),
+        ((40, 40), (40, 44), 16, 16, "rows"),  # x == dx, sy < dy
+        ((40, 44), (40, 40), 16, 16, "rows"),  # x == dx, sy > dy
+        ((40, 40), (40, 40), 16, 16, "rows"),  # x == dx, sy == dy
+        ((80, 80), (81, 80), 1, 1, "pixel"),
+        ((82, 82), (82, 83), 1, 1, "pixel"),
+        ((90, 90), (90, 91), 1, 16, "pixel"),
+        ((92, 92), (93, 92), 16, 1, "pixel"),
+        ((40, 14), (40, 10), 8, 8, "rows"),
+    ],
+)
+def test_blit_overlap_directions_and_edges(machine, source, target, width, height, pattern):
+    sx, sy = source
+    tx, ty = target
+    initial = {}
+    commands = ["$fill 0 0 255 255 0;"]
+    if pattern == "columns":
+        for i in range(width):
+            value = 17 + i
+            commands.append(f"fill {sx + i} {sy} {sx + i} {sy + height - 1} {value};")
+            for y in range(sy, sy + height):
+                initial[sx + i, y] = value
+    elif pattern == "rows":
+        for i in range(height):
+            value = 17 + i
+            commands.append(f"fill {sx} {sy + i} {sx + width - 1} {sy + i} {value};")
+            for x in range(sx, sx + width):
+                initial[x, sy + i] = value
+    else:
+        for y in range(sy, sy + height):
+            for x in range(sx, sx + width):
+                value = 200 + (x - sx) + (y - sy)
+                commands.append(f"vga {x} {y} {value};")
+                initial[x, y] = value
+    commands.append(f"blit {sx} {sy} {tx} {ty} {width} {height};")
+    source_values = initial.copy()
+    for y in range(height):
+        for x in range(width):
+            initial[tx + x, ty + y] = source_values.get((sx + x, sy + y), 0)
+
+    assert run(machine, "".join(commands), expected_frame=lambda x, y: initial.get((x, y), 0))[0]
+
+
 def test_child_process_graphics(machine):
     # A user program fills the inclusive square (48, 48)..(64, 64).
     fill = r'$write p "0\X\A"@\B\C_-\FH;run p;vga 48 48;vga 64 64;vga 65 65;'

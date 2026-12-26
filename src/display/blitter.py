@@ -98,9 +98,17 @@ def transfers(
             [c.a.rule(source, c.const(source, used), back=[drawing])],
             c.vis(source, drawing, pending),
         )
-        _copy(video, source, target, pending, used)
-        c.sub({pending: c.IM[ord("L")], drawing: c.IM[ord("M")]}, tag="rlig")
-        c.multi({used: []})
+        done = c.g("blitDone")
+        _copy(video, source, target, pending, used, done)
+        c.multi(
+            {
+                pending: [c.IM[ord("L")]],
+                drawing: [c.IM[ord("M")]],
+                used: [],
+                done: [],
+                **{g: [] for g in c.vis(*video.transfer)},
+            }
+        )
 
     commands = {
         "L": [horizontal, vertical, c.fixed(["im"], [("im", c.const(c.IM, pending))])],
@@ -199,7 +207,7 @@ def _paint_bitmap(video):
     c.multi({v: [] for v in c.vis(bits, row)})
 
 
-def _copy(video, source, target, pending, used):
+def _copy(video, source, target, pending, used, done):
     """Copy the selected rows, retaining source values through overlapping writes."""
     c = video.cpu
     vals, vis, chain = c.vals, c.vis, c.chain
@@ -275,12 +283,6 @@ def _copy(video, source, target, pending, used):
             vals(src[0]),
             [c.move(top if i == 0 else byte, field) for i, field in enumerate(src)],
         ),
-        (
-            first,
-            dest,
-            dst[0],
-            [c.const(first if i == 0 else dest, cell) for i, cell in enumerate(dst)],
-        ),
     ):
         grab = c.table(
             [
@@ -301,6 +303,13 @@ def _copy(video, source, target, pending, used):
                 vis(cell, field),
             )
         )
+    copy_col = c.table(
+        [
+            chain([dst[i] for i in range(h)], [(i, copy[i]) for i in range(h)])
+            for h in range(16, 0, -1)
+        ],
+        dst,
+    )
     # Source columns are visited left to right. Retire the previous column
     # at its first lane before activating the next one. Only that lane can
     # trigger cleanup, so a newly activated column survives the same pass.
@@ -312,15 +321,48 @@ def _copy(video, source, target, pending, used):
         ],
         vis(*src),
     )
+    grab_dst_only = c.table(
+        [
+            chain(
+                [first] + [dest] * (h - 1),
+                [(0, c.const(first, dst[0]))] + [(i, c.const(dest, dst[i])) for i in range(1, h)],
+            )
+            for h in range(16, 0, -1)
+        ],
+        vis(first, dest),
+    )
+    prepend_done = c.multi({v: [done, v] for v in mem.values()}, tag=None)
+    grab_dst_now = c.table(
+        [
+            chain(
+                [first] + [dest] * (h - 1),
+                [(0, c.const(first, dst[0]))]
+                + [(i, c.const(dest, dst[i])) for i in range(1, h)]
+                + [(i, copy[i]) for i in range(h)]
+                + [(0, prepend_done)],
+            )
+            for h in range(16, 0, -1)
+        ],
+        vis(first, dest),
+    )
+    activate_dst = c.table(
+        [
+            c.a.rule(first, grab_dst_now, back=[vals(head), pending]),
+            c.a.rule(first, grab_dst_only, back=[pending]),
+        ],
+        vis(first, dst[0], done, pending, head),
+    )
+    clear_done = c.multi({done: []}, tag=None)
     begin = len(c.a.features["rlig"])
     c.a.add(
         [
             c.apply(vals(head), [retire]),
             c.apply(vals(top), [activate[0]]),
-            c.apply(first, [activate[1]]),
+            c.apply(done, [clear_done]),
+            c.apply(first, [activate_dst]),
+            c.apply(dst[0], [copy_col]),
+            *[c.apply(cell, [op]) for cell, op in zip(dst, copy, strict=True)],
         ],
-        vis(head, top, first),
+        vis(head, top, done, first, dst[0]),
     )
-    c.a.add([c.apply(cell, [op]) for cell, op in zip(dst, copy, strict=True)], dst)
-    c.a.repeat(begin, len(c.a.features["rlig"]), 15)
-    c.a.replay(clear)
+    c.a.repeat(begin, len(c.a.features["rlig"]), 16)
