@@ -49,10 +49,10 @@ def foreground(index: int) -> bool:
 
 
 class Framebuffer:
-    def __init__(self, cpu: NativeMachine, *, with_llm: bool = False) -> None:
+    def __init__(self, cpu: NativeMachine) -> None:
         self.cpu = cpu
         self.terminal = Terminal(cpu)
-        self.llm = LanguageModel(cpu, enabled=with_llm)
+        self.llm = LanguageModel(cpu)
         self.mem = cpu.field("pixel", range(COLORS))
         self.block = cpu.field("scan", range(SIDE // TILE))
         self.group = cpu.g("vgroup")

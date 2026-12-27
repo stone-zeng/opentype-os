@@ -11,14 +11,11 @@ ASSETS = ROOT / "assets/llm"
 
 
 class LanguageModel:
-    def __init__(self, cpu: NativeMachine, *, enabled: bool = False) -> None:
+    def __init__(self, cpu: NativeMachine) -> None:
         self.cpu = cpu
-        self.enabled = enabled
 
     def begin(self) -> list[int]:
         """Mark output only for the shell's validated LLM request."""
-        if not self.enabled:
-            return [self.cpu.setreg("f", 0)]
         write = self.cpu.action(
             [
                 self.cpu.chain(
@@ -32,15 +29,9 @@ class LanguageModel:
 
     def scanout(self, padding: str) -> dict[int, str]:
         """Replace each completed request with its reply and reserved cells."""
-        if not self.enabled:
-            return {}
-
-        import numpy as np
-
-        from src.llm import tokenizer
-        from src.llm.compact import MAX_OUTPUT, CompactDecoder, CompactEncoder
         from src.llm.gsub.decoder import install_generator
         from src.llm.gsub.encoder import install_encoder
+        from src.llm.model import MAX_OUTPUT, BigramEncoder, BilinearSubwordDecoder
 
         start = self.cpu.g("llmStart", internal=False)
         end = self.cpu.g("llmEnd", internal=False)
@@ -55,37 +46,19 @@ class LanguageModel:
                 self.cpu.a.rule([self.cpu.lf, self.cpu.term], finish, back=[previous]),
             ]
         )
-        with np.load(ASSETS / "encoder.npz", allow_pickle=False) as data:
-            version = int(data["version"].item())
-        if version == 3:
-            from src.llm.gsub.decoder_v3 import install_v3_generator
-            from src.llm.gsub.encoder_v3 import install_bigram_encoder
-            from src.llm.v3 import BigramEncoder, BilinearSubwordDecoder
-
-            bits = install_bigram_encoder(
-                self.cpu.a, owned, BigramEncoder.load(ASSETS), consume=True
-            )
-            program = install_v3_generator(
-                self.cpu.a, BilinearSubwordDecoder.load(ASSETS), bits=bits
-            )
-            max_output = 16
-        else:
-            trits = install_encoder(self.cpu.a, owned, CompactEncoder.load(ASSETS), consume=True)
-            program = install_generator(self.cpu.a, CompactDecoder.load(ASSETS), trits=trits)
-            max_output = MAX_OUTPUT
+        bits = install_encoder(self.cpu.a, owned, BigramEncoder.load(ASSETS), consume=True)
+        program = install_generator(self.cpu.a, BilinearSubwordDecoder.load(ASSETS), bits=bits)
         outputs = tuple(program.output.values())
         self.cpu.a.add(
             [
                 self.cpu.a.rule(
                     end,
-                    self.cpu.multi({end: [padding] * (max_output - length)}, tag=None),
+                    self.cpu.multi({end: [padding] * (MAX_OUTPUT - length)}, tag=None),
                     back=[outputs] * length + [start],
                 )
-                for length in range(max_output)
+                for length in range(MAX_OUTPUT)
             ],
             self.cpu.vis(start, outputs, end),
         )
         self.cpu.multi({g: [] for g in (start, end, *owned.values())})
-        if version == 3:
-            return program.output
-        return {ord(tokenizer.decode([token])): glyph for token, glyph in program.output.items()}
+        return program.output

@@ -1,196 +1,168 @@
-"""Compile the four-head GSUB encoder."""
+"""GSUB compiler for the saturated version-three bigram encoder."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
+from typing import Final
 
-import numpy as np
+from src.font.ot import Assembler, ot, record
+from src.llm.model import ENC_LEN, BigramEncoder
 
-from src.font.ot import Assembler
-from src.llm.compact import (
-    ASCII_COUNT,
-    CHUNK_SIZE,
-    CONTEXT_SIZE,
-    ENC_LEN,
-    HEADS,
-    POSITION_WEIGHTS,
-    VALUE_DIM,
-    CompactEncoder,
-    context_ids,
-)
-from src.llm.gsub.arithmetic import HeadReduction
-from src.llm.gsub.layout import ChunkInput, stage_chunks
+_CLASS_COUNT: Final[int] = 49
+_WEIGHT_VALUES: Final[tuple[int, ...]] = (-3, -2, -1, 0, 1, 2, 3)
 
 
-def _select_chunk(
-    assembler: Assembler, staged: ChunkInput, roles: Sequence[tuple[str, ...]], pad: str
-) -> None:
-    """Right-align up to eight keys so the last active token supplies the query."""
-    context = tuple(g for row in staged.trits for g in row)
-    select = [assembler.single(dict(zip(staged.tokens, role, strict=True))) for role in roles]
+def _check_sources(assembler: Assembler, names: tuple[str, ...]) -> None:
+    if any(not isinstance(name, str) or not name or name == ".notdef" for name in names):
+        raise ValueError("source glyph names must be nonempty and cannot be .notdef")
+    if len(set(names)) != len(names) or set(names) - assembler.glyphs.keys():
+        raise ValueError("source glyphs must be distinct and registered")
+
+
+def _input_glyphs(
+    assembler: Assembler, owned: Mapping[str, str], trigger: str, end: str
+) -> tuple[str, ...]:
+    if set(owned) != {chr(code) for code in range(32, 127)}:
+        raise ValueError("owned must map every printable ASCII character")
+    source = tuple(owned[chr(code)] for code in range(32, 127))
+    _check_sources(assembler, (*source, trigger, end))
+    if {trigger, end, *source} & assembler.marks:
+        raise ValueError("record markers and source glyphs must be bases")
+    return source
+
+
+def _saturated_scan(assembler: Assembler, runs: tuple[str, ...], terms: tuple[str, ...]) -> int:
+    """Compile one reusable forward scan over ``[-32, 31]``."""
     rules = []
-    for n in range(CHUNK_SIZE, 0, -1):
-        missing = CHUNK_SIZE - n
-        actions = [(CONTEXT_SIZE + i, select[missing + i]) for i in range(n)]
-        if missing:
-            padding = assembler.multi(
-                {g: [g] + [pad] * missing for g in staged.trits[-1]}, tag=None
-            )
-            actions.append((CONTEXT_SIZE - 1, padding))
-        rules.append(
-            assembler.chain(
-                [context] * CONTEXT_SIZE + [staged.tokens] * n,
-                actions,
-                ahead=[staged.stop] if missing else [],
-            )
-        )
-    assembler.add(rules, visible=(*context, *staged.tokens, staged.stop))
-
-
-def _attention_rows(
-    assembler: Assembler,
-    model: CompactEncoder,
-    staged: ChunkInput,
-    roles: Sequence[tuple[str, ...]],
-    pad: str,
-    reduction: HeadReduction,
-    prefix: str,
-) -> list[str]:
-    """Fuse each Q/K pair into four weight/V patterns, independent of other tokens."""
-    context = [g for row in staged.trits for g in row]
-    sources: list[tuple[str, int, int | None]] = [
-        (g, (ASCII_COUNT if model.version == 1 else 0) + i, None) for i, g in enumerate(context)
-    ]
-    for position, role in enumerate(roles[:-1]):
-        sources.extend(
-            (
-                g,
-                i if model.version == 1 else 3 * CONTEXT_SIZE + position * ASCII_COUNT + i,
-                position,
-            )
-            for i, g in enumerate(role)
-        )
-    bias = [assembler.glyph(f"{prefix}.skip.{i}") for i in range(ASCII_COUNT)]
-    patterns = {}
-    expansion = {}
-    bits = (model.values > 0).astype(int) @ (1 << np.arange(VALUE_DIM))
-    for last, terms in enumerate((reduction.term, reduction.last)):
-        for weight in (0, 1, 2, 4, 8) if model.version == 1 else (0, 1, 2, 4):
-            for mask in range(1 << VALUE_DIM) if weight else [0]:
-                key = last, weight, mask
-                glyph = assembler.glyph(f"{prefix}.pattern.{last}.{weight}.{mask}")
-                patterns[key] = glyph
-                # Individual masked heads retain zero slots so the interleaved
-                # reduction rows stay aligned across all four heads.
-                expansion[glyph] = [
-                    terms[weight if mask & (1 << i) else 0] for i in range(VALUE_DIM)
-                ] + [reduction.last_denom[weight] if last else terms[weight]]
-                if not weight and model.version == 1:
-                    expansion[glyph] = []
-    scores = model.scores.astype(np.int64)
-    weights = np.where(scores == -2, 0, 1 << np.maximum(scores + 1, 0))
-    keys = [pad, *(g for row in roles[:-1] for g in row)]
-    # In a consumed record the keys are contiguous. For an active chunk with
-    # zero context, seed each head with the six keys' combined positive mass
-    # and denominator. Keep the individual rows when retaining the prompt.
-    neutral = None
-    if not staged.saved:
-        zeros = [row[1] for row in staged.trits]
-        prior = assembler.glyph(f"{prefix}.initial")
-        stub = assembler.glyph(f"{prefix}.initial.stub")
-        reset = assembler.single({zeros[0]: prior, **dict.fromkeys(zeros[1:], stub)})
-        assembler.add(
-            [assembler.chain(zeros, [(i, reset) for i in range(CONTEXT_SIZE)], ahead=[keys])]
-        )
-        context.extend((prior, stub))
-        neutral_ids = (ASCII_COUNT if model.version == 1 else 0) + context_ids([0] * CONTEXT_SIZE)
-        neutral = prior, stub, neutral_ids
-    rules = []
-    for q, query in enumerate(roles[-1]):
-        entries = {pad: [patterns[0, 0, 0]] * HEADS if model.version == 1 else []}
-        query_key = (
-            q if model.version == 1 else 3 * CONTEXT_SIZE + (CHUNK_SIZE - 1) * ASCII_COUNT + q
-        )
-        for glyph, key, pos in [*sources, (query, query_key, CHUNK_SIZE - 1)]:
-            row = weights[q, key]
-            if pos is not None and model.version == 1:
-                row = row * POSITION_WEIGHTS[pos]
-            last = glyph == query
-            entries[glyph] = (
-                [
-                    patterns[last, int(row[h]), int(bits[key, h]) if row[h] else 0]
-                    for h in range(HEADS)
-                ]
-                if row.any()
-                else []
-            )
-        entries[query].append(bias[q])
-        if neutral is not None:
-            prior, stub, neutral_ids = neutral
-            neutral_weights = weights[q, neutral_ids]
-            positive = (neutral_weights[:, :, None] * (model.values[neutral_ids] > 0)).sum(axis=0)
-            entries[prior] = [
-                reduction.running[int(value)]
-                for row, mass in zip(positive, neutral_weights.sum(axis=0), strict=True)
-                for value in (*row, mass)
-            ]
-            entries[stub] = []
-        action = assembler.multi(entries, tag=None)
-        inputs = [context] * CONTEXT_SIZE + [keys] * (CHUNK_SIZE - 1) + [query]
-        # Replace right to left to keep every input index inside the shaping window.
-        rules.append(assembler.chain(inputs, [(i, action) for i in reversed(range(len(inputs)))]))
-    assembler.add(rules, visible=(*context, *keys, *roles[-1]))
-    assembler.multi(expansion)
-    return bias
-
-
-def _project_heads(
-    assembler: Assembler, model: CompactEncoder, reduction: HeadReduction, bias: Sequence[str]
-) -> None:
-    codes = reduction.codes
-    actions = []
-    for head in range(HEADS):
+    for state, state_glyph in zip(range(-32, 32), runs, strict=True):
         mapping = {
-            g: [reduction.partial[int(n) + 2] for n in row]
-            for g, row in zip(codes, model.projection[head], strict=True)
+            term: runs[max(-32, min(31, state + weight)) + 32]
+            for term, weight in zip(terms, _WEIGHT_VALUES, strict=True)
         }
-        actions.append((head, assembler.multi(mapping, tag=None)))
-    mapping = {
-        g: [reduction.residual[int(n) + 2] for n in row]
-        for g, row in zip(bias, model.residual, strict=True)
-    }
-    actions.append((HEADS, assembler.multi(mapping, tag=None)))
-    assembler.add([assembler.chain([codes] * HEADS + [bias], reversed(actions))])
+        rules.append(assembler.rule(terms, assembler.single(mapping), back=[state_glyph]))
+    return assembler.add(rules, visible=(*runs, *terms))
 
 
 def install_encoder(
     assembler: Assembler,
     owned: Mapping[str, str],
-    model: CompactEncoder,
+    model: BigramEncoder,
     *,
     trigger: str = "llmStart",
     end: str = "llmEnd",
     prefix: str = "llm",
     consume: bool = False,
-) -> tuple[tuple[str, ...], ...]:
-    """Insert six trit glyphs before end for records of up to 35 printable ASCII characters.
+) -> tuple[tuple[str, str], ...]:
+    """Compile a version-three encoder without duplicating bigram glyphs."""
+    if not isinstance(model, BigramEncoder):
+        raise TypeError("model must be a BigramEncoder")
+    if not isinstance(prefix, str) or not prefix:
+        raise ValueError("prefix must be a nonempty string")
+    if any(name.startswith(prefix + ".") for name in assembler.glyphs):
+        raise ValueError("prefix is already in use")
+    source = _input_glyphs(assembler, owned, trigger, end)
+    chars = tuple(chr(code) for code in range(32, 127))
+    stem = prefix + ".v3"
+    armed = assembler.glyph(f"{stem}.armed")
+    saved = {name: assembler.glyph(f"{stem}.saved.{code}") for code, name in enumerate(source, 32)}
+    classes = tuple(assembler.glyph(f"{stem}.class.{index}") for index in range(_CLASS_COUNT))
+    bigrams = tuple(
+        assembler.glyph(f"{stem}.bg.{index}") for index in range(model.weights.shape[0])
+    )
+    terms = tuple(assembler.glyph(f"{stem}.term.{weight}") for weight in _WEIGHT_VALUES)
+    runs = tuple(assembler.glyph(f"{stem}.run.{state}") for state in range(-32, 32))
+    bits = tuple(
+        (
+            assembler.glyph(f"{stem}.bit.{channel}.0"),
+            assembler.glyph(f"{stem}.bit.{channel}.1"),
+        )
+        for channel in range(model.channels)
+    )
+    eos = classes[0]
 
-    Each returned row corresponds to one trit position, ordered by value (-1, 0, +1).
-    The owned mapping must contain every printable ASCII character.
-    With consume=True, valid prompt glyphs are removed while the surrounding
-    trigger and end markers remain. Invalid records are left unchanged.
-    """
-    staged = stage_chunks(assembler, trigger, end, owned, prefix, consume=consume)
-    reduction = HeadReduction(assembler, prefix, model.max_sum, 8 if model.version == 1 else 4)
-    roles = [
-        tuple(assembler.glyph(f"{prefix}.key.{p}.{i}") for i in range(ASCII_COUNT))
-        for p in range(CHUNK_SIZE)
-    ]
-    pad = assembler.glyph(f"{prefix}.pad")
-    start = len(assembler.features["rlig"])
-    _select_chunk(assembler, staged, roles, pad)
-    bias = _attention_rows(assembler, model, staged, roles, pad, reduction, prefix)
-    reduction.attention()
-    _project_heads(assembler, model, reduction, bias)
-    reduction.project(staged.trits)
-    assembler.repeat(start, len(assembler.features["rlig"]), times=(ENC_LEN - 1) // CHUNK_SIZE)
-    reduction.finish(staged, end)
-    return staged.trits
+    arm_action = assembler.single({trigger: armed})
+    assembler.add(
+        [
+            assembler.rule(
+                trigger,
+                arm_action,
+                ahead=[source] * length + [[end]],
+            )
+            for length in range(1, ENC_LEN + 1)
+        ]
+    )
+
+    classify = assembler.multi(
+        {
+            name: [saved[name], classes[model.fold(character)]]
+            for character, name in zip(chars, source, strict=True)
+        },
+        tag=None,
+    )
+    append_eos = assembler.multi({end: [eos, end]}, tag=None)
+    assembler.add([assembler.rule(source, classify, back=[armed])], visible=(armed, *source))
+    assembler.repeat(len(assembler.features["rlig"]) - 1, len(assembler.features["rlig"]), ENC_LEN)
+    assembler.add([assembler.rule(end, append_eos, back=[armed])], visible=(armed, end))
+
+    pair_rules = []
+    for previous in range(_CLASS_COUNT):
+        previous_glyphs = (armed, classes[0]) if previous == 0 else (classes[previous],)
+        mapping = {
+            classes[current]: bigrams[int(model.bg_table[previous, current])]
+            for current in range(_CLASS_COUNT)
+        }
+        pair_rules.append(
+            record(
+                ot.ReverseChainSingleSubst,
+                Format=1,
+                Coverage=assembler.cov(classes),
+                BacktrackCoverage=[assembler.cov(previous_glyphs)],
+                LookAheadCoverage=[],
+                Substitute=[mapping[glyph] for glyph in classes],
+            )
+        )
+    assembler.add(pair_rules, visible=(*classes, armed))
+
+    scan_lookup = _saturated_scan(assembler, runs, terms)
+    drop_work = assembler.multi({glyph: [] for glyph in (*terms, *runs)}, tag=None)
+    neg_runs = runs[:32]
+    pos_runs = runs[32:]
+    seeds: dict[int, int] = {}
+    for channel in range(model.channels):
+        expansion = {
+            bigram: [terms[int(model.weights[index, channel]) + 3], bigram]
+            for index, bigram in enumerate(bigrams)
+            if model.weights[index, channel] != 0
+        }
+        expand = assembler.multi(expansion, tag=None) if expansion else None
+        bias = int(model.bias[channel])
+        seed = seeds.get(bias)
+        if seed is None:
+            seed = assembler.multi({armed: [armed, runs[bias + 32]]}, tag=None)
+            seeds[bias] = seed
+        if expand is not None:
+            assembler.replay(expand)
+        assembler.replay(seed)
+        assembler.replay(scan_lookup)
+        emit_zero = assembler.multi({end: [bits[channel][0], end]}, tag=None)
+        emit_one = assembler.multi({end: [bits[channel][1], end]}, tag=None)
+        assembler.add(
+            [
+                assembler.rule(end, emit_zero, back=[neg_runs]),
+                assembler.rule(end, emit_one, back=[pos_runs]),
+            ],
+            visible=(*runs, end),
+        )
+        assembler.replay(drop_work)
+
+    temporary = tuple(
+        name
+        for name in assembler.glyphs
+        if name.startswith(stem + ".") and not name.startswith(stem + ".bit.")
+    )
+    cleanup = {name: [] for name in temporary}
+    cleanup.update({glyph: [original] for original, glyph in saved.items()} if not consume else {})
+    if not consume:
+        cleanup.update({name: [name] for name in source})
+    cleanup[armed] = [trigger]
+    bit_coverage = tuple(g for row in bits for g in row)
+    assembler.multi({**cleanup, **{glyph: [glyph] for glyph in bit_coverage}}, tag="rlig")
+    return bits

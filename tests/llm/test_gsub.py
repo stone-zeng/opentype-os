@@ -11,9 +11,9 @@ from fontTools.ttLib import TTFont
 
 from src.font.ot import Assembler
 from src.font.packing import inspect
-from src.llm.gsub.decoder_v3 import V3GeneratorProgram, install_v3_generator
-from src.llm.gsub.encoder_v3 import install_bigram_encoder
-from src.llm.v3 import MAX_OUTPUT, BigramEncoder, BilinearSubwordDecoder
+from src.llm.gsub.decoder import GeneratorProgram, install_generator
+from src.llm.gsub.encoder import install_encoder
+from src.llm.model import MAX_OUTPUT, BigramEncoder, BilinearSubwordDecoder
 from tests.support.fonts import GSUBFont
 
 
@@ -52,18 +52,18 @@ def _encoder_font(
 ) -> tuple[GSUBFont, dict[str, str], tuple[tuple[str, str], ...]]:
     assembler = Assembler()
     owned = _owned(assembler)
-    bits = install_bigram_encoder(assembler, owned, model, consume=consume)
+    bits = install_encoder(assembler, owned, model, consume=consume)
     return GSUBFont(assembler), owned, bits
 
 
 def _decoder_font(
     model: BilinearSubwordDecoder, *, channels: int = 8
-) -> tuple[GSUBFont, V3GeneratorProgram, tuple[tuple[str, str], ...]]:
+) -> tuple[GSUBFont, GeneratorProgram, tuple[tuple[str, str], ...]]:
     assembler = Assembler()
     bits = tuple(
         (assembler.glyph(f"input.{i}.0"), assembler.glyph(f"input.{i}.1")) for i in range(channels)
     )
-    program = install_v3_generator(assembler, model, bits=bits)
+    program = install_generator(assembler, model, bits=bits)
     return GSUBFont(assembler), program, bits
 
 
@@ -139,8 +139,8 @@ def test_v3_standalone_capacity(tmp_path: Path) -> None:
         assembler = Assembler()
         owned = _owned(assembler)
         encoder = _encoder(seed=heads, channels=20, clusters=850)
-        bits = install_bigram_encoder(assembler, owned, encoder, consume=True)
-        install_v3_generator(assembler, model, bits=bits)
+        bits = install_encoder(assembler, owned, encoder, consume=True)
+        install_generator(assembler, model, bits=bits)
         assert len(assembler.glyphs) - len(owned) - 3 <= 5_400
         builder = FontBuilder(1000, isTTF=True)
         names = list(assembler.glyphs)
@@ -168,8 +168,8 @@ def test_long_multirecord_stress() -> None:
     decoder = _decoder(channels=20, heads=9)
     assembler = Assembler()
     owned = _owned(assembler)
-    bits = install_bigram_encoder(assembler, owned, encoder, consume=True)
-    program = install_v3_generator(assembler, decoder, bits=bits)
+    bits = install_encoder(assembler, owned, encoder, consume=True)
+    program = install_generator(assembler, decoder, bits=bits)
     font = GSUBFont(assembler)
     records = [f"read file {i} +?" * 5 for i in range(13)]
     source = [

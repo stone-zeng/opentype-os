@@ -7,10 +7,10 @@ from pathlib import Path
 import numpy as np
 
 from src.font.ot import Assembler
-from src.llm.gsub.decoder_v3 import install_v3_generator
-from src.llm.gsub.encoder_v3 import install_bigram_encoder
-from src.llm.tools.train_v3 import build_constrained_bpe, tokenize_response, train_v3
-from src.llm.v3 import BigramEncoder, BilinearSubwordDecoder
+from src.llm.gsub.decoder import install_generator
+from src.llm.gsub.encoder import install_encoder
+from src.llm.model import BigramEncoder, BilinearSubwordDecoder
+from src.llm.tools.train import build_constrained_bpe, tokenize_response, train
 from tests.support.fonts import GSUBFont
 
 
@@ -49,15 +49,15 @@ def _rows() -> tuple[list[dict[str, str]], list[dict[str, str]]]:
 
 
 def test_tiny_train_exports_loads_and_compiles(tmp_path: Path) -> None:
-    train, validation = _rows()
+    train_rows, validation = _rows()
     train_path = tmp_path / "train.jsonl"
     validation_path = tmp_path / "validation.jsonl"
-    train_path.write_text("\n".join(json.dumps(row) for row in train) + "\n", encoding="utf-8")
+    train_path.write_text("\n".join(json.dumps(row) for row in train_rows) + "\n", encoding="utf-8")
     validation_path.write_text(
         "\n".join(json.dumps(row) for row in validation) + "\n", encoding="utf-8"
     )
     out_dir = tmp_path / "model"
-    train_v3(
+    train(
         train_path,
         validation_path,
         out_dir,
@@ -95,12 +95,12 @@ def test_tiny_train_exports_loads_and_compiles(tmp_path: Path) -> None:
     owned = {chr(code): f"ascii.{code}" for code in range(32, 127)}
     for glyph in (*owned.values(), "llmStart", "llmEnd"):
         assembler.glyph(glyph, internal=False)
-    bits = install_bigram_encoder(assembler, owned, encoder, consume=True)
-    program = install_v3_generator(assembler, decoder, bits=bits)
+    bits = install_encoder(assembler, owned, encoder, consume=True)
+    program = install_generator(assembler, decoder, bits=bits)
     assert len(bits) == encoder.channels
     assert len(program.bits) == decoder.channels
     assert program.glyphs(np.zeros(encoder.channels, dtype=np.uint8))
-    prompt = train[0]["prompt"]
+    prompt = train_rows[0]["prompt"]
     shaped = GSUBFont(assembler).shape(["llmStart", *(owned[char] for char in prompt), "llmEnd"])
     expected = [
         "llmStart",
@@ -108,3 +108,35 @@ def test_tiny_train_exports_loads_and_compiles(tmp_path: Path) -> None:
         "llmEnd",
     ]
     assert shaped == expected
+
+
+def test_deployed_assets_and_manifest_no_torch() -> None:
+    import subprocess
+    import sys
+
+    from src import ROOT
+
+    assets = ROOT / "assets/llm"
+    manifest = json.loads((assets / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == 3
+    for name in (
+        "encoder.npz",
+        "decoder.npz",
+        "src/llm/model.py",
+        "src/llm/gsub/encoder.py",
+        "src/llm/gsub/decoder.py",
+        "src/llm/tools/train.py",
+    ):
+        path = assets / name if name.endswith(".npz") else ROOT / name
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == manifest["sha256"][name]
+    code = """
+import sys
+from src.llm.model import BigramEncoder, BilinearSubwordDecoder
+from src.llm.tools.train import build_constrained_bpe
+encoder = BigramEncoder.load(sys.argv[1])
+decoder = BilinearSubwordDecoder.load(sys.argv[1])
+assert isinstance(decoder.generate(encoder.encode("hello")), str)
+assert build_constrained_bpe(["hello"], 16, 3)
+assert "torch" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", code, str(assets)], cwd=ROOT, check=True)

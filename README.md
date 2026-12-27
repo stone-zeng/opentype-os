@@ -21,7 +21,7 @@ uv run python -m src.build
 
 The build produces monochrome `build/opentype-os.ttf` and color `build/opentype-os-colr.ttf`. Their WOFF2 equivalents, `build/opentype-os.woff2` and `build/opentype-os-colr.woff2`, are intended for web use.
 
-The default build skips the experimental language model; `llm` commands return `ERR`. To include it, place `encoder.npz`, `decoder.npz` and `model.npz` under `assets/llm/` and run `uv run python -m src.build --with-llm`.
+The build includes the language model from `assets/llm/encoder.npz` and `assets/llm/decoder.npz`.
 
 ## Try it
 

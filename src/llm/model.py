@@ -1,5 +1,6 @@
 """Integer reference models for the version-three language model."""
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
@@ -7,13 +8,14 @@ from typing import Self
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from src.llm import tokenizer
-from src.llm.artifacts import sha256
-
 ENC_LEN = 35
 MAX_OUTPUT = 16
 CHARS = "abcdefghijklmnopqrstuvwxyz0123456789 +-*/?.=,:!_"
 CHAR_CLASSES = {character: index + 1 for index, character in enumerate(CHARS)}
+
+
+def sha256(path: str | Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def _check_array(name: str, value: np.ndarray, shape: tuple[int, ...], dtype: np.dtype) -> None:
@@ -62,9 +64,12 @@ class BigramEncoder:
         return CHAR_CLASSES.get(character.lower(), 0)
 
     def _classes(self, text: str) -> list[int]:
-        tokenizer.encode(text, ENC_LEN)
+        if not isinstance(text, str):
+            raise TypeError("text must be a string")
         if not 1 <= len(text) <= ENC_LEN:
             raise ValueError("text must contain between one and 35 characters")
+        if any(not 32 <= ord(character) <= 126 for character in text):
+            raise ValueError("only printable ASCII is supported")
         return [self.fold(character) for character in text]
 
     def encode(self, text: str) -> NDArray[np.uint8]:
@@ -100,7 +105,7 @@ class BigramEncoder:
 
 
 @dataclass(frozen=True)
-class V3DecodeStep:
+class DecodeStep:
     """The integer score and readout selected by one decoder step."""
 
     sums: NDArray[np.int64]
@@ -187,7 +192,7 @@ class BilinearSubwordDecoder:
             raise ValueError("expected binary encoder bits")
         return values.astype(np.uint8)
 
-    def step(self, bits: ArrayLike, history_tokens: ArrayLike) -> V3DecodeStep:
+    def step(self, bits: ArrayLike, history_tokens: ArrayLike) -> DecodeStep:
         """Evaluate one autoregressive subword step exactly."""
         context = self._validate_bits(bits)
         history = [int(token) for token in np.asarray(history_tokens).tolist()]
@@ -208,7 +213,7 @@ class BilinearSubwordDecoder:
         ).sum(axis=0)
         total = ctx_sum + hist_sum + self.head_bias.astype(np.int64)
         code = sum((int(total[head] >= 0) << head) for head in range(self.heads))
-        return V3DecodeStep(total, code, int(self.readout[rows[-1], code]))
+        return DecodeStep(total, code, int(self.readout[rows[-1], code]))
 
     def generate(self, bits: ArrayLike) -> str:
         """Greedily generate and truncate the printable response."""

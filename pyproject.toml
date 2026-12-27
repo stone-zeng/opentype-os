@@ -30,7 +30,7 @@ select = ["E4", "E7", "E9", "F", "W", "I", "UP", "B", "C4", "SIM", "PIE", "PERF"
 ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.pyright]
-include = ["src", "tools"]
+include = ["src"]
 pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
