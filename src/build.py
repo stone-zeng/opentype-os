@@ -1,10 +1,19 @@
 """Build the OpenType OS font and its native GSUB machine."""
 
 import argparse
+import tomllib
+from collections.abc import Generator
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from shutil import copyfile
+from time import perf_counter, time
+from unittest.mock import patch
 
 from fontTools.fontBuilder import FontBuilder
+from fontTools.misc.timeTools import timestampSinceEpoch
+from fontTools.ttLib import woff2
 from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
@@ -18,8 +27,8 @@ from src.machine.native import NativeMachine
 
 OUTPUT = ROOT / "build" / "opentype-os.ttf"
 COLOR_OUTPUT = OUTPUT.with_name("opentype-os-colr.ttf")
-# 2026-12-23 20:00 UTC+8 in the OpenType epoch.
-TIMESTAMP = 3_880_872_000
+DEFAULT_WOFF2_QUALITY = 6
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
 
 def setup_glyphs(font: FontBuilder, cpu: NativeMachine, video: Framebuffer) -> None:
@@ -118,10 +127,10 @@ def setup_names(
             "licenseInfoURL": "https://openfontlicense.org",
             "familyName": family,
             "styleName": "Regular",
-            "uniqueFontIdentifier": f"{family} Regular 0.1.0",
+            "uniqueFontIdentifier": f"{family} Regular {VERSION}",
             "fullName": f"{family} Regular",
             "psName": ps_name,
-            "version": "Version 0.1.0",
+            "version": f"Version {VERSION}",
         }
     )
     if user_steps is None:
@@ -153,35 +162,62 @@ def build_font() -> tuple[FontBuilder, Framebuffer]:
     gpos.install(video, font.font)
     if sum(len(lookup.SubTable) for lookup in assembler.lookups) >= 16384:
         raise ValueError("GSUB exceeds the HarfBuzz subtable reference limit")
-    font.font["head"].fontRevision = 0.1  # type: ignore
-    font.font["head"].created = TIMESTAMP  # type: ignore
-    font.font["head"].modified = TIMESTAMP
+    # The fixed-point head revision holds major.minor; the name table keeps the full version.
+    major, minor, *_ = VERSION.split(".")
+    timestamp = timestampSinceEpoch(time())
+    font.updateHead(fontRevision=float(f"{major}.{minor}"), created=timestamp, modified=timestamp)
     font.font.recalcTimestamp = False
     return font, video
 
 
-def save(font: FontBuilder, path: Path, *, woff2: bool) -> None:
-    for flavor in (None, "woff2") if woff2 else (None,):
-        output = path.with_suffix(".woff2") if flavor else path
-        font.font.flavor = flavor
-        font.save(output)
-        print(f"Built {output}")
+@contextmanager
+def timed(label: str) -> Generator[None]:
+    start = perf_counter()
+    yield
+    print(f"{label} in {perf_counter() - start:.2f}s", flush=True)
 
 
-def build(*, woff2: bool = True) -> None:
-    font, video = build_font()
+def compress_woff2(source: Path, *, quality: int) -> None:
+    output = source.with_suffix(".woff2")
+    # fontTools doesn't expose Brotli quality. Limit the override to this worker process.
+    compress = partial(woff2.brotli.compress, quality=quality)
+    with (
+        timed(f"Built {output} (Brotli {quality})"),
+        patch.object(woff2.brotli, "compress", compress),
+    ):
+        woff2.compress(source, output)
+
+
+def build(*, woff2: bool = True, woff2_quality: int = DEFAULT_WOFF2_QUALITY) -> None:
+    with timed("Assembled shared font data"):
+        font, video = build_font()
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     copyfile(ROOT / "OFL.txt", OUTPUT.parent / "OFL.txt")
-    save(font, OUTPUT, woff2=woff2)
+    with timed(f"Built {OUTPUT}"):
+        font.save(OUTPUT)
+    with timed(f"Built {COLOR_OUTPUT}"):
+        # A new name table also needs new name records for fvar and STAT.
+        setup_names(font, "OpenType OS Color", "OpenTypeOSColor-Regular")
+        video.install_color(font)
+        font.save(COLOR_OUTPUT)
 
-    # A new name table also needs new name records for fvar and STAT.
-    setup_names(font, "OpenType OS Color", "OpenTypeOSColor-Regular")
-    video.install_color(font)
-    save(font, COLOR_OUTPUT, woff2=woff2)
+    if woff2:
+        compress = partial(compress_woff2, quality=woff2_quality)
+        with ProcessPoolExecutor(max_workers=2) as pool:
+            list(pool.map(compress, (OUTPUT, COLOR_OUTPUT)))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ttf-only", action="store_true", help="skip WOFF2 compression")
+    parser.add_argument(
+        "--woff2-quality",
+        type=int,
+        choices=range(12),
+        default=DEFAULT_WOFF2_QUALITY,
+        metavar="0-11",
+        help="Brotli compression level for WOFF2 (default: %(default)s)",
+    )
     args = parser.parse_args()
-    build(woff2=not args.ttf_only)
+    with timed("Completed build"):
+        build(woff2=not args.ttf_only, woff2_quality=args.woff2_quality)

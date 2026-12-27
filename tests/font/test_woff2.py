@@ -3,10 +3,13 @@
 from collections.abc import Mapping
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
-from fontTools.ttLib import TTFont
+from fontTools.ttLib import TTFont, woff2
 
+from src.build import compress_woff2
+from tests.font.test_ot import make_test_font
 from tests.support.fonts import (
     COLOR_FONT,
     MONO_FONT,
@@ -16,6 +19,23 @@ from tests.support.fonts import (
     font_data,
     glyph_run,
 )
+
+
+@pytest.mark.parametrize("quality", [0, 6, 11])
+def test_woff2_quality(tmp_path: Path, quality: int):
+    source = tmp_path / "font.ttf"
+    with make_test_font() as font:
+        font.save(source)
+    original = source.read_bytes()
+
+    with patch.object(woff2.brotli, "compress", wraps=woff2.brotli.compress) as encoder:
+        compress_woff2(source, quality=quality)
+        assert encoder.call_args.kwargs["quality"] == quality
+        assert woff2.brotli.compress is encoder
+
+    assert source.read_bytes() == original
+    with TTFont(source.with_suffix(".woff2")) as compressed:
+        assert compressed.flavor == "woff2"
 
 
 def shape(font: HBFont, text: str, variations: Mapping[str, float]) -> list[GlyphRecord]:
@@ -35,11 +55,12 @@ def test_woff2_matches_ttf(source: Path):
         assert original.getGlyphOrder() == compressed.getGlyphOrder()
         assert original.getBestCmap() == compressed.getBestCmap()
         assert original["hmtx"].metrics == compressed["hmtx"].metrics
-        assert original["head"].unitsPerEm == compressed["head"].unitsPerEm
+        assert original["head"].unitsPerEm == compressed["head"].unitsPerEm  # type: ignore
         for name_id in (1, 2, 6):
             assert original["name"].getDebugName(name_id) == compressed["name"].getDebugName(
                 name_id
             )
+        assert original.reader is not None and compressed.reader is not None
         for tag in ("GDEF", "GSUB", "GPOS", "fvar", "STAT", "COLR", "CPAL"):
             if tag in original:
                 assert original.reader[tag] == compressed.reader[tag]
@@ -52,11 +73,8 @@ def test_woff2_matches_ttf(source: Path):
             "video.vector.ui.mint",
         ):
             expected = original["gvar"].variations[name]
-            actual = compressed["gvar"].variations[name]
             assert expected
-            assert [(v.axes, v.coordinates) for v in actual] == [
-                (v.axes, v.coordinates) for v in expected
-            ]
+            assert compressed["gvar"].variations[name] == expected
 
         # HarfBuzz in this environment does not decode WOFF2 itself. Convert it
         # back to SFNT before comparing the shaped glyphs and variable outlines.
