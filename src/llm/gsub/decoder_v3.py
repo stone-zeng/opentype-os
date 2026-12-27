@@ -301,10 +301,12 @@ def install_v3_generator(
         for index in (0,)
     }
     mid_signatures = {
-        _context_signature(model, index, head, value)
+        signature
         for head in range(heads)
         for value in range(4)
         for index in range(1, crumb_count)
+        for signature in [_context_signature(model, index, head, value)]
+        if any(signature)
     }
     first_work = {
         signature: glyph(f"first.work.{index}")
@@ -316,9 +318,11 @@ def install_v3_generator(
     }
 
     vectors = {
-        tuple(int(value) for value in model.hist_weights[row, head])
+        vector
         for row in row_ids
         for head in range(heads)
+        for vector in [tuple(int(value) for value in model.hist_weights[row, head])]
+        if any(vector)
     }
     kv = {
         (vector, kind): glyph(f"kv.{kind}.{index}")
@@ -356,20 +360,29 @@ def install_v3_generator(
         for query in [_binary_code(model.queries[step, row, head])]
         for vector in [tuple(int(value) for value in model.hist_weights[row, head])]
     }
+    if not ordinary_values:
+        ordinary_values = {0}
     first_term = {value: glyph(f"first.term.{value}") for value in sorted(first_values)}
     ordinary_term = {value: glyph(f"ordinary.term.{value}") for value in sorted(ordinary_values)}
     last_term = {value: glyph(f"last.term.{value}") for value in sorted(last_values)}
 
-    expand = {
-        lanes[index][head][value]: [
-            lanes[index][head][value],
-            (first_work if index == 0 else mid_work)[_context_signature(model, index, head, value)],
-            q_slot,
-        ]
-        for index in range(crumb_count)
-        for head in range(heads)
-        for value in range(4)
-    }
+    expand: dict[str, list[str]] = {}
+    for index in range(crumb_count):
+        for head in range(heads):
+            for value in range(4):
+                signature = _context_signature(model, index, head, value)
+                if index == 0:
+                    expand[lanes[index][head][value]] = [
+                        lanes[index][head][value],
+                        first_work[signature],
+                        q_slot,
+                    ]
+                elif any(signature):
+                    expand[lanes[index][head][value]] = [
+                        lanes[index][head][value],
+                        mid_work[signature],
+                        q_slot,
+                    ]
     for vector in vectors:
         for kind in (history_key, recent_key):
             expand[kv[vector, kind]] = [
@@ -461,13 +474,11 @@ def install_v3_generator(
     def prepare_step(step: int) -> None:
         assembler.replay(broadcast_lookup)
         assembler.replay(expand_lookup)
-        assembler.multi(
-            {
-                arrived[head, row]: [
-                    kv[
-                        tuple(int(value) for value in model.hist_weights[row, head]),
-                        recent_key,
-                    ],
+        arrive_map: dict[str, list[str]] = {}
+        for head in range(heads):
+            for row in row_ids:
+                vector = tuple(int(value) for value in model.hist_weights[row, head])
+                target = [
                     last_term[
                         (1 if step == 0 else 4)
                         * int(
@@ -481,10 +492,10 @@ def install_v3_generator(
                     q_emit[_binary_code(model.queries[step, row, head])],
                     slots[head],
                 ]
-                for head in range(heads)
-                for row in row_ids
-            }
-        )
+                if any(vector):
+                    target.insert(0, kv[vector, recent_key])
+                arrive_map[arrived[head, row]] = target
+        assembler.multi(arrive_map)
         assembler.replay(propagate_q)
         assembler.replay(eval_contrib)
         assembler.replay(drop_q)

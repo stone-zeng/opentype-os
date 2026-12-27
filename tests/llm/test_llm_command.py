@@ -2,20 +2,29 @@
 
 from collections.abc import Callable, Sequence
 
+import numpy as np
 import pytest
 from fontTools.ttLib import TTFont
 
 from src import ROOT
 from src.font.color import Color
 from src.llm.compact import CompactDecoder, CompactEncoder
+from src.llm.v3 import BigramEncoder, BilinearSubwordDecoder
 from tests.support.fonts import Machine, color_layers, instance, shape_buffer
 from tests.support.terminal import INK, LEADING, PITCH, screen, shape
 
 
 @pytest.fixture(scope="module")
 def answer() -> Callable[[str], str]:
-    encoder = CompactEncoder.load(ROOT / "assets/llm")
-    decoder = CompactDecoder.load(ROOT / "assets/llm")
+    assets = ROOT / "assets/llm"
+    with np.load(assets / "encoder.npz", allow_pickle=False) as data:
+        version = int(data["version"].item())
+    if version == 3:
+        v3_encoder = BigramEncoder.load(assets)
+        v3_decoder = BilinearSubwordDecoder.load(assets)
+        return lambda text: v3_decoder.generate(v3_encoder.encode(text))
+    encoder = CompactEncoder.load(assets)
+    decoder = CompactDecoder.load(assets)
     return lambda text: decoder.generate(encoder.encode(text))
 
 
