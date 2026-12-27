@@ -1,11 +1,14 @@
-"""Fast tests for the version-three trainer and its exported artifacts."""
+"""Fast tests for the language model trainer and its exported artifacts."""
 
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
 
+from src import ROOT
 from src.font.ot import Assembler
 from src.llm.gsub.decoder import install_generator
 from src.llm.gsub.encoder import install_encoder
@@ -85,8 +88,6 @@ def test_tiny_train_exports_loads_and_compiles(tmp_path: Path) -> None:
         len({tuple(vector) for vector in decoder.hist_weights.reshape(-1, decoder.key_dim)}) <= 81
     )
     assert json.loads(metrics_path.read_text(encoding="utf-8"))["decoder"]["selected"] in {
-        "raw",
-        "calibrated",
         "phase1",
         "phase2",
     }
@@ -111,24 +112,11 @@ def test_tiny_train_exports_loads_and_compiles(tmp_path: Path) -> None:
 
 
 def test_deployed_assets_and_manifest_no_torch() -> None:
-    import subprocess
-    import sys
-
-    from src import ROOT
 
     assets = ROOT / "assets/llm"
     manifest = json.loads((assets / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == 3
-    for name in (
-        "encoder.npz",
-        "decoder.npz",
-        "src/llm/model.py",
-        "src/llm/gsub/encoder.py",
-        "src/llm/gsub/decoder.py",
-        "src/llm/tools/train.py",
-    ):
-        path = assets / name if name.endswith(".npz") else ROOT / name
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == manifest["sha256"][name]
+    for name in ("encoder.npz", "decoder.npz", "train.jsonl", "validation.jsonl", "test.jsonl"):
+        assert hashlib.sha256((assets / name).read_bytes()).hexdigest() == manifest["sha256"][name]
     code = """
 import sys
 from src.llm.model import BigramEncoder, BilinearSubwordDecoder

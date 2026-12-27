@@ -1,4 +1,4 @@
-"""Integer reference models for the version-three language model."""
+"""Integer reference models for the embedded language model."""
 
 import hashlib
 from dataclasses import dataclass
@@ -30,11 +30,8 @@ class BigramEncoder:
     bg_table: NDArray[np.uint16]
     weights: NDArray[np.int8]
     bias: NDArray[np.int8]
-    version: int = 3
 
     def __post_init__(self) -> None:
-        if self.version != 3:
-            raise ValueError("unsupported bigram encoder version")
         if self.weights.ndim != 2 or self.weights.shape[1] == 0:
             raise ValueError("invalid weights tensor")
         clusters, channels = self.weights.shape
@@ -43,8 +40,6 @@ class BigramEncoder:
         _check_array("bias", self.bias, (channels,), np.dtype(np.int8))
         if channels % 4 or np.any(self.bg_table >= clusters):
             raise ValueError("invalid bigram encoder dimensions")
-        if np.any(self.bg_table[0, :] >= clusters) or np.any(self.bg_table[:, 0] >= clusters):
-            raise ValueError("invalid bigram encoder table")
         if np.any(self.weights < -3) or np.any(self.weights > 3):
             raise ValueError("bigram weights out of range")
         if np.any(self.bias < -16) or np.any(self.bias > 16):
@@ -90,7 +85,6 @@ class BigramEncoder:
         directory.mkdir(parents=True, exist_ok=True)
         np.savez(
             directory / "encoder.npz",
-            version=np.asarray(self.version, dtype=np.uint8),
             bg_table=self.bg_table,
             weights=self.weights,
             bias=self.bias,
@@ -99,9 +93,7 @@ class BigramEncoder:
     @classmethod
     def load(cls, directory: str | Path) -> Self:
         with np.load(Path(directory) / "encoder.npz", allow_pickle=False) as data:
-            if int(data["version"].item()) != 3:
-                raise ValueError("unsupported bigram encoder version")
-            return cls(data["bg_table"], data["weights"], data["bias"], version=3)
+            return cls(data["bg_table"], data["weights"], data["bias"])
 
 
 @dataclass(frozen=True)
@@ -124,11 +116,8 @@ class BilinearSubwordDecoder:
     head_bias: NDArray[np.int8]
     readout: NDArray[np.uint16]
     encoder: str
-    version: int = 3
 
     def __post_init__(self) -> None:
-        if self.version != 3:
-            raise ValueError("unsupported bilinear decoder version")
         if not self.vocab or any(
             not isinstance(token, str)
             or not 1 <= len(token) <= 6
@@ -138,14 +127,13 @@ class BilinearSubwordDecoder:
             raise ValueError("invalid subword vocabulary")
         max_steps, rows, heads, key_dim = self.queries.shape
         vocab_size = len(self.vocab)
+        channels = self.ctx_weights.shape[0] if self.ctx_weights.ndim == 3 else 0
         if not 1 <= max_steps <= MAX_OUTPUT or heads not in (8, 9) or key_dim not in (4, 5):
             raise ValueError("invalid decoder dimensions")
         _check_array(
             "queries", self.queries, (max_steps, vocab_size + 1, heads, key_dim), np.dtype(np.int8)
         )
-        _check_array(
-            "ctx_weights", self.ctx_weights, (self._channels, heads, key_dim), np.dtype(np.int8)
-        )
+        _check_array("ctx_weights", self.ctx_weights, (channels, heads, key_dim), np.dtype(np.int8))
         _check_array(
             "hist_weights", self.hist_weights, (vocab_size + 1, heads, key_dim), np.dtype(np.int8)
         )
@@ -165,10 +153,6 @@ class BilinearSubwordDecoder:
             raise ValueError("invalid encoder hash")
         if rows != vocab_size + 1:
             raise ValueError("invalid decoder rows")
-
-    @property
-    def _channels(self) -> int:
-        return self.ctx_weights.shape[0] if self.ctx_weights.ndim == 3 else 0
 
     @property
     def channels(self) -> int:
@@ -234,7 +218,6 @@ class BilinearSubwordDecoder:
         directory.mkdir(parents=True, exist_ok=True)
         np.savez(
             directory / "decoder.npz",
-            version=np.asarray(self.version, dtype=np.uint8),
             vocab=np.asarray(self.vocab, dtype="<U6"),
             queries=self.queries,
             ctx_weights=self.ctx_weights,
@@ -248,8 +231,6 @@ class BilinearSubwordDecoder:
     def load(cls, directory: str | Path) -> Self:
         directory_path = Path(directory)
         with np.load(directory_path / "decoder.npz", allow_pickle=False) as data:
-            if int(data["version"].item()) != 3:
-                raise ValueError("unsupported bilinear decoder version")
             expected = str(data["encoder"].item())
             actual = sha256(directory_path / "encoder.npz")
             if expected != actual:
@@ -262,5 +243,4 @@ class BilinearSubwordDecoder:
                 data["head_bias"],
                 data["readout"],
                 expected,
-                version=3,
             )

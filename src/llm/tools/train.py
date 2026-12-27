@@ -1,4 +1,4 @@
-"""Train and export the integer version-three language model."""
+"""Train and export the integer language model."""
 
 from __future__ import annotations
 
@@ -325,9 +325,6 @@ def _evaluate_encoder(
     )
     train_codes = codebook.codes.astype(np.int16)
     answer_predictions: list[str] = []
-    category_by_answer: dict[str, Counter[str]] = defaultdict(Counter)
-    for row in rows:
-        category_by_answer[row["response"]][row["category"]] += 1
     for state in states:
         distances = np.abs(train_codes - np.asarray(state, dtype=np.int16)).sum(axis=1)
         nearest = int(np.flatnonzero(distances == distances.min())[0])
@@ -547,8 +544,7 @@ def _eval_integer_encoder_bits(
     return (acc >= 0).detach().cpu().numpy().astype(np.int64)
 
 
-def _train_progressive_v3(
-    fit_rows: Sequence[DataRow],
+def _train_progressive(
     train_rows: Sequence[DataRow],
     validation_rows: Sequence[DataRow],
     vocab: tuple[str, ...],
@@ -558,7 +554,7 @@ def _train_progressive_v3(
 ) -> dict[str, object]:
     """Train a 2-layer progressive binary neural network (BigramEncoder -> BilinearSubwordDecoder)."""
     torch = _torch_module()
-    table, assignments = _build_bigram_table(fit_rows, config.min_bg_freq)
+    table, assignments = _build_bigram_table(train_rows, config.min_bg_freq)
     clusters = len(assignments) + 1
     answers = tuple(sorted({row["response"] for row in train_rows}))
     valid_responses = set(answers)
@@ -566,18 +562,18 @@ def _train_progressive_v3(
     categories = sorted({row["category"] for row in validation_rows})
     answer_tokens = [[*tokenize_response(answer, vocab), 0] for answer in answers]
 
-    tr_seq = torch.as_tensor(_sequences(fit_rows, table), dtype=torch.long, device=device)
+    tr_seq = torch.as_tensor(_sequences(train_rows, table), dtype=torch.long, device=device)
     va_seq = torch.as_tensor(_sequences(validation_rows, table), dtype=torch.long, device=device)
-    tr_y_np = np.array([answer_to_id[row["response"]] for row in fit_rows], dtype=np.int64)
+    tr_y_np = np.array([answer_to_id[row["response"]] for row in train_rows], dtype=np.int64)
     va_y_np = np.array([answer_to_id.get(row["response"], -1) for row in validation_rows])
     tr_y = torch.as_tensor(tr_y_np, dtype=torch.long, device=device)
 
-    cat_counts = Counter(row["category"] for row in fit_rows)
-    ans_counts = Counter(row["response"] for row in fit_rows)
+    cat_counts = Counter(row["category"] for row in train_rows)
+    ans_counts = Counter(row["response"] for row in train_rows)
     sample_weights = torch.tensor(
         [
             1.0 / math.sqrt(cat_counts[row["category"]] * ans_counts[row["response"]])
-            for row in fit_rows
+            for row in train_rows
         ],
         dtype=torch.float32,
         device=device,
@@ -658,7 +654,7 @@ def _train_progressive_v3(
             seq_in = torch.where(drop_mask, torch.zeros_like(tr_seq), tr_seq)
         else:
             seq_in = tr_seq
-        acc = bq.expand(len(fit_rows), -1)
+        acc = bq.expand(len(train_rows), -1)
         for step in range(seq_in.shape[1]):
             acc = _ste_clamp(acc + wq[seq_in[:, step]], -32, 31)
         progress = epoch / max(p1_epochs - 1, 1)
@@ -702,9 +698,9 @@ def _train_progressive_v3(
                 best_p1 = (key, epoch + 1, gamma, wi.copy(), bi.copy(), c2a.copy())
     assert best_p1 is not None
     p1_key, p1_best_ep, p1_gamma, w_p1, b_p1, c2a_p1 = best_p1
-    if len(fit_rows) >= 100:
+    if len(train_rows) >= 100:
         print(
-            f"[v3-p1] ep={p1_best_ep:3d} g={p1_gamma:.2f} "
+            f"[phase1] ep={p1_best_ep:3d} g={p1_gamma:.2f} "
             f"val_em={100 * p1_key[0]:5.2f}% macro={100 * p1_key[1]:5.2f}% zeros={-p1_key[2]}",
             flush=True,
         )
@@ -728,9 +724,9 @@ def _train_progressive_v3(
     # Phase 2: Progressive 2-Layer Refinement (channels > heads) with odd-parity layer 2
     if channels > heads and config.dec_epochs > 0:
         extra = channels - heads
-        codebook_extra = _build_answer_codebook(fit_rows, extra)
+        codebook_extra = _build_answer_codebook(train_rows, extra)
         yt_extra = torch.as_tensor(
-            np.stack([codebook_extra.code_for(row["response"]) for row in fit_rows]),
+            np.stack([codebook_extra.code_for(row["response"]) for row in train_rows]),
             dtype=torch.float32,
             device=device,
         )
@@ -744,7 +740,7 @@ def _train_progressive_v3(
                 w_ex[0].zero_()
             wq = _ste_round_clamp(w_ex, -weight_bound, weight_bound)
             bq = _ste_round_clamp(b_ex, -16, 16)
-            acc = bq.expand(len(fit_rows), -1)
+            acc = bq.expand(len(train_rows), -1)
             for step in range(tr_seq.shape[1]):
                 acc = _ste_clamp(acc + wq[tr_seq[:, step]], -32, 31)
             loss_ex = (
@@ -823,7 +819,7 @@ def _train_progressive_v3(
                 seq_in = torch.where(drop_mask, torch.zeros_like(tr_seq), tr_seq)
             else:
                 seq_in = tr_seq
-            acc = b1q.expand(len(fit_rows), -1)
+            acc = b1q.expand(len(train_rows), -1)
             for step in range(seq_in.shape[1]):
                 acc = _ste_clamp(acc + w1q[seq_in[:, step]], -32, 31)
             s1 = torch.tanh(acc / 1.5)
@@ -890,9 +886,9 @@ def _train_progressive_v3(
                 "category_macro_em": p2_key[1],
                 "zero_hit_count": -p2_key[2],
             }
-            if len(fit_rows) >= 100:
+            if len(train_rows) >= 100:
                 print(
-                    f"[v3-p2] ep={p2_best_ep:3d} g={p2_gamma:.2f} "
+                    f"[phase2] ep={p2_best_ep:3d} g={p2_gamma:.2f} "
                     f"val_em={100 * p2_key[0]:5.2f}% macro={100 * p2_key[1]:5.2f}% zeros={-p2_key[2]}",
                     flush=True,
                 )
@@ -910,7 +906,7 @@ def _train_progressive_v3(
         vocab, answer_tokens, c2a_final, ctx_weights, encoder_hash
     )
     decoder.save(output)
-    codebook_eval = _build_answer_codebook(fit_rows, channels)
+    codebook_eval = _build_answer_codebook(train_rows, channels)
     val_eval = evaluate_model(decoder, encoder, validation_rows, valid_responses)
     train_eval = evaluate_model(decoder, encoder, train_rows, valid_responses)
     metrics: dict[str, object] = {
@@ -973,8 +969,7 @@ def train(
     vocab = build_constrained_bpe(
         sorted({row["response"] for row in train_rows}), selected.vocab_size, selected.max_tok_len
     )
-    return _train_progressive_v3(
-        train_rows,
+    return _train_progressive(
         train_rows,
         validation_rows,
         vocab,

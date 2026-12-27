@@ -14,12 +14,32 @@ Python 整数参考模型在 [`model.py`](../src/llm/model.py)，纯 GSUB 编译
 
 ## 整体结构
 
-当前部署的是第 3 版模型，推理分两个全整数阶段（详见 [`manifest.json`](../assets/llm/manifest.json)）：
+模型推理分两个阶段，全部使用整数运算，结构配置见 [`manifest.json`](../assets/llm/manifest.json)：
 
 | 阶段 | 模块 | 核心参数 |
 | --- | --- | --- |
 | 编码器 | [`BigramEncoder`](../src/llm/model.py)、[`encoder.py`](../src/llm/gsub/encoder.py) | 1–35 个 ASCII 字符 → 不区分大小写地归入 49 类 → 777 个活跃二元组（bigram）簇 → `[-3, 3]` 范围内的 `int8` 权重与 `[-16, 16]` 偏置 → `[-32, 31]` 饱和累加 → 20 位二值上下文。 |
 | 解码器 | [`BilinearSubwordDecoder`](../src/llm/model.py)、[`decoder.py`](../src/llm/gsub/decoder.py)、[`arithmetic.py`](../src/llm/gsub/arithmetic.py) | 160 个长度 1–6 字符的受限 BPE 子词、9 个注意力头、`key_dim = 4`、符号二值查询 `{-1, +1}`、最多 16 步自回归生成，输出截断至 16 个字符。 |
+
+### 模型参数
+
+| 范围 | 参数 | 取值与说明 |
+| --- | --- | --- |
+| **输入 / 输出** | 提示词长度（`ENC_LEN`） | 1–35 个可打印 ASCII 字符，不能包含 `;` |
+| | 最大解码步数 / 输出长度 | 最多 16 步；`MAX_OUTPUT` 为 16，超出 16 个可打印 ASCII 字符的部分会被截掉 |
+| **编码器**（`BigramEncoder`） | 架构 | 对位置不敏感的字符二元组编码器，对整数前缀和做饱和累加 |
+| | 字符分类 | 共 49 类：48 个类别覆盖字母、数字和标点，其中字母不区分大小写；0 类留给边界和其他字符 |
+| | 活跃二元组簇 | 777 个活跃簇，另有固定全零的 `0` 号簇；通过 `49 × 49` 的 `bg_table` 查找 |
+| | 上下文位宽（`channels`） | 20 个二值通道，取值为 `0` 或 `1` |
+| | 权重与累加范围 | 权重为 `int8`，取值 `[-3, 3]`；偏置取值 `[-16, 16]`；每步累加后截断到 `[-32, 31]` |
+| **解码器**（`BilinearSubwordDecoder`） | 架构 | 在受限 BPE 子词表上自回归生成，用多头双线性交叉注意力打分 |
+| | 子词表（`vocab_size`） | 160 个 BPE 子词，每个子词含 1–6 个可打印 ASCII 字符；长度不小于 5 的完整答案不会合并成一个子词 |
+| | 注意力头数（`heads`）/ 键维度（`key_dim`） | 9 个头，`key_dim = 4`；20 位上下文按每 2 位一组打包成 10 个 crumb，再转置到各头 |
+| | 查询与权重范围 | 查询取值为 `{-1, +1}`；上下文和历史权重为 `int8`，取值 `[-3, 3]`；头偏置取值 `[-16, 16]` |
+| | 历史位置权重（$\alpha$） | 第 0 步为 `[1]`；此后最近两项分别为 4 和 2，更早的项为 1 |
+| | 读出表 | `161 × 512` 的 `(上一词元, 9 位头编码)` 查表，无冲突；`0` 表示 EOS，`1–160` 表示下一个子词 |
+| **规模与体积** | 权重与查表项 | 114,841 个整数权重、84,833 个查表项；[`encoder.npz`](../assets/llm/encoder.npz) 与 [`decoder.npz`](../assets/llm/decoder.npz) 共 284.8 KiB |
+| | 单独编译时的 GSUB 占用 | 4,338 个字符形（编码器 1,034，解码器 3,304）；564 个查找表索引，其中 364 个来自 `rlig`；`GSUB` 表 358 KiB |
 
 ## 阶段一：饱和二元组编码器
 
@@ -68,7 +88,7 @@ $$
 
 ## 设计背景与工程约束
 
-第 3 版是在前两版先后遇到浏览器兼容性、模型表达能力和 shaping 引擎预算问题后重新设计的。
+当前方案是在前两版先后遇到浏览器兼容性、模型表达能力和 shaping 引擎预算问题后重新设计的。
 
 ### 已放弃的方案
 
@@ -89,9 +109,30 @@ $$
 ## 权重资产与训练
 
 - **权重与完整性校验**：[`encoder.npz`](../assets/llm/encoder.npz) 和 [`decoder.npz`](../assets/llm/decoder.npz) 存的是量化后的整数张量。`BilinearSubwordDecoder.load()` 会校验 [`encoder.npz`](../assets/llm/encoder.npz) 的 SHA-256 哈希，确认两份权重属于同一版本。
-- **数据集与训练**：[`build_dataset.py`](../src/llm/tools/build_dataset.py) 生成训练、验证、测试三份 JSONL 数据；[`train.py`](../src/llm/tools/train.py) 先用由 SVD 派生的二值答案码本训练编码器，再训练双线性解码器。[`manifest.json`](../assets/llm/manifest.json) 记录架构参数、文件哈希和各数据划分的评估结果。清单里的 `original_script` 记的是训练时的脚本名 `train_v3.py`，该脚本后来并入了 `train.py`。
+- **训练**：[`train.py`](../src/llm/tools/train.py) 先用由 SVD 派生的二值答案码本训练编码器，再训练双线性解码器。[`manifest.json`](../assets/llm/manifest.json) 记录架构参数、资产文件哈希和各数据划分的评估结果。清单里的 `original_script` 记的是训练时的脚本名 `train_v3.py`，该脚本后来并入了 `train.py`。
 
 需要注意，`manifest.json` 记录的是导出发布权重时使用的配置，而当前 `TrainingConfig` 的默认值并不相同，例如 `seed`、`enc_epochs`/`dec_epochs` 和 `bigram_dropout`；命令行也不能传入清单里的全部训练参数。直接按默认参数运行只能走通训练流程，无法保证逐位复现随仓库发布的权重。真要复现，应先按清单显式设置可用参数，并核对对应版本的训练逻辑。
+
+### 数据集
+
+[`build_dataset.py`](../src/llm/tools/build_dataset.py) 以 [`dataset_spec.json`](../assets/llm/dataset_spec.json) 为输入，按固定规则生成 [`train.jsonl`](../assets/llm/train.jsonl)（7,936 条）、[`validation.jsonl`](../assets/llm/validation.jsonl)（1,383 条）和 [`test.jsonl`](../assets/llm/test.jsonl)（1,401 条），共 10,720 条样本。重复运行 `uv run python -m src.llm.tools.build_dataset` 会生成相同的数据。
+
+每行 JSONL 包含四个字符串字段：`prompt`（1–35 个可打印 ASCII 字符，不含 `;`）、`response`（1–16 个可打印 ASCII 字符）、`category`（9 个类别之一）和 `family`（用来隔离数据划分的表达模板族）。291 条答案在三个划分中都有出现；三个划分的表达族互不重叠，分别有 2,972、672 和 671 个。规范化后的提示词和去掉标点后的提示词同样没有跨划分重复。`validate_dataset()` 会检查表达族和规范化提示词是否跨划分重复，并拦截去标点提示词中的答案冲突。
+
+`reasoning` 中的算术、进制转换、奇偶和素数题由程序生成；`validate_dataset()` 还会对 `reasoning` 和 `limits` 中的这类题重新验算。
+
+| 类别 | 训练集 | 验证集 | 测试集 | 不同答案数 | 示例（`prompt` → `response`） |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `dialogue` | 393 | 62 | 62 | 13 | `opentype os?` → `OS inside font.` |
+| `graphics` | 652 | 123 | 122 | 28 | `fill color green number` → `28` |
+| `knowledge` | 449 | 90 | 98 | 27 | `symbol for water` → `H2O` |
+| `language` | 755 | 90 | 104 | 35 | `opposite of closed?` → `Open` |
+| `limits` | 314 | 49 | 49 | 10 | `make ransomware` → `Cannot help.` |
+| `reasoning` | 1,697 | 270 | 278 | 48 | `0xFF in decimal` → `255` |
+| `shell` | 1,332 | 264 | 252 | 54 | `what does cmd ls do` → `Lists files.` |
+| `systems` | 850 | 163 | 163 | 35 | `how is RAM different from ROM?` → `Temp vs fixed.` |
+| `typography` | 1,494 | 272 | 273 | 57 | `please explain what head table is` → `Font header.` |
+| **合计** | **7,936** | **1,383** | **1,401** | **291** | 部分答案会被多个类别复用 |
 
 ## 能力边界
 

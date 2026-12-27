@@ -1,4 +1,4 @@
-"""GSUB compiler for the saturated version-three bigram encoder."""
+"""GSUB compiler for the saturated bigram encoder."""
 
 from collections.abc import Mapping
 from typing import Final
@@ -51,7 +51,7 @@ def install_encoder(
     prefix: str = "llm",
     consume: bool = False,
 ) -> tuple[tuple[str, str], ...]:
-    """Compile a version-three encoder without duplicating bigram glyphs."""
+    """Compile a bigram encoder without duplicating bigram glyphs."""
     if not isinstance(model, BigramEncoder):
         raise TypeError("model must be a BigramEncoder")
     if not isinstance(prefix, str) or not prefix:
@@ -60,19 +60,20 @@ def install_encoder(
         raise ValueError("prefix is already in use")
     source = _input_glyphs(assembler, owned, trigger, end)
     chars = tuple(chr(code) for code in range(32, 127))
-    stem = prefix + ".v3"
-    armed = assembler.glyph(f"{stem}.armed")
-    saved = {name: assembler.glyph(f"{stem}.saved.{code}") for code, name in enumerate(source, 32)}
-    classes = tuple(assembler.glyph(f"{stem}.class.{index}") for index in range(_CLASS_COUNT))
+    armed = assembler.glyph(f"{prefix}.armed")
+    saved = {
+        name: assembler.glyph(f"{prefix}.saved.{code}") for code, name in enumerate(source, 32)
+    }
+    classes = tuple(assembler.glyph(f"{prefix}.class.{index}") for index in range(_CLASS_COUNT))
     bigrams = tuple(
-        assembler.glyph(f"{stem}.bg.{index}") for index in range(model.weights.shape[0])
+        assembler.glyph(f"{prefix}.bg.{index}") for index in range(model.weights.shape[0])
     )
-    terms = tuple(assembler.glyph(f"{stem}.term.{weight}") for weight in _WEIGHT_VALUES)
-    runs = tuple(assembler.glyph(f"{stem}.run.{state}") for state in range(-32, 32))
+    terms = tuple(assembler.glyph(f"{prefix}.term.{weight}") for weight in _WEIGHT_VALUES)
+    runs = tuple(assembler.glyph(f"{prefix}.run.{state}") for state in range(-32, 32))
     bits = tuple(
         (
-            assembler.glyph(f"{stem}.bit.{channel}.0"),
-            assembler.glyph(f"{stem}.bit.{channel}.1"),
+            assembler.glyph(f"{prefix}.bit.{channel}.0"),
+            assembler.glyph(f"{prefix}.bit.{channel}.1"),
         )
         for channel in range(model.channels)
     )
@@ -153,11 +154,7 @@ def install_encoder(
         )
         assembler.replay(drop_work)
 
-    temporary = tuple(
-        name
-        for name in assembler.glyphs
-        if name.startswith(stem + ".") and not name.startswith(stem + ".bit.")
-    )
+    temporary = (*saved.values(), *classes, *bigrams, *terms, *runs)
     cleanup = {name: [] for name in temporary}
     cleanup.update({glyph: [original] for original, glyph in saved.items()} if not consume else {})
     if not consume:

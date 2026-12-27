@@ -1,4 +1,4 @@
-"""HarfBuzz equivalence tests for the version-three language model GSUB."""
+"""HarfBuzz equivalence tests for the language model GSUB compilers."""
 
 from dataclasses import replace
 from io import BytesIO
@@ -123,7 +123,7 @@ def test_generator_expands_and_truncates_subwords() -> None:
     assert shaped == [program.output[ord(character)] for character in expected[:MAX_OUTPUT]]
 
 
-def test_v3_standalone_capacity(tmp_path: Path) -> None:
+def test_standalone_capacity(tmp_path: Path) -> None:
     for heads in (8, 9):
         rng = np.random.default_rng(heads)
         vocab = tuple(chr(32 + index % 95) for index in range(160))
@@ -149,14 +149,14 @@ def test_v3_standalone_capacity(tmp_path: Path) -> None:
         builder.setupGlyf({name: TTGlyphPen(None).glyph() for name in names})
         builder.setupHorizontalMetrics(dict.fromkeys(names, (600, 0)))
         builder.setupHorizontalHeader(ascent=800, descent=-200)
-        builder.setupNameTable({"familyName": "v3", "styleName": "Regular"})
+        builder.setupNameTable({"familyName": "llm", "styleName": "Regular"})
         builder.setupOS2()
         builder.setupPost()
         builder.setupMaxp()
         assembler.install(builder.font)
         data = BytesIO()
         builder.font.save(data)
-        font_path = tmp_path / f"v3-{heads}.ttf"
+        font_path = tmp_path / f"llm-{heads}.ttf"
         font_path.write_bytes(data.getvalue())
         font = TTFont(font_path)
         assert len(font.getTableData("GSUB")) <= 1_200_000

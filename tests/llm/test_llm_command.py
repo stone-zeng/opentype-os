@@ -1,4 +1,4 @@
-"""Exercise the integrated shell, compact model and terminal display."""
+"""Exercise the integrated shell, language model, and terminal display."""
 
 from collections.abc import Callable, Sequence
 

@@ -1,4 +1,4 @@
-"""Compact GSUB compiler for the version-three bilinear decoder."""
+"""GSUB compiler for the bilinear subword decoder."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -20,11 +20,8 @@ def _binary_code(vector: ArrayLike) -> int:
     return sum((int(value) > 0) << index for index, value in enumerate(values))
 
 
-def _reachable_rows(model: BilinearSubwordDecoder, prune: bool) -> tuple[int, ...]:
+def _reachable_rows(model: BilinearSubwordDecoder) -> tuple[int, ...]:
     """Follow every non-EOS readout from BOS, preserving original row numbers."""
-    rows = len(model.vocab) + 1
-    if not prune:
-        return tuple(range(rows))
     reachable = {0}
     while True:
         found = reachable | {
@@ -151,11 +148,10 @@ def _max_abs_sum(model: BilinearSubwordDecoder, rows: tuple[int, ...]) -> int:
 
 @dataclass(frozen=True)
 class GeneratorProgram:
-    """The public glyphs emitted by the compact version-three generator."""
+    """The public glyphs emitted by the compiled bilinear decoder."""
 
     bits: tuple[tuple[str, str], ...]
     output: dict[int, str]
-    stages: dict[str, int]
 
     def glyphs(self, bit_values: ArrayLike) -> tuple[str, ...]:
         """Return the bit glyph for each channel in ascending channel order."""
@@ -170,10 +166,9 @@ def install_generator(
     model: BilinearSubwordDecoder,
     *,
     bits: Sequence[tuple[str, str]] | None = None,
-    prune: bool = True,
     prefix: str = "llm.decoder",
 ) -> GeneratorProgram:
-    """Compile the compact bilinear decoder and its sixteen-character output cap."""
+    """Compile the bilinear decoder and its sixteen-character output cap."""
     if not isinstance(model, BilinearSubwordDecoder):
         raise TypeError("model must be a BilinearSubwordDecoder")
     if not isinstance(prefix, str) or not prefix:
@@ -201,7 +196,7 @@ def install_generator(
         if set(flat_bits) - assembler.marks:
             raise ValueError("decoder bit glyphs must be marks")
 
-    row_ids = _reachable_rows(model, prune)
+    row_ids = _reachable_rows(model)
     heads = model.heads
     key_count = 1 << model.key_dim
     crumb_count = model.channels // 2
@@ -295,10 +290,7 @@ def install_generator(
 
     history_key, recent_key = range(2)
     first_signatures = {
-        _context_signature(model, index, head, value)
-        for head in range(heads)
-        for value in range(4)
-        for index in (0,)
+        _context_signature(model, 0, head, value) for head in range(heads) for value in range(4)
     }
     mid_signatures = {
         signature
@@ -398,7 +390,6 @@ def install_generator(
         )
     expand_lookup = assembler.multi(expand, tag=None)
 
-    all_arrived = tuple(glyph(f"arrived.{head}.{row}") for head in range(heads) for row in row_ids)
     arrived = {
         (head, row): glyph(f"arrived.{head}.{row}") for head in range(heads) for row in row_ids
     }
@@ -414,7 +405,7 @@ def install_generator(
         )
     broadcast_lookup = assembler.add(
         broadcast_rules,
-        visible=(*slots, *prev.values(), *all_arrived),
+        visible=(*slots, *prev.values(), *arrived.values()),
         tag=None,
     )
 
@@ -511,13 +502,6 @@ def install_generator(
         boundaries=slots,
         high_bias=max(16, (_max_abs_sum(model, row_ids) + 31) // 32 + 1),
     )
-    stages = {
-        "crumbs": 1,
-        "transpose": len(assembler.features["rlig"]),
-        "contributions": arithmetic_start,
-        "sums": len(assembler.features["rlig"]) - 1,
-        "bits": len(assembler.features["rlig"]),
-    }
 
     codes = tuple(glyph(f"code.{code}") for code in range(1 << heads))
     assembler.add(
@@ -531,7 +515,6 @@ def install_generator(
         ],
         visible=sum_bits,
     )
-    stages["codes"] = len(assembler.features["rlig"])
     stopped = glyph("stopped")
     rows = sorted(row_ids)
     rows_per_subtable = max(1, _MAX_SUBTABLE_ROWS // len(codes))
@@ -553,7 +536,6 @@ def install_generator(
         readout_tables,
         visible=(*read.values(), *codes),
     )
-    stages["readout"] = len(assembler.features["rlig"])
 
     all_lanes = tuple(glyph_value for row in lanes for family in row for glyph_value in family)
     persistent = (*kv.values(), *slots, *all_lanes)
@@ -588,4 +570,4 @@ def install_generator(
         visible=(start, *outputs, end),
     )
     assembler.multi({glyph_value: [] for glyph_value in (start, end, stopped, *persistent)})
-    return GeneratorProgram(bit_pairs, output, stages)
+    return GeneratorProgram(bit_pairs, output)

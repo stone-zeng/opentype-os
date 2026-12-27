@@ -14,10 +14,6 @@
   "sha256": {
     "decoder.npz": "b757d47b6765a66965862c27673baa593113a1e2d794f5d2a0a39b029721d28b",
     "encoder.npz": "69a6732ca4e8ae76cefe440c09a3368b1e477aa56efed1aeb28e0df8f66e7255",
-    "src/llm/gsub/decoder.py": "17739858dfc173f8b8e272a87b0c98500ba2c579ba530b9866014446f99a23b9",
-    "src/llm/gsub/encoder.py": "edd05914de0cb1bb740ff426b7c1b67e3596e6efcc61bed45b524283f6e58f73",
-    "src/llm/model.py": "ac4baf430d580c75dab96633b86aaabe0c4ef5f7f62e12829419531b9e7678ee",
-    "src/llm/tools/train.py": "a594f86a60cb31a9594f391e51be14ec8e6ca03e0a31eebcd9112c47405f4e5c",
     "test.jsonl": "2f23779bfdd4a88e9920bbf790adf076b10af7d740d5c633d254460d3939ce69",
     "train.jsonl": "22a8961e4ab7d72c77b3f97ab262992944b60278a8573027b28f69055c73cbe8",
     "validation.jsonl": "06607e259298460f81fee6629c5c3ca9e8fab2666627fd215dbbb45d8e2c0f7b"
@@ -155,6 +151,5 @@
     "selected_gamma": 0.0,
     "selected_phase": "phase2",
     "selection": "validation exact_match, then category_macro_em, then fewest zero-hit categories (test.jsonl strictly held out until final single blind evaluation)"
-  },
-  "version": 3
+  }
 }

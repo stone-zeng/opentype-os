@@ -14,12 +14,32 @@ Because `LanguageModel.scanout()` runs after CPU execution and `bye`/`cls` clear
 
 ## Architecture overview
 
-The deployed version-3 model splits inference into two exact integer stages (see [`manifest.json`](../assets/llm/manifest.json)):
+Inference is split into two exact integer stages (see [`manifest.json`](../assets/llm/manifest.json)):
 
 | Stage | Module | Key parameters |
 | --- | --- | --- |
 | Encoder | [`BigramEncoder`](../src/llm/model.py), [`encoder.py`](../src/llm/gsub/encoder.py) | 1–35 ASCII chars → 49-class lowercase folding → 777 active bigram clusters → `int8` weights in `[-3, 3]`, bias in `[-16, 16]` → saturated `[-32, 31]` accumulation → 20 binary context bits. |
 | Decoder | [`BilinearSubwordDecoder`](../src/llm/model.py), [`decoder.py`](../src/llm/gsub/decoder.py), [`arithmetic.py`](../src/llm/gsub/arithmetic.py) | 160-token constrained BPE subword vocabulary (1–6 chars/token), 9 attention heads, `key_dim = 4`, signed binary queries `{-1, +1}`, up to 16 autoregressive steps, truncated to 16 characters. |
+
+### Model parameters
+
+| Scope | Parameter | Value |
+| --- | --- | --- |
+| **Input / output** | Prompt length (`ENC_LEN`) | 1–35 printable ASCII characters (excluding `;`) |
+| | Max decode steps / output length | At most 16 autoregressive steps; `MAX_OUTPUT` is 16, and output beyond 16 printable ASCII characters is truncated |
+| **Encoder** (`BigramEncoder`) | Architecture | Translation-invariant character-bigram encoder with saturated integer accumulation |
+| | Character folding | 49 classes (48 case-insensitive alphanumeric/punctuation symbols + class 0 boundary/other) |
+| | Active bigram clusters | 777 active clusters (+ cluster 0 fixed all-zero), mapped via `49 × 49` table |
+| | Context width (`channels`) | 20 binary bits (`0`/`1`) |
+| | Quantization & accumulator | `int8` weights in `[-3, 3]`, bias in `[-16, 16]`, accumulator clamped to `[-32, 31]` |
+| **Decoder** (`BilinearSubwordDecoder`) | Architecture | Autoregressive multi-head signed bilinear cross-attention over constrained BPE subwords |
+| | Subword vocabulary (`vocab_size`) | 160 BPE tokens (1–6 printable ASCII characters each; complete answers ≥ 5 chars forbidden) |
+| | Attention heads (`heads`) / key width (`key_dim`) | 9 heads, `key_dim = 4` (20 context bits packed into 10 two-bit crumbs per head) |
+| | Queries & weights | Signed binary queries `{-1, +1}`; `int8` context/history weights in `[-3, 3]`, head bias in `[-16, 16]` |
+| | Position weights ($\alpha$) | `[1]` at step 0; the two most recent history items then have weights 4 and 2, with older items weighted 1 |
+| | Readout | `161 × 512` `(prev_token, 9-bit head code)` table (0 conflicts; `0` = EOS, `1..160` = next token) |
+| **Scale & footprint** | Weight / table size | 114,841 integer weights + 84,833 lookup entries (284.8 KiB total in [`encoder.npz`](../assets/llm/encoder.npz) + [`decoder.npz`](../assets/llm/decoder.npz)) |
+| | Standalone GSUB footprint | 4,338 glyphs (1,034 encoder + 3,304 decoder), 564 lookup indices (364 `rlig`), 358 KiB `GSUB` |
 
 ## Stage 1: Saturated bigram encoder
 
@@ -68,7 +88,7 @@ In [`decoder.py`](../src/llm/gsub/decoder.py) and [`arithmetic.py`](../src/llm/g
 
 ## Design evolution, bottlenecks, and solutions
 
-The deployed version-3 design was reached after two earlier architectures exposed browser, expressiveness, and shaper limits:
+The current design was reached after two earlier architectures exposed browser, expressiveness, and shaper limits:
 
 ### Failed and abandoned approaches
 
@@ -89,9 +109,30 @@ The deployed version-3 design was reached after two earlier architectures expose
 ## Assets and training
 
 - **Weights and integrity**: [`encoder.npz`](../assets/llm/encoder.npz) and [`decoder.npz`](../assets/llm/decoder.npz) store quantized integer tensors. `BilinearSubwordDecoder.load()` verifies the SHA-256 hash of [`encoder.npz`](../assets/llm/encoder.npz) to ensure encoder and decoder match.
-- **Dataset and training**: [`build_dataset.py`](../src/llm/tools/build_dataset.py) builds the train/validation/test JSONL splits, and [`train.py`](../src/llm/tools/train.py) trains the encoder (using an SVD-derived binary answer codebook) and bilinear decoder progressively. [`manifest.json`](../assets/llm/manifest.json) records architecture parameters, dataset hashes, and split evaluation metrics. Its `original_script` field names the training script `train_v3.py`, which was later consolidated into `train.py`.
+- **Training**: [`train.py`](../src/llm/tools/train.py) trains the encoder (using an SVD-derived binary answer codebook) and bilinear decoder progressively. [`manifest.json`](../assets/llm/manifest.json) records architecture parameters, asset hashes, and split evaluation metrics. Its `original_script` field names the training script `train_v3.py`, which was later consolidated into `train.py`.
 
 The configuration recorded in `manifest.json` is not the same as the current defaults of `TrainingConfig`: the random seed, epoch counts, and `bigram_dropout` differ, and the CLI cannot pass every training parameter listed in the manifest. Running with the defaults exercises the training pipeline but does not guarantee a bit-for-bit reproduction of the published weights. To reproduce them, set the available parameters explicitly and check the training logic against the version recorded in the manifest.
+
+### Dataset
+
+[`build_dataset.py`](../src/llm/tools/build_dataset.py) deterministically generates [`train.jsonl`](../assets/llm/train.jsonl) (7,936 rows), [`validation.jsonl`](../assets/llm/validation.jsonl) (1,383 rows), and [`test.jsonl`](../assets/llm/test.jsonl) (1,401 rows)—10,720 rows in total—from [`dataset_spec.json`](../assets/llm/dataset_spec.json) (`uv run python -m src.llm.tools.build_dataset`).
+
+Each JSONL line contains four string fields: `prompt` (1–35 printable ASCII characters, excluding `;`), `response` (1–16 printable ASCII characters), `category` (one of nine domains), and `family` (the template/phrasing group used for split isolation). All 291 distinct answers appear in all three splits. The splits use disjoint phrasing families, with 2,972 in train, 672 in validation, and 671 in test. In the current data, normalized prompts and punctuation-stripped prompts are also disjoint across splits. `validate_dataset()` checks for cross-split duplicates of families and normalized prompts, and rejects punctuation-stripped prompts that conflict on the answer.
+
+Arithmetic, base-conversion, parity, and primality items are generated programmatically in `reasoning`. `validate_dataset()` also recomputes this kind of answer in both `reasoning` and `limits`.
+
+| Category | Train | Val | Test | Distinct answers | Example (`prompt` → `response`) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `dialogue` | 393 | 62 | 62 | 13 | `opentype os?` → `OS inside font.` |
+| `graphics` | 652 | 123 | 122 | 28 | `fill color green number` → `28` |
+| `knowledge` | 449 | 90 | 98 | 27 | `symbol for water` → `H2O` |
+| `language` | 755 | 90 | 104 | 35 | `opposite of closed?` → `Open` |
+| `limits` | 314 | 49 | 49 | 10 | `make ransomware` → `Cannot help.` |
+| `reasoning` | 1,697 | 270 | 278 | 48 | `0xFF in decimal` → `255` |
+| `shell` | 1,332 | 264 | 252 | 54 | `what does cmd ls do` → `Lists files.` |
+| `systems` | 850 | 163 | 163 | 35 | `how is RAM different from ROM?` → `Temp vs fixed.` |
+| `typography` | 1,494 | 272 | 273 | 57 | `please explain what head table is` → `Font header.` |
+| **Total** | **7,936** | **1,383** | **1,401** | **291** | Some answers appear in more than one category |
 
 ## Limitations
 

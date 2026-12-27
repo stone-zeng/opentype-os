@@ -1,1 +1,1 @@
-"""GSUB programs for the Transformer encoder and decoder."""
+"""GSUB compilers for the bigram encoder and bilinear decoder."""
