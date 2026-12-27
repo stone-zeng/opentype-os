@@ -19,6 +19,7 @@ These projects use fonts as computational or interactive media, but they do not 
 | Project | Mechanism | What to compare |
 | --- | --- | --- |
 | [Shellvetica](https://eieio.games/shellvetica) | A Unix-like environment uses shaping substitutions and invisible glyphs to maintain state. Commands use space followed by `\` as Enter. | Both present a shell within a single text run. Compare Shellvetica's Unix-style tools and input with OpenType OS's bytecode machine and graphics. |
+| [Arc Font](https://taylor.fyi/smartfonts/arcfont/) | An interactive OpenType smart font (by the author of Shellvetica) that simulates a web browser: typing addresses, navigation commands (e.g. `\` to switch pages, `v` to scroll), or search terms renders page views inside a text run. | Compare an application-specific interactive browser UI built with shaping rules against OpenType OS's general-purpose VM, terminal, and graphics devices. |
 | [Fontemon](https://www.coderelay.io/fontemon.html) | GSUB ligatures and contextual substitutions select precomputed frames and branches. Its [technical explanation](https://github.com/mmulet/code-relay/blob/main/markdown/HowIDidIt.md) describes the finite-state design. | Both replay typed input through font rules; Fontemon encodes scenes and choices ahead of time, while OpenType OS updates registers, memory and devices. |
 | [Geist Markdown](https://geist-markdown.vercel.app) | A Geist-based font experiment for presenting Markdown. | Compare formatting plain input through a font with OpenType OS's terminal display. Its detailed table structure has not been independently verified here. |
 | [Geist Mono Highlight](https://geist-mono-highlight.vercel.app) | A compact syntax classification model is encoded in GSUB substitutions; color glyphs show its results. | Compare computation encoded in glyph substitutions: syntax classification here, a scheduled bytecode machine in OpenType OS. |
@@ -29,3 +30,10 @@ These projects use fonts as computational or interactive media, but they do not 
 | [TTF-DOOM](https://github.com/4RH1T3CT0R7/ttf-doom) | A compiler emits TrueType hinting bytecode for a raycaster that moves glyph contours. JavaScript handles movement and other game logic; a canvas draws overlays. | Compare a stack-based hinting VM and outline manipulation with GSUB state and positioned glyphs. |
 
 The [HarfBuzz Wasm shaper documentation](https://github.com/harfbuzz/harfbuzz/blob/main/docs/wasm-shaper.md) describes the interface and its scope. Support for that optional shaper should not be assumed from OpenType support alone.
+
+## Curated lists
+
+For broader indexes of computational, interactive, and experimental OpenType font projects compiled by others:
+
+- [Smart Fonts (taylor.fyi/smartfonts)](https://taylor.fyi/smartfonts/): a curated showcase of smart-font experiments.
+- [Curated font-project list on X (@SouthChizi)](https://x.com/SouthChizi/status/2137089949442916681): a community-compiled list of related experimental font projects.

@@ -58,6 +58,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
 | `$axis FLIP 0 100 0;glyph A 183C66667E666600;edit A;master 2;flip y;save;cls;type A;axis FLIP 50;type A;axis FLIP 100;type A;show A;` | The same glyph at three axis values, with the last one enlarged |
 | `$axis wght 0 100 50;new X;set 4 4;master 2;row 4 ..###...;set 4 3;set 4 5;save;cls;type X;show X;` | A cross growing from one pixel. Change `50` to adjust the length of its arms. |
+| `$llm what is opentype os;` | `OS inside font.` |
 
 ## Debugger views
 
@@ -86,12 +87,13 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 writable-bytecode fetch attempts per process, including blocked retries. |
 | Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
 | IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` and `bf` share 2,992 addressable ROM positions, including a separator between them. |
+| ROM | `sh` and `bf` share 2,991 bytes of usable ROM, including the separator between them. |
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
 | Terminal | Up to 39 printable ASCII characters per command (81 for `qr`), including spaces and excluding the final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
 | Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
+| Language model | Prompts of 1–35 printable ASCII characters; replies up to 16 printable ASCII characters generated entirely in GSUB. This is a small model trained on a fixed dataset, not a general-purpose assistant; see [Language model](llm.md). |
 
 For example, 8 files of 31 bytes each leave 8 bytes for other files. A shorter rewrite or `rm` frees space immediately. If a write returns `FULL`, the previous file stays intact. Long sessions or loops may hit the shaping engine's processing limit.
 
@@ -113,7 +115,7 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 | --- | --- |
 | `help` | Show examples for files, arithmetic, graphics and glyph editing. |
 | `echo [text]` | Print text. |
-| `llm prompt` | Generate a response using the built-in language model. |
+| `llm prompt` | Generate a reply (up to 16 characters) from a 1–35 character prompt using the [built-in GSUB language model](llm.md). |
 | `ord text` | Print the code points of the original ASCII text, including spaces. The command ends at `;`. |
 | `chr hex ...` | Print Unicode scalars (1–6 hex digits, optional `U+`). Local mappings take precedence over built-in ASCII glyphs. Missing glyphs appear as `.notdef` boxes. An invalid token rejects the whole batch. |
 | `ls` | List the current directory. A trailing `/` marks a directory. |

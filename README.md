@@ -42,6 +42,7 @@ Other examples to try on separate lines:
 - `$qr https://github.com/stone-zeng/opentype-os;` — display a QR code for this repository.
 - `$game radar 42;` — find the treasure with `CURX` and `CURY`.
 - `$game bow 42;` — adjust the range and arc to shoot through the ring and hit the bullseye.
+- `$llm what is opentype os;` — ask the built-in GSUB language model a question (`OS inside font.`).
 
 The [video players](docs/display.md#video-players) use `bad-apple.mp4` and `naiwa.mp4` from `assets/` at build time.
 
@@ -51,9 +52,12 @@ Each edit replays the line from the initial state; the caret and copied text sti
 
 - [Usage guide](docs/usage.md): commands, examples, limits, and debugging views.
 - [How it works](docs/principles.md): shaping, execution, and display fundamentals.
+- [System architecture](docs/architecture.md): end-to-end pipeline, feature order, buffer layout, and constraints.
 - [Machine](docs/machine.md): execution, instruction dispatch, processes, and storage.
-- [Font](docs/font.md): generated OpenType tables, outlines, and color.
-- [Display](docs/display.md): terminal, graphics, glyph editing, and QR codes.
+- [Instruction set reference](docs/isa.md): registers, encoding, operands, branches, and resident-only instructions.
+- [Font](docs/font.md): generated OpenType tables, optimization passes, outlines, and color.
+- [Display](docs/display.md): terminal, graphics, glyph editing, games, video, and QR codes.
+- [Language model](docs/llm.md): pure-GSUB bigram encoder and bilinear subword decoder.
 - [Debugger](docs/debugger.md): replay controls and diagnostic views.
 - [Security](docs/security.md): execution boundaries, spoofing, DoS, and parser risks.
 - [References and related projects](docs/references.md): OpenType specifications and comparable font experiments.

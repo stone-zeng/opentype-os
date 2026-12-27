@@ -8,7 +8,7 @@ A font maps characters to glyphs, the shapes used to draw text. A shaping engine
 
 For example, imagine a register that can hold a byte. The font can have 256 distinct glyphs, one for each value. A substitution from the glyph for `0` to the glyph for `1` represents an increment. A contextual rule can perform that substitution only when other glyphs represent the right instruction and program state. The actual machine has many fields and instructions, but follows the same idea: the identity of a glyph carries a value, and a substitution changes it. Internal glyphs need not have visible outlines.
 
-The shaping buffer contains a sequence of these state glyphs alongside input and output. GDEF marks and mark filtering sets allow lookups to consider selected fields while skipping unrelated ones. This lets the machine manipulate registers, RAM and other state within the same glyph sequence. See [Machine implementation](machine.md) for the state layout and instruction dispatch, and [Font construction](font.md) for the table assembler.
+The shaping buffer contains a sequence of these state glyphs alongside input and output. GDEF marks and mark filtering sets allow lookups to consider selected fields while skipping unrelated ones. This lets the machine manipulate registers, RAM and other state within the same glyph sequence. See [System architecture](architecture.md) for the end-to-end pipeline and buffer layout, [Machine implementation](machine.md) for instruction dispatch and scheduling, and [Font construction](font.md) for the table assembler.
 
 ## One line, one replay
 
@@ -20,7 +20,7 @@ GSUB does not provide an unbounded execution loop here. The builder emits repeat
 
 ## Turning state into a screen
 
-After execution, substitutions turn the surviving terminal output and display state into drawable glyphs. With `calt` enabled, the terminal uses zero-advance ink glyphs attached to cell bases by GPOS. Their offsets create the appearance of rows and columns even though the input contains no line breaks. The framebuffer uses positioned glyphs for pixels and larger uniform regions. The color font adds COLR/CPAL layers; the monochrome font uses ordinary outlines. See [Display implementation](display.md) for scanout and graphics.
+After execution, substitutions expand any pending `llm` requests through the [built-in GSUB language model](llm.md), then turn the surviving terminal output and display state into drawable glyphs. With `calt` enabled, the terminal uses zero-advance ink glyphs attached to cell bases by GPOS. Their offsets create the appearance of rows and columns even though the input contains no line breaks. The framebuffer uses positioned glyphs for pixels and larger uniform regions. The color font adds COLR/CPAL layers; the monochrome font uses ordinary outlines. See [Display implementation](display.md) for scanout and graphics.
 
 The debugger uses the same replay model. The `HIST` and `STEP` variation axes select alternate GSUB behavior so a shaping pass can stop at an earlier command or user instruction. Stylistic sets select diagnostic views of the resulting state. These controls do not inspect a separate running process; they cause the line to be shaped again with different settings. See [Debugger implementation](debugger.md).
 
