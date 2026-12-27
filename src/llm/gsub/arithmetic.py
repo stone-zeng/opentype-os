@@ -124,6 +124,7 @@ def install_generator_sums(
     prefix: str,
     *,
     boundaries: Sequence[str] = (),
+    high_bias: int = 16,
 ) -> tuple[str, str]:
     """Sum each head from its latest source back to its first context term.
 
@@ -153,8 +154,10 @@ def install_generator_sums(
     low_last = family("low.last", sorted({lo for _, lo in end}))
     high_input = family("high.input", sorted({hi + (lo >= 32) for hi, lo in raw}))
     high_last_input = family("high.last_input", sorted({hi + (lo >= 32) for hi, lo in end}))
-    high = family("high.raw", range(33))
-    high_last = family("high.last", range(33))
+    if high_bias < 16:
+        raise ValueError("high_bias must be at least 16")
+    high = family("high.raw", range(2 * high_bias + 1))
+    high_last = family("high.last", range(2 * high_bias + 1))
     bits = (a.glyph(f"{prefix}.bit.0"), a.glyph(f"{prefix}.bit.1"))
 
     def reverse_scan(groups, offsets, extra=()):
@@ -192,18 +195,18 @@ def install_generator_sums(
     convert.update(
         {g: [low_last[lo], high_last_input[hi + (lo >= 32)]] for (hi, lo), g in end.items()}
     )
-    convert.update({g: [high[hi + 16]] for g, (hi, lo) in seed.items()})
+    convert.update({g: [high[hi + high_bias]] for g, (hi, lo) in seed.items()})
     a.multi(convert)
     reverse_scan(
         (
             ({g: n for n, g in high_input.items()}, high),
             ({g: n for n, g in high_last_input.items()}, high_last),
         ),
-        [(high[n],) for n in range(33)],
+        [(high[n],) for n in range(2 * high_bias + 1)],
     )
     a.multi(
         {
-            **{g: [bits[n >= 16]] for n, g in high_last.items()},
+            **{g: [bits[n >= high_bias]] for n, g in high_last.items()},
             **{g: [] for g in (*low_last.values(), *high.values())},
         }
     )

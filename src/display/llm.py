@@ -35,6 +35,8 @@ class LanguageModel:
         if not self.enabled:
             return {}
 
+        import numpy as np
+
         from src.llm import tokenizer
         from src.llm.compact import MAX_OUTPUT, CompactDecoder, CompactEncoder
         from src.llm.gsub.decoder import install_generator
@@ -53,19 +55,37 @@ class LanguageModel:
                 self.cpu.a.rule([self.cpu.lf, self.cpu.term], finish, back=[previous]),
             ]
         )
-        trits = install_encoder(self.cpu.a, owned, CompactEncoder.load(ASSETS), consume=True)
-        program = install_generator(self.cpu.a, CompactDecoder.load(ASSETS), trits=trits)
+        with np.load(ASSETS / "encoder.npz", allow_pickle=False) as data:
+            version = int(data["version"].item())
+        if version == 3:
+            from src.llm.gsub.decoder_v3 import install_v3_generator
+            from src.llm.gsub.encoder_v3 import install_bigram_encoder
+            from src.llm.v3 import BigramEncoder, BilinearSubwordDecoder
+
+            bits = install_bigram_encoder(
+                self.cpu.a, owned, BigramEncoder.load(ASSETS), consume=True
+            )
+            program = install_v3_generator(
+                self.cpu.a, BilinearSubwordDecoder.load(ASSETS), bits=bits
+            )
+            max_output = 16
+        else:
+            trits = install_encoder(self.cpu.a, owned, CompactEncoder.load(ASSETS), consume=True)
+            program = install_generator(self.cpu.a, CompactDecoder.load(ASSETS), trits=trits)
+            max_output = MAX_OUTPUT
         outputs = tuple(program.output.values())
         self.cpu.a.add(
             [
                 self.cpu.a.rule(
                     end,
-                    self.cpu.multi({end: [padding] * (MAX_OUTPUT - length)}, tag=None),
+                    self.cpu.multi({end: [padding] * (max_output - length)}, tag=None),
                     back=[outputs] * length + [start],
                 )
-                for length in range(MAX_OUTPUT)
+                for length in range(max_output)
             ],
             self.cpu.vis(start, outputs, end),
         )
         self.cpu.multi({g: [] for g in (start, end, *owned.values())})
+        if version == 3:
+            return program.output
         return {ord(tokenizer.decode([token])): glyph for token, glyph in program.output.items()}

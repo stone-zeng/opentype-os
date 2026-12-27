@@ -175,4 +175,5 @@ def test_standalone_capacity() -> None:
     print("capacity v2:", after)
     assert after.glyphs <= before.glyphs
     assert after.lookup_head_bytes <= before.lookup_head_bytes
-    assert after.gsub_bytes <= before.gsub_bytes
+    assert after.referenced_subtables <= before.referenced_subtables
+    assert after.max_extension_offset <= before.max_extension_offset

@@ -58,19 +58,24 @@ def rounded(x: torch.Tensor, low: int, high: int) -> torch.Tensor:
     return straight_through(x.clamp(low, high), x.round().clamp(low, high))
 
 
+def soft_trit_one_hot(raw: torch.Tensor, temperature: float = 1.0) -> torch.Tensor:
+    """Return hard ternary one-hot values with smooth pre-quantization gradients."""
+    if temperature <= 0 or not math.isfinite(temperature):
+        raise ValueError("temperature must be finite and positive")
+    logits = torch.stack((-raw, torch.zeros_like(raw), raw), dim=-1) / temperature
+    soft = torch.softmax(logits, dim=-1)
+    hard = F.one_hot(raw.detach().sign().long() + 1, 3).to(raw.dtype)
+    return hard + soft - soft.detach()
+
+
 def ternary(x: torch.Tensor) -> torch.Tensor:
     return straight_through(x.tanh(), x.sign())
-
-
-def trit_membership(x: torch.Tensor) -> torch.Tensor:
-    digits = x.new_tensor([-1.0, 0.0, 1.0])
-    return (1 - (x.unsqueeze(-1) - digits).abs()).clamp(min=0)
 
 
 class CompactEncoderNet(nn.Module):
     """Position-aware discrete encoder with an exact v2 table export."""
 
-    def __init__(self, dim: int = 16) -> None:
+    def __init__(self, dim: int = 64) -> None:
         super().__init__()
         self.embed_char = nn.Embedding(ASCII_COUNT, dim)
         self.embed_pos = nn.Embedding(CHUNK_SIZE, dim)
@@ -78,7 +83,16 @@ class CompactEncoderNet(nn.Module):
         self.q = nn.Linear(dim, HEADS * dim, bias=False)
         self.k = nn.Linear(dim, HEADS * dim, bias=False)
         self.v = nn.Linear(dim, HEADS * VALUE_DIM, bias=False)
-        self.projection = nn.Parameter(torch.randn(HEADS, 3**VALUE_DIM, CONTEXT_SIZE) * 0.3)
+        self.head_mlp = nn.ModuleList(
+            nn.Sequential(
+                nn.Linear(VALUE_DIM, dim),
+                nn.GELU(),
+                nn.Linear(dim, dim),
+                nn.GELU(),
+                nn.Linear(dim, CONTEXT_SIZE),
+            )
+            for _ in range(HEADS)
+        )
         self.residual = nn.Linear(dim, CONTEXT_SIZE)
         self.dim = dim
         self.temperature = 1.0
@@ -91,24 +105,32 @@ class CompactEncoderNet(nn.Module):
         values = binary(self.v(embeddings).reshape(-1, HEADS, VALUE_DIM))
         return keys, values
 
-    def scores(self, query: torch.Tensor, keys: torch.Tensor) -> torch.Tensor:
+    def scores(self, query: torch.Tensor, keys: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         raw = (query.unsqueeze(1) * keys).sum(-1) / math.sqrt(self.dim)
-        return rounded(raw, -2, 1)
+        return raw, rounded(raw, -2, 1)
 
-    def attention_weights(self, scores: torch.Tensor) -> torch.Tensor:
-        choices = scores.new_tensor([-2.0, -1.0, 0.0, 1.0])
-        soft = torch.softmax(-((scores.unsqueeze(-1) - choices) ** 2) / self.temperature, dim=-1)
-        hard = F.one_hot((scores.detach().long() + 2).clamp(0, 3), 4).to(scores.dtype)
+    def attention_weights(self, raw_scores: torch.Tensor) -> torch.Tensor:
+        choices = raw_scores.new_tensor([-2.0, -1.0, 0.0, 1.0])
+        soft = torch.softmax(
+            -((raw_scores.unsqueeze(-1) - choices) ** 2) / self.temperature, dim=-1
+        )
+        hard_scores = raw_scores.round().clamp(-2, 1)
+        hard = F.one_hot((hard_scores.detach().long() + 2).clamp(0, 3), 4).to(raw_scores.dtype)
         gates = straight_through(soft, hard)
-        return gates @ scores.new_tensor([0.0, 1.0, 2.0, 4.0])
+        return gates @ raw_scores.new_tensor([0.0, 1.0, 2.0, 4.0])
 
-    def forward(self, prompts: list[str]) -> torch.Tensor:
+    def project_heads(self, heads: torch.Tensor) -> torch.Tensor:
+        return torch.stack(
+            [module(heads[:, head]) for head, module in enumerate(self.head_mlp)], dim=1
+        )
+
+    def forward_with_raw(self, prompts: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
         if not prompts:
             raise ValueError("prompts must not be empty")
         for prompt in prompts:
             tokenizer.encode(prompt, ENC_LEN)
         device = self.embed_char.weight.device
-        state = torch.zeros(len(prompts), CONTEXT_SIZE, device=device)
+        state_raw = torch.zeros(len(prompts), CONTEXT_SIZE, device=device)
         keys, values = self.key_values()
         positions = torch.arange(CHUNK_SIZE, device=device)
         context_indices = torch.arange(3 * CONTEXT_SIZE, device=device)
@@ -127,50 +149,67 @@ class CompactEncoderNet(nn.Module):
             query = self.q(self.embed_char(query_ids)).reshape(-1, HEADS, self.dim)
             # Quantize each possible context key before selecting it, preserving
             # the exact discrete table while gradients flow through student state.
-            ctx_scores = self.scores(query, keys[context_indices].unsqueeze(0))
-            ctx_scores = ctx_scores.reshape(-1, CONTEXT_SIZE, 3, HEADS)
-            membership = trit_membership(state)
-            selected_scores = (ctx_scores * membership.unsqueeze(-1)).sum(2)
+            ctx_raw, _ = self.scores(query, keys[context_indices].unsqueeze(0))
+            ctx_raw = ctx_raw.reshape(-1, CONTEXT_SIZE, 3, HEADS)
+            membership = soft_trit_one_hot(state_raw, self.temperature)
+            selected_raw = (ctx_raw * membership.unsqueeze(-1)).sum(2)
             ctx_values = values[: 3 * CONTEXT_SIZE].reshape(CONTEXT_SIZE, 3, HEADS, VALUE_DIM)
             selected_values = torch.einsum("bct,cthv->bchv", membership, ctx_values)
             token_ids = 3 * CONTEXT_SIZE + positions * ASCII_COUNT + tokens.clamp_min(0)
-            token_scores = self.scores(query, keys[token_ids])
+            token_raw, _ = self.scores(query, keys[token_ids])
             # The last character is always its own key, even for short chunks.
-            token_scores = torch.cat((token_scores[:, :-1], token_scores[:, -1:].clamp_min(-1)), 1)
+            token_raw = torch.cat((token_raw[:, :-1], token_raw[:, -1:].clamp_min(-1)), 1)
             token_values = values[token_ids]
-            scores = torch.cat((selected_scores, token_scores), dim=1)
-            weights = self.attention_weights(scores)
+            raw_scores = torch.cat((selected_raw, token_raw), dim=1)
+            weights = self.attention_weights(raw_scores)
             valid = torch.cat((torch.ones_like(tokens[:, :CONTEXT_SIZE]), tokens >= 0), dim=1)
             weights = weights * valid.unsqueeze(-1)
             all_values = torch.cat((selected_values, token_values), dim=1)
-            mean = (weights.unsqueeze(-1) * all_values).sum(1) / weights.sum(1).unsqueeze(-1)
+            denominator = weights.sum(1).unsqueeze(-1).clamp_min(1.0)
+            mean = (weights.unsqueeze(-1) * all_values).sum(1) / denominator
             head_raw = mean * 2
             heads = straight_through(head_raw, (head_raw + 0.5).floor().clamp(-1, 1))
-            digits = torch.arange(3**VALUE_DIM, device=device)
-            codes = (digits[:, None] // (3 ** torch.arange(VALUE_DIM, device=device))) % 3
-            code_prob = trit_membership(heads)
-            code_prob = torch.stack(
-                [code_prob[:, :, i, :][:, :, codes[:, i]] for i in range(VALUE_DIM)]
-            ).prod(0)
-            projection = rounded(self.projection, -2, 2)
-            projected = torch.einsum("bhk,hkc->bc", code_prob, projection)
+            projected = rounded(self.project_heads(heads), -2, 2).sum(dim=1)
             projected = projected + rounded(self.residual(self.embed_char(query_ids)), -2, 2)
-            next_state = ternary(projected)
-            state = torch.where(active.unsqueeze(-1), next_state, state)
-        return state
+            next_state_raw = projected
+            state_raw = torch.where(active.unsqueeze(-1), next_state_raw, state_raw)
+        return state_raw.sign(), state_raw
+
+    def forward(self, prompts: list[str]) -> torch.Tensor:
+        return self.forward_with_raw(prompts)[0]
 
     @torch.no_grad()
     def freeze(self) -> CompactEncoder:
         keys, values = self.key_values()
         queries = self.q(self.embed_char.weight).reshape(ASCII_COUNT, HEADS, self.dim)
-        scores = self.scores(queries, keys.unsqueeze(0)).to(torch.int8)
+        _, scores = self.scores(queries, keys.unsqueeze(0))
+        scores = scores.to(torch.int8)
         q = torch.arange(ASCII_COUNT, device=scores.device)
         last = 3 * CONTEXT_SIZE + (CHUNK_SIZE - 1) * ASCII_COUNT + q
         scores[q, last] = scores[q, last].clamp_min(-1)
         return CompactEncoder(
             scores.cpu().numpy(),
             values.to(torch.int8).cpu().numpy(),
-            rounded(self.projection, -2, 2).to(torch.int8).cpu().numpy(),
+            torch.stack(
+                [
+                    module(
+                        (
+                            (
+                                torch.arange(3**VALUE_DIM, device=keys.device)[:, None]
+                                // (3 ** torch.arange(VALUE_DIM, device=keys.device))
+                            )
+                            % 3
+                            - 1
+                        ).float()
+                    )
+                    for module in self.head_mlp
+                ]
+            )
+            .clamp(-2, 2)
+            .round()
+            .to(torch.int8)
+            .cpu()
+            .numpy(),
             rounded(self.residual(self.embed_char.weight), -2, 2).to(torch.int8).cpu().numpy(),
             version=2,
         )
@@ -179,26 +218,57 @@ class CompactEncoderNet(nn.Module):
 class BinaryDecoderNet(nn.Module):
     """Binary attention and trainable FFN readout, frozen into v2 tables."""
 
-    def __init__(self, dim: int = 32) -> None:
+    def __init__(self, dim: int = 256) -> None:
         super().__init__()
-        self.queries = nn.Parameter(torch.randn(MAX_OUTPUT, READOUT_ROWS, DEC_HEADS, KEY_DIM) * 0.2)
-        self.keys = nn.Parameter(torch.randn(DEC_SOURCES, DEC_HEADS, KEY_DIM) * 0.2)
-        self.values = nn.Parameter(torch.randn(DEC_SOURCES, DEC_HEADS) * 0.2)
+        self.source_embedding = nn.Embedding(DEC_SOURCES, dim)
         self.row_embedding = nn.Embedding(READOUT_ROWS, dim)
-        self.bit_projection = nn.Linear(DEC_HEADS, dim)
-        self.readout = nn.Sequential(nn.Tanh(), nn.Linear(dim, READOUT_ROWS))
+        self.step_embedding = nn.Embedding(MAX_OUTPUT, dim)
+        self.q = nn.Linear(dim, DEC_HEADS * KEY_DIM, bias=False)
+        self.k = nn.Linear(dim, DEC_HEADS * KEY_DIM, bias=False)
+        self.v = nn.Linear(dim, DEC_HEADS, bias=False)
+        self.readout = nn.Sequential(
+            nn.Linear(dim + DEC_HEADS, 384),
+            nn.GELU(),
+            nn.Linear(384, 384),
+            nn.GELU(),
+            nn.Linear(384, READOUT_ROWS),
+        )
+
+    def projections(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        source = self.source_embedding.weight
+        keys = self.k(source).reshape(DEC_SOURCES, DEC_HEADS, KEY_DIM)
+        values = self.v(source)
+        queries = self.q(
+            self.row_embedding.weight[None, :, :] + self.step_embedding.weight[:, None, :]
+        ).reshape(MAX_OUTPUT, READOUT_ROWS, DEC_HEADS, KEY_DIM)
+        return binary(queries), binary(keys), binary(values)
 
     def logits(self, rows: torch.Tensor, bits: torch.Tensor) -> torch.Tensor:
-        return self.readout(self.row_embedding(rows) + self.bit_projection(bits))
+        row = self.row_embedding(rows)
+        if row.ndim == 3 and row.shape[1] == 1 and bits.ndim == 2:
+            row = row[:, 0, :]
+        if row.ndim == bits.ndim == 2 and row.shape[0] != bits.shape[0]:
+            row = row[:, None, :].expand(-1, bits.shape[0], -1)
+            bits = bits[None, :, :].expand(row.shape[0], -1, -1)
+        return self.readout(torch.cat((row, bits), dim=-1))
 
     def step(
-        self, state: torch.Tensor, history: torch.Tensor, step: int
+        self, state_raw: torch.Tensor, history: torch.Tensor, step: int
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        batch = len(state)
-        queries, keys, values = binary(self.queries), binary(self.keys), binary(self.values)
+        if not isinstance(state_raw, torch.Tensor):
+            state_raw = torch.as_tensor(
+                state_raw,
+                dtype=self.source_embedding.weight.dtype,
+                device=self.source_embedding.weight.device,
+            ).reshape(1, CONTEXT_SIZE)
+        elif state_raw.ndim == 1:
+            state_raw = state_raw.unsqueeze(0)
+        history = history.to(device=state_raw.device, dtype=torch.long)
+        batch = len(state_raw)
+        queries, keys, values = self.projections()
         rows = history[:, -1]
         query = queries[step, rows]
-        membership = trit_membership(state)
+        membership = soft_trit_one_hot(state_raw)
         context_keys = keys[:BOS_INDEX].reshape(CONTEXT_SIZE, 3, DEC_HEADS, KEY_DIM)
         context_values = values[:BOS_INDEX].reshape(CONTEXT_SIZE, 3, DEC_HEADS)
         ctx_keys = torch.einsum("bct,cthk->bchk", membership, context_keys)
@@ -209,7 +279,7 @@ class BinaryDecoderNet(nn.Module):
         all_values = torch.cat((ctx_values, hist_values), dim=1)
         score = (query.unsqueeze(1) * all_keys).sum(-1)
         positions = [2] * CONTEXT_SIZE + ([1] if step == 0 else [1] * (step - 1) + [2, 4])
-        weights = torch.exp2(2 + score / 2) * state.new_tensor(positions).reshape(1, -1, 1)
+        weights = torch.exp2(2 + score / 2) * state_raw.new_tensor(positions).reshape(1, -1, 1)
         sums = (weights * all_values).sum(1)
         hard = torch.where(sums >= 0, 1.0, -1.0)
         bits = straight_through(torch.tanh(sums / 32), hard)
@@ -217,23 +287,25 @@ class BinaryDecoderNet(nn.Module):
 
     @torch.no_grad()
     def freeze(self) -> CompactDecoder:
+        queries, keys, values = self.projections()
+        device = self.source_embedding.weight.device
         bits = (
             2
             * (
                 (
-                    torch.arange(256, device=self.queries.device)[:, None]
-                    >> torch.arange(DEC_HEADS, device=self.queries.device)
+                    torch.arange(256, device=device)[:, None]
+                    >> torch.arange(DEC_HEADS, device=device)
                 )
                 & 1
             ).float()
             - 1
         )
-        rows = torch.arange(READOUT_ROWS, device=self.queries.device)[:, None]
+        rows = torch.arange(READOUT_ROWS, device=device)
         table = (self.logits(rows, bits).argmax(-1) + tokenizer.EOS).to(torch.uint8)
         return CompactDecoder(
-            binary(self.queries).to(torch.int8).cpu().numpy(),
-            binary(self.keys).to(torch.int8).cpu().numpy(),
-            binary(self.values).to(torch.int8).cpu().numpy(),
+            queries.to(torch.int8).cpu().numpy(),
+            keys.to(torch.int8).cpu().numpy(),
+            values.to(torch.int8).cpu().numpy(),
             table.cpu().numpy(),
             version=2,
         )
@@ -278,13 +350,13 @@ class BalancedSampler:
 
 def decoder_loss(
     decoder: BinaryDecoderNet,
-    state: torch.Tensor,
+    state_raw: torch.Tensor,
     rows: list[Row],
     first_weight: float,
     scheduled_sampling: float,
     balance_weight: float,
 ) -> torch.Tensor:
-    device = state.device
+    device = state_raw.device
     targets = [tokenizer.encode(row["response"], MAX_OUTPUT) for row in rows]
     targets = [[*answer, tokenizer.EOS][:MAX_OUTPUT] for answer in targets]
     history = torch.zeros((len(rows), 1), dtype=torch.long, device=device)
@@ -293,7 +365,7 @@ def decoder_loss(
     all_sums = []
     masks = []
     for step in range(max(map(len, targets))):
-        logits, sums = decoder.step(state, history, step)
+        logits, sums = decoder.step(state_raw, history, step)
         active = torch.tensor([step < len(answer) for answer in targets], device=device)
         token = torch.tensor(
             [answer[step] if step < len(answer) else tokenizer.EOS for answer in targets],
@@ -413,6 +485,17 @@ def selection_key(metrics: Metrics) -> tuple[float, float, float]:
     )
 
 
+def log_metrics(metrics: Metrics) -> dict[str, object]:
+    return {
+        "collision_upper_bound": metrics.collision_upper_bound,
+        "exact_match": metrics.exact_match,
+        "category_macro_exact_match": metrics.category_macro_exact_match,
+        "answer_macro_exact_match": metrics.answer_macro_exact_match,
+        "step0_codes": metrics.step0_codes,
+        "step0_first_characters": metrics.step0_first_characters,
+    }
+
+
 def calibrate_readout(
     encoder: CompactEncoder, decoder: CompactDecoder, rows: list[Row], prior: int = 1
 ) -> CompactDecoder:
@@ -454,7 +537,12 @@ class Config:
 
 
 def train(
-    train_rows: list[Row], validation_rows: list[Row], config: Config
+    train_rows: list[Row],
+    validation_rows: list[Row],
+    config: Config,
+    *,
+    verbose: bool = True,
+    log_name: str | None = None,
 ) -> tuple[CompactEncoder, CompactDecoder, dict[str, object]]:
     if not train_rows or not validation_rows:
         raise ValueError("train and validation must not be empty")
@@ -472,7 +560,13 @@ def train(
         answer: index
         for index, answer in enumerate(sorted({row["response"] for row in train_rows}))
     }
-    classifier = nn.Linear(CONTEXT_SIZE, len(answer_ids))
+    classifier = nn.Sequential(
+        nn.Linear(3 * CONTEXT_SIZE, 256),
+        nn.GELU(),
+        nn.Linear(256, 256),
+        nn.GELU(),
+        nn.Linear(256, len(answer_ids)),
+    )
     steps = config.steps_per_epoch or max(1, math.ceil(len(train_rows) / config.batch_size))
     history: list[dict[str, object]] = []
     stage1_best = -1.0
@@ -480,37 +574,51 @@ def train(
     optimizer = torch.optim.AdamW(
         [*encoder.parameters(), *classifier.parameters()], lr=config.learning_rate
     )
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=config.stage1_epochs, eta_min=0.0
+    )
     for epoch in range(config.stage1_epochs):
         encoder.train()
         losses = []
         for _ in range(steps):
             batch = [train_rows[i] for i in sampler.sample(config.batch_size)]
-            state = encoder([row["prompt"] for row in batch])
+            _, state_raw = encoder.forward_with_raw([row["prompt"] for row in batch])
+            classifier_input = soft_trit_one_hot(state_raw).flatten(1)
             target = torch.tensor([answer_ids[row["response"]] for row in batch])
-            balance = (
-                state.mean(0).square().mean() + (state.square().mean(0) - 2 / 3).square().mean()
+            probabilities = soft_trit_one_hot(state_raw)
+            balance = (probabilities.mean(0) - 1 / 3).square().mean()
+            loss = (
+                F.cross_entropy(classifier(classifier_input), target)
+                + config.trit_balance * balance
             )
-            loss = F.cross_entropy(classifier(state), target) + config.trit_balance * balance
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             nn.utils.clip_grad_norm_(encoder.parameters(), 1.0)
             optimizer.step()
             losses.append(float(loss.detach()))
         frozen = encoder.freeze()
-        states = [tuple(map(int, frozen.encode(row["prompt"]))) for row in validation_rows]
-        bound = collision_bound(states, validation_rows)
+        train_metrics = evaluate(frozen, decoder.freeze(), train_rows)
+        validation_metrics = evaluate(frozen, decoder.freeze(), validation_rows)
         history.append(
             {
                 "stage": 1,
                 "epoch": epoch + 1,
                 "loss": sum(losses) / len(losses),
-                "collision_upper_bound": bound,
-                "occupied_states": len(set(states)),
+                "learning_rate": optimizer.param_groups[0]["lr"],
+                "train": log_metrics(train_metrics),
+                "validation": log_metrics(validation_metrics),
+                "occupied_states": validation_metrics.occupied_states,
             }
         )
-        if bound > stage1_best:
-            stage1_best = bound
+        scheduler.step()
+        if validation_metrics.collision_upper_bound > stage1_best:
+            stage1_best = validation_metrics.collision_upper_bound
             stage1_state = copy.deepcopy(encoder.state_dict())
+        if verbose:
+            record = dict(history[-1])
+            if log_name is not None:
+                record["sweep"] = log_name
+            print(json.dumps(record, sort_keys=True), flush=True)
     encoder.load_state_dict(stage1_state)
     best_key: tuple[float, float, float] | None = None
     best_encoder = encoder.freeze()
@@ -526,6 +634,7 @@ def train(
             decoder.load_state_dict(best_decoder_state)
         parameters = [*decoder.parameters()] + ([*encoder.parameters()] if stage == 2 else [])
         optimizer = torch.optim.AdamW(parameters, lr=config.learning_rate)
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=0.0)
         for epoch in range(epochs):
             encoder.train(stage == 2)
             decoder.train()
@@ -535,12 +644,12 @@ def train(
             for _ in range(steps):
                 batch = [train_rows[i] for i in sampler.sample(config.batch_size)]
                 if stage == 2:
-                    state = encoder([row["prompt"] for row in batch])
+                    _, state_raw = encoder.forward_with_raw([row["prompt"] for row in batch])
                 else:
                     with torch.no_grad():
-                        state = encoder([row["prompt"] for row in batch])
+                        _, state_raw = encoder.forward_with_raw([row["prompt"] for row in batch])
                 loss = decoder_loss(
-                    decoder, state, batch, config.first_weight, probability, config.bit_balance
+                    decoder, state_raw, batch, config.first_weight, probability, config.bit_balance
                 )
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
@@ -548,15 +657,19 @@ def train(
                 optimizer.step()
                 losses.append(float(loss.detach()))
             candidate_encoder, candidate_decoder = encoder.freeze(), decoder.freeze()
+            train_metrics = evaluate(candidate_encoder, candidate_decoder, train_rows)
             metrics = evaluate(candidate_encoder, candidate_decoder, validation_rows)
             history.append(
                 {
                     "stage": stage,
                     "epoch": epoch + 1,
                     "loss": sum(losses) / len(losses),
-                    "validation": asdict(metrics),
+                    "learning_rate": optimizer.param_groups[0]["lr"],
+                    "train": log_metrics(train_metrics),
+                    "validation": log_metrics(metrics),
                 }
             )
+            scheduler.step()
             key = selection_key(metrics)
             if best_key is None or key > best_key:
                 best_key, best_metrics = key, metrics
@@ -564,11 +677,28 @@ def train(
                 best_encoder_state = copy.deepcopy(encoder.state_dict())
                 best_decoder_state = copy.deepcopy(decoder.state_dict())
                 best_stage, best_epoch = stage, epoch + 1
+            if verbose:
+                record = dict(history[-1])
+                if log_name is not None:
+                    record["sweep"] = log_name
+                print(json.dumps(record, sort_keys=True), flush=True)
     calibrated = False
     if config.calibrate_readout:
         candidate = calibrate_readout(best_encoder, best_decoder, train_rows)
+        train_metrics = evaluate(best_encoder, candidate, train_rows)
         metrics = evaluate(best_encoder, candidate, validation_rows)
-        history.append({"stage": "calibration", "validation": asdict(metrics)})
+        history.append(
+            {
+                "stage": "calibration",
+                "train": log_metrics(train_metrics),
+                "validation": log_metrics(metrics),
+            }
+        )
+        if verbose:
+            record = dict(history[-1])
+            if log_name is not None:
+                record["sweep"] = log_name
+            print(json.dumps(record, sort_keys=True), flush=True)
         if selection_key(metrics) > selection_key(best_metrics):
             best_decoder, best_metrics, calibrated = candidate, metrics, True
     report: dict[str, object] = {

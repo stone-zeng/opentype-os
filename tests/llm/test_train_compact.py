@@ -15,8 +15,10 @@ from src.llm.tools.train_compact import (
     CompactEncoderNet,
     Config,
     calibrate_readout,
+    decoder_loss,
     evaluate,
     load_rows,
+    soft_trit_one_hot,
     train,
 )
 
@@ -44,6 +46,24 @@ def make_rows(directory: Path) -> None:
         (directory / f"{split}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in values))
 
 
+def make_training_rows() -> list[dict[str, str]]:
+    return [
+        {"prompt": "read file", "response": "ls", "category": "shell", "family": "a"},
+        {"prompt": "copy a b", "response": "cp", "category": "shell", "family": "b"},
+    ]
+
+
+def assert_all_parameters_have_gradient(model: torch.nn.Module) -> None:
+    missing = [name for name, parameter in model.named_parameters() if parameter.grad is None]
+    zero = [
+        name
+        for name, parameter in model.named_parameters()
+        if parameter.grad is not None and not bool(parameter.grad.abs().max() > 0)
+    ]
+    assert not missing, f"missing gradients: {missing}"
+    assert not zero, f"zero gradients: {zero}"
+
+
 def test_encoder_freeze_shape_and_integer_equivalence() -> None:
     torch.manual_seed(2)
     model = CompactEncoderNet(8)
@@ -57,9 +77,46 @@ def test_encoder_freeze_shape_and_integer_equivalence() -> None:
         np.testing.assert_array_equal(continuous, integer)
 
 
+def test_encoder_stage1_all_parameters_have_gradient() -> None:
+    torch.manual_seed(11)
+    rows = make_training_rows()
+    model = CompactEncoderNet()
+    _, raw = model.forward_with_raw([row["prompt"] for row in rows])
+    classifier = torch.nn.Sequential(
+        torch.nn.Linear(3 * 6, 64), torch.nn.GELU(), torch.nn.Linear(64, 2)
+    )
+    loss = torch.nn.functional.cross_entropy(
+        classifier(soft_trit_one_hot(raw).flatten(1)), torch.tensor([0, 1])
+    )
+    loss.backward()
+    assert_all_parameters_have_gradient(model)
+
+
+def test_encoder_mixed_length_batch_has_finite_gradients() -> None:
+    torch.manual_seed(13)
+    model = CompactEncoderNet()
+    _, raw = model.forward_with_raw(["x", "x" * 8, "x" * 35])
+    assert torch.isfinite(raw).all()
+    raw.sum().backward()
+    for parameter in model.parameters():
+        assert parameter.grad is not None
+        assert torch.isfinite(parameter.grad).all()
+
+
+def test_stage2_encoder_and_decoder_all_parameters_have_gradient() -> None:
+    torch.manual_seed(12)
+    rows = make_training_rows()
+    encoder = CompactEncoderNet()
+    decoder = BinaryDecoderNet()
+    _, raw = encoder.forward_with_raw([row["prompt"] for row in rows])
+    decoder_loss(decoder, raw, rows, 2.0, 0.2, 0.1).backward()
+    assert_all_parameters_have_gradient(encoder)
+    assert_all_parameters_have_gradient(decoder)
+
+
 def test_decoder_freeze_shape_and_integer_step() -> None:
     torch.manual_seed(3)
-    model = BinaryDecoderNet(12)
+    model = BinaryDecoderNet()
     frozen = model.freeze()
     assert frozen.version == 2
     state = torch.tensor([[0.0] * 6, [1.0, -1, 0, 1, -1, 0]])
@@ -109,7 +166,7 @@ def test_three_stage_smoke_writes_diagnostics(tmp_path: Path) -> None:
 def test_calibration_uses_only_rows() -> None:
     torch.manual_seed(5)
     encoder = CompactEncoderNet(8).freeze()
-    decoder = BinaryDecoderNet(12).freeze()
+    decoder = BinaryDecoderNet().freeze()
     rows = [{"prompt": "x", "response": "a", "category": "a", "family": "x"}]
     calibrated = calibrate_readout(encoder, decoder, rows)
     assert calibrated.version == 2
