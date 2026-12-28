@@ -46,6 +46,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$game bow 42;` | Set `CURX=210` and `CURY=190` to hit the target through the ring. |
 | `$vga;` | `OK` and a 256 × 256 test chart |
 | `$qr https://github.com/stone-zeng/opentype-os;` | A scannable QR code for the project URL |
+| `$chrome about:help;` | `200 OK` and the [offline browser](#offline-browser) quick reference |
 | `$qc h0 c01 c12;` | A GHZ circuit with outcomes `000` and `111`, each with probability 1/2 and phase `+` |
 | `$vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
 | `$fill 0 0 255 255 3;` | A blue screen |
@@ -64,7 +65,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 
 ## Debugger views
 
-Use the `HIST` variation axis to replay the same line without editing it. Set it to `0` to boot, `1`–`32` to run through the corresponding semicolon, or `33` (default) to run the full input. If the selected semicolon is missing, the full input runs.
+Use the `HIST` variation axis to replay the same line without editing it. Set it to `0` to boot, `1`–`32` to run through the corresponding command terminator, or `33` (default) to run the full input. If the selected terminator is missing, the full input runs.
 
 Try `$new A;row 1 ...##...;row 2 ..#..#..;set 4 5;flip x;save;show A;`. Move `HIST` from `1` to `5` to watch the draft change. Position `6` saves it to disk and `7` displays the saved glyph.
 
@@ -93,7 +94,7 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
-| Terminal | Up to 39 printable ASCII characters per command (81 for `qr`, 72 for `qc`), including spaces and excluding the prompt and final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
+| Terminal | Up to 39 printable ASCII characters per command (81 for `qr`, 72 for `qc`, 103 for `chrome`), including spaces and excluding the prompt and final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
 | Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
 | Language model | Prompts of 1–35 printable ASCII characters; replies up to 16 printable ASCII characters generated entirely in GSUB. This is a small model trained on a fixed dataset, not a general-purpose assistant; see [Language model](llm.md). |
 
@@ -172,11 +173,47 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 | `game radar [seed]` | Move the crosshair with `CURX` and `CURY` to find the treasure. |
 | `game bow [seed]` | Adjust range with `CURX` and arc height with `CURY` to shoot through the ring and hit the bullseye. |
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
+| `chrome target` | Open a built-in page, inline HTML, or a local file in the [offline browser](#offline-browser). |
 | `qc gate ...` | Display a standalone three-qubit Clifford circuit and its exact outcomes. See [Quantum circuits](#quantum-circuits). |
 
 Both games accept a nonnegative decimal seed (default `0`). Radar layouts repeat every 64 seeds and archery layouts every 65,536.
 
 Leave `HIST` and `STEP` at their defaults and advance `TIME` from 0 to 1000 in the host. Fractional values are supported. The two videos play at 10 fps without sound. If a video file is missing at build time, its command shows the corresponding default display instead.
+
+### Offline browser
+
+Type `$chrome about:help;` to see the quick reference. `about:os` shows system information and `about:blank` opens an empty page. Everything runs inside the font without network access. Links, buttons and input fields are visual only. To navigate, append another `chrome` command.
+
+```text
+$chrome google.com;chrome http://github.com;chrome nope.xyz;
+```
+
+The terminal keeps `200 OK`, `302 Found` and `404 Not Found` on separate lines. Set `HIST` to `1`, `2` and `3` to replay the site, redirect card and missing page. On the 404 page, raise `CURY` from `128` to `255` to make the pixel dinosaur jump. Move `TIME` from `0` to `1000` to scroll the cactus, pebbles and clouds. Try `CURY=245` and `TIME=750` together.
+
+Use one space after `chrome`. The target can contain up to 96 printable ASCII characters, including spaces and any prefix. The address bar shows the first 30 characters and adds an ellipsis for longer addresses. Site matching ignores case, an optional `https://` or `www.` prefix, and a final `/`. Each path must match in full.
+
+| Response | Targets |
+| --- | --- |
+| `200 OK` | `google.com`, `github.com`, `github.com/stone-zeng/opentype-os`, `wikipedia.org` (`wiki.org`), `example.com`, `deepseek.com` (`chat.deepseek.com`), `youtube.com` (`youtu.be`), `x.com` and `chatgpt.com`. Also the three system pages, inline HTML and existing files. |
+| `301 Moved Permanently` | `twitter.com` points to `https://x.com`. |
+| `302 Found` | `http://` on a preset site points to HTTPS. `openai.com` and `chat.openai.com` point to `https://chatgpt.com`. The card shows the destination without following it. |
+| `400 Bad Request` | Empty or overlong target, or an unsupported scheme such as `ftp://`. |
+| `403 Forbidden` | `admin`, `github.com/admin` or a directory. |
+| `404 Not Found` | Unknown domain, path or missing file. |
+| `418 I'm a teapot` | `teapot` or `google.com/teapot`. |
+
+Try these examples on separate lines.
+
+```text
+$chrome <h1>Hello</h1><p>Welcome to <b>OpenType</b>!</p>;
+$chrome html:<a href=x>Link</a><hr><input><button>Go</button>;
+$chrome data:text/html,<h2>Menu</h2><li><code>A</code></li><li><mark>B</mark></li>;
+$write p <h1>Hi</h1><p>A&amp;B</p>;chrome file:///p;
+```
+
+- Start inline HTML with `<`, `html:` or `data:text/html,`. The address becomes `about:srcdoc`. Both `file://p` and `file:///p` read `p` in the current virtual directory. Filenames are case-sensitive. A file holds up to 31 bytes, and an empty file gives a blank page. Later edits take effect the next time you open it.
+- The 32 × 10 grid wraps at column 32 and clips after row 10. Use `h1`, `h2`, `p`, `div`, `li`, `br` and `hr` for structure. Inline styles and controls include `b`, `strong`, `a`, `code`, `mark`, `button` and `input`. Attributes and unknown tags are stripped. Keep styles shallow. CSS, scripts and table layout are unsupported.
+- In inline HTML and in `write` text starting with `<`, the semicolons in `&lt;`, `&gt;`, `&amp;` and `&nbsp;` belong to the text. If the last character is an entity, add a second `;` to finish the command. For example, `$chrome html:&lt;&amp;&gt;;` displays `<&>`.
 
 ### Quantum circuits
 

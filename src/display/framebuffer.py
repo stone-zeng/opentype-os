@@ -28,6 +28,7 @@ from src.display.quantum import QuantumDisplay
 from src.display.terminal import Terminal
 from src.display.video import Player
 from src.font import color
+from src.font.outlines import component_name
 from src.machine.compiler import Compiler
 
 SIDE = 256
@@ -158,15 +159,17 @@ class Framebuffer:
 
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
-        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQgbqh!Ezf"]
-        # Replace a QR image, color preview, game or video with a blank screen on
-        # first pixel access. RESET discards the old payload at flush.
+        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQgbqh!E"]
+        # Only the shell's two browser calls bypass pixel allocation. The
+        # same sub-opcodes in writable programs retain their device behavior.
+        web = {self.browser.request_pc, self.browser.file_pc}
+        callers = [pc for pc in self.cpu.pc_all if pc not in web]
         inactive = [v for v in self.screen if v != self.margin]
         power_on = self.cpu.multi(
             {self.off: [self.base], **{v: [self.base, self.reset] for v in inactive[1:]}}, tag=None
         )
         self.cpu.a.add(
-            [self.cpu.a.rule(inactive, power_on, back=[video_ops, self.cpu.pc_all, service])],
+            [self.cpu.a.rule(inactive, power_on, back=[video_ops, callers, service])],
             self.cpu.vis(service, self.cpu.pc_all, self.cpu.IM, inactive),
         )
         self.cpu.multi(self.screens)
@@ -279,12 +282,7 @@ class Framebuffer:
         instructions, blit_flush = self.instructions()
         web = self.browser.instructions(self)
         dispatch = self.cpu.action(
-            [
-                self.cpu.apply(
-                    self.cpu.rom_pc[self.cpu.shell.labels[label]], web[key], [self.cpu.IM[ord(key)]]
-                )
-                for key, label in (("z", "chrome_request"), ("f", "chrome_result"))
-            ]
+            [self.cpu.apply(pc, ops, [self.cpu.IM[ord(key)]]) for pc, key, ops in web]
             + [
                 self.cpu.apply(self.cpu.pc_all, ops, [self.cpu.IM[ord(key)]])
                 for key, ops in instructions.items()
@@ -304,9 +302,7 @@ class Framebuffer:
         self.cpu.a.add(
             [
                 self.cpu.apply(
-                    self.cpu.rom_pc[self.cpu.shell.labels["chrome_request"]],
-                    self.browser.finish,
-                    [self.browser.request],
+                    self.browser.request_pc, self.browser.finish, [self.browser.request]
                 ),
                 self.cpu.apply(self.cpu.pc_all, self.qr.finish, [self.qr.cursor]),
             ],
@@ -899,6 +895,46 @@ class Framebuffer:
             pen.closePath()
         return pen.glyph()
 
+    def setup_palette_layers(
+        self, glyphs: dict[str, Glyph], metrics: dict[str, tuple[int, int]]
+    ) -> None:
+        """Give palette-sensitive ink a plain outline for COLR v0 painting."""
+        # Firefox on macOS falls back to the first palette when a layer is
+        # itself a COLR base. After GSUB, transfer IDs are free to reference
+        # the original outlines, including their gvar deltas, as components.
+        scratch = iter(self.cpu.vis(*self.transfer))
+        self.palette_layers: dict[str, list[tuple[str, int]]] = {}
+
+        def component(name: str) -> str:
+            if not glyphs[name].numberOfContours:
+                return component_name(" ")
+            layer = next(scratch)
+            assert glyphs[layer].numberOfContours == 0 and metrics[layer] == (0, 0)
+            pen = TTGlyphPen(glyphs)
+            pen.addComponent(name, (1, 0, 0, 1, 0, 0))
+            glyphs[layer] = pen.glyph()
+            metrics[layer] = (0, metrics[name][1])
+            return layer
+
+        for name, parts in self.layers.items():
+            if len(parts) == 1 and isinstance(parts[0][1], color.Color):
+                source, role = parts[0]
+                self.palette_layers[name] = [(component(source), role)]
+        # Regular terminal letters already have a plain Geist Mono component.
+        roles = self.cpu.input_colors | {
+            g: self.cpu.output_colors[g] for line in self.cpu.messages.values() for g in line
+        }
+        for source, ink in self.terminal.inks.items():
+            if source in roles:
+                role = roles[source]
+                char = self.cpu.a.glyphs[source][0]
+                plain = (
+                    component(ink)
+                    if role == color.Color.COMMAND or len(char) != 1
+                    else component_name(char)
+                )
+                self.palette_layers[ink] = [(plain, role)]
+
     def install_color(self, builder: FontBuilder) -> None:
         semantic = self.cpu.input_colors | self.cpu.output_colors
         semantic.update(
@@ -912,5 +948,5 @@ class Framebuffer:
             builder,
             semantic,
             extra_colors=self.colors,
-            extra_layers=self.layers | self.glyphs.layers,
+            extra_layers=self.layers | self.glyphs.layers | self.palette_layers,
         )

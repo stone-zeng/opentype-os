@@ -9,7 +9,7 @@ Build time (Python)
   Geist Mono Regular/Bold + ROM (sh, bf) + LLM and OCR weights + video/game assets
     └─► src/build.py
           ├─► NativeMachine  (ISA, ALU, memory, scheduler, ROM, highlight)
-          ├─► Framebuffer    (VRAM, blitter, terminal, bitmap/axis, QR, QC, games, video, LLM and OCR hooks)
+          ├─► Framebuffer    (VRAM, blitter, terminal, bitmap/axis, QR, QC, browser, games, video, LLM and OCR hooks)
           ├─► Debugger       (HIST/STEP FeatureVariations, ss01–ss05 views)
           ├─► Assembler      (prune → compact → pack_classes → share_replays)
           └─► PackedLookupList + GDEF + GPOS + fvar/STAT/gvar (+ COLR/CPAL)
@@ -22,8 +22,8 @@ Shaping time (Host text shaper, per input line)
     └─► GSUB ss01–ss05 (optional debugger snapshot view)
     └─► GSUB calt (48×16 terminal grid projection)
     └─► GSUB rclt (video frame selection)
-    └─► GPOS mark & calt (2D placement for terminal, VRAM, QR, inline bitmaps)
-    └─► gvar + glyf (+ COLR/CPAL) (final outlines, colors, and game/progress animations)
+    └─► GPOS mark & calt (2D placement for terminal, VRAM, QR, browser, inline bitmaps)
+    └─► gvar + glyf (+ COLR/CPAL) (outlines, colors and motion in games, video controls and the 404 page)
 ```
 
 Both font variants share the exact same virtual machine, layout tables, and variation axes. [`build.py`](../src/build.py) builds the shared font once, saves monochrome `build/opentype-os.ttf`, attaches `COLR`/`CPAL` tables to save `build/opentype-os-colr.ttf`, and compresses both to WOFF2.
@@ -35,7 +35,7 @@ Both font variants share the exact same virtual machine, layout tables, and vari
 | [`src/build.py`](../src/build.py) | Orchestrates VM assembly, outline loading, `fvar`/`STAT`/`gvar`/`GPOS`/`COLR`/`CPAL` installation, and WOFF2 compression. | [Font](font.md) |
 | [`src/font/`](../src/font/) | GSUB [`Assembler`](../src/font/ot.py), Offset16 [`PackedLookupList`](../src/font/packing.py) and capacity inspector, Geist Mono and bitmap [`outlines.py`](../src/font/outlines.py), and [`color.py`](../src/font/color.py) (`COLR` v0/v1 + `CPAL`). | [Font](font.md) |
 | [`src/machine/`](../src/machine/) | Shared [`isa.py`](../src/machine/isa.py), two-process [`native/`](../src/machine/native/) GSUB CPU (`core`, `alu`, `memory`, `exec`), resident [`shell/`](../src/machine/shell/) and [`brainfuck.py`](../src/machine/brainfuck.py) ROMs, and [`highlight.py`](../src/machine/highlight.py). | [Machine](machine.md) |
-| [`src/display/`](../src/display/) | [`Framebuffer`](../src/display/framebuffer.py) device controller, [`blitter.py`](../src/display/blitter.py), 48×16 [`terminal.py`](../src/display/terminal.py), [`gpos.py`](../src/display/gpos.py), [`bitmap/`](../src/display/bitmap/) glyph editor & session axis, [`qr/`](../src/display/qr/), [`quantum.py`](../src/display/quantum.py), [`games/`](../src/display/games/), [`video/`](../src/display/video/), [`llm.py`](../src/display/llm.py), and [`ocr.py`](../src/display/ocr.py). | [Display](display.md) |
+| [`src/display/`](../src/display/) | [`Framebuffer`](../src/display/framebuffer.py) device controller, [`blitter.py`](../src/display/blitter.py), 48×16 [`terminal.py`](../src/display/terminal.py), [`gpos.py`](../src/display/gpos.py), [`bitmap/`](../src/display/bitmap/) glyph editor & session axis, [`qr/`](../src/display/qr/), [`browser/`](../src/display/browser/), [`quantum.py`](../src/display/quantum.py), [`games/`](../src/display/games/), [`video/`](../src/display/video/), [`llm.py`](../src/display/llm.py), and [`ocr.py`](../src/display/ocr.py). | [Display](display.md) |
 | [`src/llm/`](../src/llm/) | Integer [`model.py`](../src/llm/model.py) reference (`BigramEncoder` + `BilinearSubwordDecoder`), pure-GSUB compilers in [`gsub/`](../src/llm/gsub/), and dataset/training tools in [`tools/`](../src/llm/tools/). | [Language model](llm.md) |
 | [`src/ocr/`](../src/ocr/) | [`train.py`](../src/ocr/train.py) fits the integer [`model.py`](../src/ocr/model.py) classifier offline. [`gsub.py`](../src/ocr/gsub.py) compiles the frozen weights into a shared sum and pairwise maximum for ten digits. | [Display](display.md) |
 | [`src/debugger/`](../src/debugger/) | `HIST`/`STEP` replay control ([`history.py`](../src/debugger/history.py)) and `ss01`–`ss05` state snapshot views ([`views.py`](../src/debugger/views.py), [`disk.py`](../src/debugger/disk.py), [`disasm.py`](../src/debugger/disasm.py)). | [Debugger](debugger.md) |
@@ -52,17 +52,17 @@ OpenType applies GSUB before GPOS. At shaping time, the engine evaluates `Featur
 | GSUB | `calt` | Projects the surviving command history and replies onto a 48 × 16 grid of cell bases and zero-advance ink marks. Disabled for the compact single-line view. |
 | GSUB | `rclt` | Video playback frame selection; `FeatureVariations` on `TIME` selects a two-level radix group and frame glyph per video mode. |
 | GPOS | `calt` | Shifts graphics layers vertically to align with the top prompt in multiline mode. |
-| GPOS | `mark` | Positions unpacked framebuffer pixels and bars, QR code modules, terminal ink marks on cell bases, and inline color bitmap tiles. |
+| GPOS | `mark` | Positions unpacked framebuffer pixels and bars, QR code modules, browser text and controls, terminal ink marks on cell bases, and inline color bitmap tiles. |
 
 Role and execution order are separate things: OpenType applies rules by lookup index, not by feature tag. In the current build, `rlig` lookups appear before, between, and after `ss01`–`ss05`, `calt`, and `rclt`; the final `rlig` lookup runs after `rclt` as cleanup. To know when a rule runs, inspect the lookup indices in the built font.
 
 From the builder's point of view, `NativeMachine.run()` organizes the rules into six stages:
 
-1. **History & boot** (`boot()`): Recognizes a leading `$`, applies `HIST`/`STEP` selection (disabled if a complete `bye;` appears), expands `$` into the initial machine frame, appends disk/IPC/device storage after the input run, and converts ASCII input glyphs into FIFO tokens (`;` becomes NUL).
-2. **Execution schedule** (`schedule()`): Runs 32 service rounds totaling 512 quanta × 32 instructions = 16,384 scheduled steps. Each round interleaves CPU execution (`wakeable`) with `Framebuffer.service()`, which retires pending graphics, QR, quantum circuit, glyph-editor, game, and video requests between CPU passes.
+1. **History & boot** (`boot()`): Recognizes a leading `$`, applies `HIST`/`STEP` selection (disabled if a complete `bye;` appears), expands `$` into the initial machine frame, appends disk/IPC/device storage after the input run, and converts ASCII input glyphs into FIFO tokens (command terminators become NUL and supported HTML entity semicolons stay printable).
+2. **Execution schedule** (`schedule()`): Runs 32 service rounds totaling 512 quanta × 32 instructions = 16,384 scheduled steps. Each round interleaves CPU execution (`wakeable`) with `Framebuffer.service()`, which retires pending graphics, QR, browser, quantum circuit, glyph-editor, game, and video requests between CPU passes.
 3. **Debugger hooks** (`debugger.install()`): Removes step-budget markers and installs capture gates for `ss01`–`ss05` before the terminal consumes state.
-4. **Render and model inference** (`render()`): Handles `bye` power-off clearing, indexes recent input/output records, replaces `llmRequest` spans through `LanguageModel.scanout()` (full GSUB encoder + decoder inference), reduces each validated bitmap to one numeric glyph through `DigitReader.scanout()`, maps state/output glyphs to drawable glyphs, decodes inline 8×8 monochrome bitmaps, applies input syntax coloring (`highlight_input`), and expands inline color/variable bitmaps (`ColorGlyphs.scanout()`).
-5. **Display scanout** (`video.scanout()`): Finalizes QR Reed–Solomon encoding and module scanout, simulates the selected quantum circuit and renders its probabilities and phases, then handles glyph previews, game boards, video frame markers, and framebuffer columns/bars/pixels.
+4. **Render and model inference** (`render()`): Handles `bye` power-off clearing, indexes recent input/output records, replaces `llmRequest` spans through `LanguageModel.scanout()` (full GSUB encoder + decoder inference), reduces each validated bitmap to one numeric glyph through `DigitReader.scanout()`, expands browser status tokens, maps state/output glyphs to drawable glyphs, decodes inline 8×8 monochrome bitmaps, applies input syntax coloring (`highlight_input`), and expands inline color/variable bitmaps (`ColorGlyphs.scanout()`).
+5. **Display scanout** (`video.scanout()`): Finalizes QR Reed–Solomon encoding and module scanout, simulates the selected quantum circuit and renders its probabilities and phases, then handles glyph previews, game boards, video frame markers, browser pages and HTML layout, and framebuffer columns/bars/pixels.
 6. **Output features and positioning**: `ss01`–`ss05`, terminal `calt`, video `rclt`, and GPOS `mark`/`calt` each process the glyphs and state left by earlier stages to produce the final screen.
 
 ## Shaping-buffer memory layout
@@ -82,13 +82,13 @@ After `boot()` completes, the shaping buffer has the following logical regions f
 [ outmark | terminal output buffer (32 blank + 6×32 lazy pages + limit = 224 cells) ]
 [ disk banks 1..31 (byte 0 + lazy 15-byte headers) | 256-byte shared pool (8×32 lazy pages) | disk_end×3 ]
 [ shared word (m,n,o,p) | mailbox (u,v,w,g,full) | RAM_B (40 bytes) ]
-[ dma.scratch | screen slot (voff / vmargin+VRAM / QR / QC / preview / game / video) ]
+[ dma.scratch | screen slot (voff / vmargin+VRAM / QR / QC / browser / preview / game / video) ]
 ```
 
 Key architectural consequences of this layout:
 
 - **Lazy expansion**: Process B's parked registers, terminal output pages beyond the first 32 cells, disk bank headers beyond byte 0, shared disk pool pages, and VRAM columns/bars all start as compact placeholder glyphs and expand via `MultipleSubst` only on first use. This keeps short sessions fast and well inside shaper buffer limits.
-- **Multiplexed right-hand screen**: The framebuffer, QR display, quantum simulator, enlarged glyph preview, radar/archery games, and video player share a single terminal-adjacent screen slot. Activating a new display mode drops the old payload at a `video.service()` boundary before emitting the new one.
+- **Multiplexed right-hand screen**: The framebuffer, QR display, quantum simulator, offline browser, enlarged glyph preview, radar/archery games, and video player share a single terminal-adjacent screen slot. Activating a new display mode drops the old payload at a `video.service()` boundary before emitting the new one.
 - **Non-contiguous logical arrays**: Each writable disk bank uses distinct glyph names (`disk1_*` .. `disk31_*`) so a mark filter presents any bank's 16-byte header followed by its allocated payload cells in logical order, even when payload cells are scattered across the shared 256-byte pool.
 
 ## Variation axes
@@ -97,18 +97,18 @@ Both font variants expose five `fvar`/`STAT` axes, split across two OpenType mec
 
 | Axis | Range (default) | Mechanism | Purpose |
 | --- | --- | --- | --- |
-| `HIST` | 0–33 (33) | GSUB `FeatureVariations` (`rvrn`) | Truncates input after the *n*-th `;` before boot (`33` = full line). |
+| `HIST` | 0–33 (33) | GSUB `FeatureVariations` (`rvrn`) | Truncates input after the *n*-th command terminator before boot (`33` = full line). |
 | `STEP` | 0–65 (65) | GSUB `FeatureVariations` (`rvrn`) | Pauses after *n* user bytecode fetches (`65` = unrestricted). |
-| `TIME` | 0–1000 (0) | GSUB `FeatureVariations` (`rclt`) + `gvar` | Selects video frame glyphs (`rclt`) and animates the progress bar (`gvar`). |
+| `TIME` | 0–1000 (0) | GSUB `FeatureVariations` (`rclt`) + `gvar` | Selects video frames (`rclt`). Moves the progress bar during playback and the scenery on the 404 page (`gvar`). |
 | `CURX` | 0–255 (128) | `gvar` | Controls horizontal cursor/range in `radar` and `bow` games. |
-| `CURY` | 0–255 (128) | `gvar` | Controls vertical cursor/arc height in `radar` and `bow` games. |
+| `CURY` | 0–255 (128) | `gvar` | Sets the vertical position of the radar cursor, the height of the arrow’s arc and the jump height on the 404 page. |
 
 ## Engineering constraints and resource sharing
 
-Fitting a two-process VM, filesystem, framebuffer, blitter, QR encoder, quantum simulator, glyph editor, games, video player, debugger, and neural language model into a single OpenType font requires working tightly within specification and shaper limits:
+The compiler shares glyphs and lookup records to fit the machine and its devices within OpenType and HarfBuzz limits.
 
-- **65,535 glyph limit & `post` v2 name limit**: The compiled font sits near ~58k glyphs. To save glyph IDs, unrelated subsystems reuse temporary fields across non-overlapping phases: `NativeMachine.shared_scratch_lanes()` provides 16 × 256 byte lanes shared by CPU arithmetic, the compiler, blitter snapshots, digit recognition, QR encoding and quantum simulation; `ram_bus` is reused by framebuffer row addressing; and the debugger reuses the terminal's 48 × 16 cell grid.
-- **16-bit GSUB offsets**: OpenType `LookupList` and `Lookup` tables use 16-bit offsets. [`Assembler`](../src/font/ot.py) compacts compatible nested substitutions, converts Format 3 contextual rules into Format 2 class-based subtables, and [`PackedLookupList`](../src/font/packing.py) shares identical lookup records and packs 8-byte extension headers within the first 64 KiB while addressing shared bodies via 32-bit offsets.
+- **65,535 glyph limit & `post` v2 name limit**: The font contains 59,686 glyphs. Subsystems share temporary fields at different stages. `NativeMachine.shared_scratch_lanes()` provides 16 × 256 byte lanes shared by CPU arithmetic, the compiler, blitter snapshots, digit recognition, QR encoding, quantum simulation, browser routing and HTML layout. Framebuffer row addressing reuses `ram_bus`. The debugger reuses the terminal's 48 × 16 cell grid.
+- **16-bit GSUB offsets**: OpenType `LookupList` and `Lookup` tables use 16-bit offsets. [`Assembler`](../src/font/ot.py) compacts compatible nested substitutions and converts Format 3 contextual rules into Format 2 class-based subtables. [`PackedLookupList`](../src/font/packing.py) shares identical records and 8-byte extension headers. Each header fits within 65,535 bytes of its owners and addresses a shared body via a 32-bit offset.
 - **HarfBuzz 16,384 subtable-reference limit**: Replaying lookups increases referenced subtables even when bytes are shared. `_share_replays()` wraps repeated multi-subtable lookups in a single-subtable dispatcher so the build stays below 16,384 referenced subtables.
 - **ROM capacity**: Resident `sh` and `bf` images share 2,991 bytes of usable ROM (with [`isa.py`](../src/machine/isa.py) packing frequent shell branches into 1-byte vectors and 2-byte indexed jumps).
 
@@ -120,28 +120,29 @@ Measurements below reflect the full build (including the embedded language model
 
 | Subsystem | Metric | Current value | Limit / notes |
 | --- | --- | --- | --- |
-| **Font artifacts** | Monochrome TTF / WOFF2 | 31.5 MiB / 3.97 MiB | `build/opentype-os.{ttf,woff2}` (Brotli quality 6) |
-| | Color TTF / WOFF2 | 31.6 MiB / 4.03 MiB | `build/opentype-os-colr.{ttf,woff2}` (+ `COLR`/`CPAL`) |
-| | Glyph count | 58,526 | 65,535 max (7,009 remaining; 6,756 `post` v2 name slots left) |
-| | `GSUB` table size | 8.00 MiB | 9,575 lookup indices sharing 3,958 physical records |
-| | `GSUB` referenced subtables | 15,115 | < 16,384 (HarfBuzz limit) |
-| | `GSUB` `LookupList` head / max `Offset16` | 63,276 B / 65,148 B | 65,534 B / 65,535 B |
+| **Font artifacts** | Monochrome TTF / WOFF2 | 31.8 MiB / 4.05 MiB | `build/opentype-os.{ttf,woff2}` (Brotli quality 6) |
+| | Color TTF / WOFF2 | 32.0 MiB / 4.12 MiB | `build/opentype-os-colr.{ttf,woff2}` (+ `COLR`/`CPAL`) |
+| | Glyph count | 59,686 | 65,535 max (5,849 remaining; 5,596 `post` v2 name slots left) |
+| | `GSUB` table size | 8.15 MiB | 9,709 lookup indices sharing 3,841 physical records |
+| | `GSUB` referenced subtables | 15,468 | < 16,384 (HarfBuzz limit) |
+| | `GSUB` `LookupList` head / max `Offset16` | 62,504 B / 60,906 B | 65,534 B / 65,535 B |
 | | `GSUB` `FeatureVariations` | 4,511 records | Drives `rvrn` (`HIST`, `STEP`) and `rclt` (`TIME`) |
-| | `GDEF` / `GPOS` | 1,340 `MarkGlyphSets` / 261 lookups | `GPOS`: 33.2 KiB (5 `mark` + 1 `calt` top-level lookups) |
-| | `glyf` / `gvar` / `COLR` | 5.58 MiB / 16.5 MiB / 176 KiB | `COLR` v0/v1 + 2 `CPAL` palettes in color variant |
+| | `GDEF` / `GPOS` | 1,359 `MarkGlyphSets` / 262 lookups | `GPOS`: 38.8 KiB (6 `mark` + 1 `calt` top-level lookups) |
+| | `glyf` / `gvar` / `COLR` | 5.77 MiB / 16.5 MiB / 185 KiB | `COLR` v0/v1 + 2 `CPAL` palettes in color variant |
 | | Variation axes (`fvar` / `STAT`) | 5 axes | `HIST` (0–33), `STEP` (0–65), `CURX`/`CURY` (0–255), `TIME` (0–1000) |
 | **Virtual machine** | Word width & registers | 32-bit wrapping (`azjk`) | Private word (`rhil`), auxiliary word (`aux0`–`aux3`), 16 × 256 shared scratch lanes |
 | | Processes & RAM | 2 contexts × 40 B RAM | Private registers and 8 × 8 glyph draft per process |
 | | IPC | 32-bit shared word + 32-bit mailbox | Blocking single-message mailbox (`!` send / `?` receive) |
 | | Execution schedule | 16,384 scheduled steps / line | 32 rounds (16 × 3 + 16 × 29 = 512 quanta × 32 instructions) |
 | | Writable bytecode budget | 64 fetch attempts / process | Includes blocked retries; ROM fetches uncharged |
-| | Resident ROM | 2,916 B used / 2,991 B usable | `sh` 2,652 B + `bf` 263 B + 1 B separator (75 B left); 2-slot runtime patch overlay |
+| | Resident ROM | 2,905 B used / 2,991 B usable | `sh` 2,641 B + `bf` 263 B + 1 B separator (86 B left); 2-slot runtime patch overlay |
 | | Virtual disk | 31 writable banks + 256 B pool | 16 B header + ≤ 31 B payload per file; 1-level subdirectories |
-| **Display & media** | Terminal (`calt`) | 48 cols × 16 rows | 1,300-unit leading, 224-cell output buffer, ≤ 39-char command (81 for `qr`, 72 for `qc`), 7 recent commands + prompt |
+| **Display & media** | Terminal (`calt`) | 48 cols × 16 rows | 1,300-unit leading, 224-cell output buffer, ≤ 39-char command (81 for `qr`, 72 for `qc`, 103 for `chrome`), 7 recent commands + prompt |
 | | Framebuffer & blitter | 256 × 256, 8-bit RGB332 | 256 colors (luma threshold in mono), 16 × 16 overlapping blitter, 8 × 8 bitmap DMA |
 | | Glyph editor | 8 × 8 draft, 1 session axis | 16 B mono / 29 B 3-color or two-master; signed 24-bit axis; `liga`, `salt`, `map`/`chr` |
 | | Digit recognition (`ocr`) | 16 × 16 × 10 `int8` weights and 10 biases | 1,648 / 1,797 correct (91.71%) on UCI Optdigits test images binarized at 8 |
 | | QR code | Version 4-L, mask 0 | 1–78 printable ASCII chars; 80 data + 20 Reed–Solomon parity bytes in GSUB |
+| | [Offline browser](display.md#offline-browser) | 8 sites, 3 system pages, 7 status codes | 96-byte target, 31-byte local files, 30 address characters and a 32 × 10 HTML grid |
 | | Quantum circuits | 3 qubits, 1–10 gates | 1,080 stabilizer states (up to global phase); 8 Clifford gate types and 27 placement-specific operations; exact probabilities and relative phases |
 | | Video & games | 128 × 96 @ 10 fps / 2 `gvar` games | Pixel + vector clips (`TIME` + `rclt`); `radar` (64 seeds) & `bow` (65,536 seeds) |
 | **Language model** | Encoder (`BigramEncoder`) | 49 classes, 777 bigrams, 20 bits | 1–35 ASCII prompt, `int8` weights in `[-3, 3]`, saturated `[-32, 31]` scan |
@@ -156,7 +157,7 @@ The test suite under [`tests/`](../tests/) mirrors the source layout and loads t
 | --- | --- |
 | [`tests/font/`](../tests/font/) | GSUB assembly, capacity and offset regression limits, monochrome/color parity, `COLR`/`CPAL`, and WOFF2 compression. |
 | [`tests/machine/`](../tests/machine/) | ISA/ROM linking, native instructions, registers, process scheduling and IPC, virtual filesystem, Brainfuck, and input syntax highlighting. |
-| [`tests/display/`](../tests/display/) | 48 × 16 terminal layout, framebuffer/blitter/DMA, bitmap/color/two-master glyph editing and session axis, QR codes, quantum circuits, games, and video playback. |
+| [`tests/display/`](../tests/display/) | 48 × 16 terminal layout, framebuffer/blitter/DMA, bitmap/color/two-master glyph editing and session axis, browser routing, HTML and replay, QR codes, quantum circuits, games, and video playback. |
 | [`tests/llm/`](../tests/llm/) | Bit-exact agreement between [`model.py`](../src/llm/model.py) and GSUB inference in HarfBuzz, base-32 arithmetic edge cases, dataset/trainer invariants, and `$llm` terminal integration. |
 | [`tests/ocr/`](../tests/ocr/) | HarfBuzz and NumPy agreement across all 17 axis levels, ties, editor commands, replay and output colors. |
 | [`tests/debugger/`](../tests/debugger/) | `HIST`/`STEP` replay control, disassembly, disk snapshots, and `ss01`–`ss05` views. |

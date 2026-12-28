@@ -96,6 +96,7 @@ def setup_glyphs(font: FontBuilder, cpu: NativeMachine, video: Framebuffer) -> N
         # Share outlines with the one-line display but never advance the pen.
         glyphs[name] = glyphs[source]
         metrics[name] = (0, metrics[source][1])
+    video.setup_palette_layers(glyphs, metrics)
     font.setupGlyf(glyphs)
     font.setupHorizontalMetrics(metrics)
     font.setupHorizontalHeader(ascent=1005, descent=-295)

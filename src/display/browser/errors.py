@@ -102,14 +102,15 @@ def redirects(d: Drawing) -> dict[str, list[str]]:
     for code, title in ((301, "301 Moved Permanently"), (302, "302 Found")):
         d.text(title, 1540, 5820, 708, bold=True)
         titles[code] = d.save(f"page.{code}")
-    result = {}
-    for page, path in LOCATIONS.items():
+    # A domain upgrade and a redirect from an alias can share a destination.
+    links = {}
+    for path in dict.fromkeys(LOCATIONS.values()):
         url = "https://" + path
         size = min(541, 16_000 // len(url))
         d.text(url, 1560, 8330, size, LINK, bold=True)
         d.box(1570, 8330 + size, len(url) * size * 0.6, 42, LINK)
-        result[page] = [*common, *titles[PAGES[page]], *d.save("location." + page)]
-    return result
+        links[path] = d.save("location." + path.replace("/", "."))
+    return {page: [*common, *titles[PAGES[page]], *links[path]] for page, path in LOCATIONS.items()}
 
 
 def error(d: Drawing, code: int, title: str, hint: str) -> list[str]:

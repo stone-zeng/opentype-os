@@ -68,11 +68,17 @@ def routes() -> dict[str, str]:
     return table
 
 
-def route(web: Browser, video: Framebuffer) -> None:
+def route(web: Browser, video: Framebuffer, service: str) -> None:
     c, start, end = video.cpu, web.request, web.end
     lane = video.transfer[2]
     lower = {n: lane[ord(chr(n).lower())] for n in web.data}
-    c.multi({g: [web.data[n], lower[n]] for n, g in web.fresh.items()})
+    # Drop unused slots before the shared bus is reused. Only the VFS
+    # transfer sends a NUL, between the file name and the page body.
+    # Without a request marker, a local file skips the router altogether.
+    c.multi(
+        {c.empty: [], c.receive[0]: [web.body]}
+        | {c.receive[n]: [g, lower[n]] for n, g in web.data.items()}
+    )
 
     def key(text: str) -> tuple[str, ...]:
         return (start, *(lower[ord(ch)] for ch in text))
@@ -94,8 +100,13 @@ def route(web: Browser, video: Framebuffer) -> None:
     colon, slash = lower[ord(":")], lower[ord("/")]
     c.a.add(
         [
+            # On overflow each consumed key exposes the same service PC
+            # to the next one. Stop at NUL so INPUT can start the reply.
+            c.a.rule(
+                [c.inp[n] for n in web.data], c.move(c.inp, c.used), back=[web.request_pc, service]
+            ),
             c.a.rule(start, c.const(start, web.pages["bad"]), ahead=[colon]),
             c.a.rule(start, c.const(start, web.pages["missing"])),
         ],
-        c.vis(start, colon, slash, end),
+        c.vis(start, colon, slash, end, web.request_pc, service, c.inp),
     )

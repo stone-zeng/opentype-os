@@ -2,13 +2,13 @@
 
 The display is built from glyph substitutions and positioning lookups. The machine stores terminal output, pixels and pending transfers in the shaping buffer; there is no external graphics API. [`framebuffer.py`](../src/display/framebuffer.py) connects these devices to the machine, and [`build.py`](../src/build.py) installs their outlines and positioning tables in both font variants.
 
-All right-hand graphics modes—the 256 × 256 framebuffer, QR code display, quantum circuit display, enlarged glyph preview, `radar` and `bow` games, and video player—share a single screen slot (`voff` when idle). Switching modes drops the previous mode's payload at a `Framebuffer.service()` boundary before installing the new one. [GPOS](../src/display/gpos.py) installs five `mark` lookups (unpacked pixel rows, packed vertical bars, QR module attachment, terminal cell ink attachment, and inline color bitmap tiles) plus one `calt` lookup that shifts graphics vertically to align with the first prompt in multiline mode.
+The 256 × 256 framebuffer, QR codes, quantum circuits, offline browser, enlarged glyph previews, games and video player share one screen slot on the right (`voff` when idle). At a `Framebuffer.service()` boundary, `video.reset` discards the previous payload on a mode switch. [GPOS](../src/display/gpos.py) installs six top-level `mark` lookups for pixel rows, packed bars, QR modules, browser text, terminal ink and inline color bitmap tiles. A `calt` lookup shifts graphics vertically to align with the first prompt in multiline mode.
 
 [`llm.py`](../src/display/llm.py) also hooks into the terminal stream: validated `llm` requests are tagged during execution and expanded into generated replies during render, before terminal layout runs. See [Language model implementation](llm.md).
 
 ## Terminal
 
-[`terminal.py`](../src/display/terminal.py) turns the input history and output records into a 48-column, 16-row view when `calt` is enabled. It indexes surviving input and output records from the end of each stream, pairs commands with their replies, and reserves rows for wrapped output and diagnostics. Rows outside the last screenful are clipped. The terminal leaves two columns for the prompt, so a reply wraps after 46 characters. A long QR or quantum circuit command has a separate continuation path because its argument is streamed rather than held in the ordinary command buffer.
+[`terminal.py`](../src/display/terminal.py) turns the input history and output records into a 48-column, 16-row view when `calt` is enabled. It indexes surviving input and output records from the end of each stream, pairs commands with their replies, and reserves rows for wrapped output and diagnostics. Rows outside the last screenful are clipped. The terminal leaves two columns for the prompt, so a reply wraps after 46 characters. Streamed `qr` and `qc` commands can occupy two input rows, and `chrome` can occupy three.
 
 The resulting text is not arranged by inserting actual line breaks. Each visible character becomes a zero-advance ink glyph associated with a cell base. A GPOS mark-to-base lookup attaches the ink at the cell's column and row offset; row spacing is 1,300 font units. One width glyph reserves the terminal's horizontal extent. This also lets debugger views reuse the same cell grid. Without `calt`, the compact display remains on one line.
 
@@ -45,6 +45,14 @@ The [radar](../src/display/games/radar.py) uses the low six bits of the mixed se
 The [player](../src/display/video/__init__.py) provides separate `pixel` and `vector` default displays and `bad-apple` and `naiwa` video clips. The source links are listed in [README.md](../assets/README.md). At build time it samples each clip on a 128 × 96 canvas. `Clip.pixels` merges matching runs on adjacent rows into rectangles. Vector frames supply quadratic outlines grouped by color. Identical frames share a glyph, with COLR layers for color.
 
 As the host advances `TIME`, GSUB `FeatureVariations` on `rclt` selects a two-level radix group and then a frame glyph within it (`select_frames()` in [`codec.py`](../src/display/video/codec.py)). Only the progress bar uses `gvar`. Debugger replay takes precedence, so changing `HIST` or `STEP` selects the first frame.
+
+## Offline browser
+
+[`browser/`](../src/display/browser/) takes a `chrome` request from the input FIFO in two batches of up to 48 printable ASCII characters. Each batch fits a single HarfBuzz context. The shell consumes the terminating NUL to open the reply record. For `file://name` and `file:///name`, the [shell](../src/machine/shell/files.py) looks up the case-sensitive name in the current directory and snapshots up to 31 bytes in process RAM. Rewriting or deleting the file leaves the displayed page intact.
+
+[`routes.py`](../src/display/browser/routes.py) preserves the original address and folds a scratch copy to lowercase. One `LigatureSubst` lookup matches eight preset sites, `about:blank`, `about:help`, `about:os` and redirects, trying the longest routes first. The `web.urlEnd` sentinel prevents `google.com.evil` from matching `google.com`. The service stores the index of one of seven HTTP responses in register `T`. The shell emits one token per reply, expanded to colored text before terminal layout. Each reply survives later page changes, and `HIST` replays the same requests in order.
+
+At scanout, [`markup.py`](../src/display/browser/markup.py) skips attributes, folds tags and entities into tokens, then propagates headings and inline styles in two passes. [`layout.py`](../src/display/browser/layout.py) wraps at 32 columns and clips after ten rows. One GPOS mark-to-base lookup positions text and controls on 320 zero-advance cells and 30 address anchors. The 12,800 × 12,800 vector frame leaves the text areas open so COLR painting cannot cover the ink. On a 404 page, `gvar` lifts the dinosaur with `CURY` and moves the cactus, clouds and pebbles with `TIME`. See the [browser examples](usage.md#offline-browser) for sites, status codes and HTML syntax.
 
 ## Quantum circuits
 

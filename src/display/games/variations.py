@@ -72,9 +72,13 @@ def axis_terms(tag: str, low: int, high: int) -> list[VariationTerms]:
                 ]
             )
         return terms
+    # At an axis endpoint the peak is also the edge. Even a one-unit
+    # overshoot can make a web font sanitizer drop all variation tables.
+    left = max(-16384, low - 1) / 16384
+    right = min(16384, high + 1) / 16384
     return [
-        ({tag: ((low - 1) / 16384, low / 16384, high / 16384)}, 1),
-        ({tag: (low / 16384, high / 16384, (high + 1) / 16384)}, 1),
+        ({tag: (left, low / 16384, high / 16384)}, 1),
+        ({tag: (low / 16384, high / 16384, right)}, 1),
     ]
 
 

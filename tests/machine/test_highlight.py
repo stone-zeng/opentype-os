@@ -86,6 +86,7 @@ def shaped(text: str, machine: Machine) -> list[tuple[str, int]]:
         ),
         ("$  echo hi  ;", [("  ", None), ("echo", 1), (" ", None), ("hi  ", 4), (";", 0)]),
         ("$qr a b;", [("qr", 1), (" ", None), ("a b", 4), (";", 0)]),
+        ("$chrome html:A&amp;B;", [("chrome", 1), (" ", None), ("html:A&amp;B", 4), (";", 0)]),
         (
             "$game radar 42;",
             [("game", 1), (" ", None), ("radar", 1), (" ", None), ("42", 2), (";", 0)],
@@ -282,6 +283,7 @@ def test_cc_terminal_cells(machine: Machine) -> None:
         "cls",
         "game",
         "play",
+        "chrome",
         "calc",
     ],
 )

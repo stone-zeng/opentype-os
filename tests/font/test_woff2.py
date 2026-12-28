@@ -69,11 +69,22 @@ def test_woff2_matches_ttf(source: Path):
         for name in (
             "radar.cursor0",
             "radar.signal0",
+            "bow.trail90_220.1",
+            "bow.trail240_10.2",
             "video.pixel.ui.mint",
             "video.vector.ui.mint",
+            "web.dino",
+            "web.cactus",
+            "web.cloud",
+            "web.ground",
         ):
             expected = original["gvar"].variations[name]
             assert expected
+            assert all(
+                -1 <= start <= peak <= end <= 1
+                for variation in expected
+                for start, peak, end in variation.axes.values()
+            )
             assert compressed["gvar"].variations[name] == expected
 
         # HarfBuzz in this environment does not decode WOFF2 itself. Convert it
@@ -94,6 +105,10 @@ def test_woff2_matches_ttf(source: Path):
             ("$game bow 53279;", {"CURX": 112, "CURY": 146}),
             ("$play pixel;", {"TIME": 250}),
             ("$play vector;", {"TIME": 1000}),
+            ("$chrome google.com;chrome http://github.com;chrome nope.xyz;", {"HIST": 2}),
+            ("$chrome nope.xyz;", {"CURY": 255, "TIME": 750}),
+            ("$chrome <h1>Hello</h1><button>A&amp;B</button>;", {}),
+            ("$write p <h1>Hi</h1>;chrome file://p;", {}),
         ):
             assert shape(decoded_font, text, variations) == shape(expected_font, text, variations)
 

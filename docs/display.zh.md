@@ -2,13 +2,13 @@
 
 显示系统由字符形（glyph）替换和定位查找表（lookup）构成。虚拟机把终端输出、像素数据和待执行的传输都放在 shaping 缓冲区里，不依赖外部图形 API。[`framebuffer.py`](../src/display/framebuffer.py) 把这些显示设备接进虚拟机，[`build.py`](../src/build.py) 再把对应的轮廓和定位表写进单色、彩色两份字体。
 
-右侧的图形模式，包括 256 × 256 帧缓冲、二维码、量子线路、字符形放大预览、`radar` 和 `bow` 游戏以及视频播放器，共用同一个屏幕槽位（空闲时为 `voff`）。切换显示模式时，在 `Framebuffer.service()` 的边界先清掉旧模式的数据，再写入新画面。[GPOS](../src/display/gpos.py) 安装了 5 个 `mark` 查找表，分别处理展开的像素行、打包竖条、二维码模块、终端单元格上的墨迹和行内彩色位图块；另有 1 个 `calt` 查找表，在多行模式下把图形整体下移，与首行提示符对齐。
+256 × 256 帧缓冲、二维码、量子线路、离线浏览器、字符形放大预览、游戏和视频播放器共用右侧的屏幕槽位（空闲时为 `voff`）。切换模式时，`video.reset` 在 `Framebuffer.service()` 的边界清掉旧画面。[GPOS](../src/display/gpos.py) 安装了 6 个 `mark` 顶层查找表，分别处理展开的像素行、打包竖条、二维码模块、浏览器文字、终端墨迹和行内彩色位图块。另有 1 个 `calt` 查找表，在多行模式下把图形整体下移，与首行提示符对齐。
 
 [`llm.py`](../src/display/llm.py) 也接在终端输出流上：校验通过的 `llm` 请求会在执行期间打上标记，到渲染阶段、终端排版之前再展开为模型回复。详见[语言模型实现](llm.zh.md)。
 
 ## 终端
 
-启用 `calt` 时，[`terminal.py`](../src/display/terminal.py) 把输入历史和输出记录排成 48 列 × 16 行的视图。它从输入流和输出流末尾向前查找还在缓冲区中的记录，把命令和回复配对，给折行输出和诊断信息预留行数，只保留最后一屏放得下的内容。终端左侧留两列给提示符，因此回复每 46 个字符折行一次。较长的 `qr` 和 `qc` 命令走单独的续行通道，参数边读边处理，不经过常规命令缓冲区。
+启用 `calt` 时，[`terminal.py`](../src/display/terminal.py) 把输入历史和输出记录排成 48 列 × 16 行的视图。它从输入流和输出流末尾向前查找还在缓冲区中的记录，把命令和回复配对，给折行输出和诊断信息预留行数，只保留最后一屏放得下的内容。终端左侧留两列给提示符，因此回复每 46 个字符折行一次。直接从输入流读取参数的 `qr` 和 `qc` 最多占两行输入，`chrome` 最多占三行。
 
 终端文本不插入真正的换行符。每个可见字符都变成一个零宽（zero-advance）墨迹字符形，附着到对应单元格的基础字符形上；GPOS 的 mark-to-base 查找表再把它放到目标行和列，行距为 1,300 字体单位。另有一个字符形专门占住终端的总宽度。调试器视图也复用这套单元格网格。关闭 `calt` 后，紧凑视图只占一行。
 
@@ -45,6 +45,14 @@ Shell 校验完 `ocr` 的参数和位图后，[`ocr.py`](../src/display/ocr.py) 
 [播放器](../src/display/video/__init__.py)提供 `pixel`、`vector` 两段默认画面，以及 `bad-apple`、`naiwa` 两段视频。视频来源链接见 [README.md](../assets/README.md)。构建时，播放器把影片采样成 128 × 96 的画面。`Clip.pixels` 把相邻行中相同的像素段合并成矩形，矢量帧则按颜色提供二次贝塞尔曲线轮廓。相同的帧共用字符形，彩色版用 COLR 叠加各层。
 
 宿主推进 `TIME` 时，`rclt` 上的 GSUB `FeatureVariations` 先把时间分成两级帧组，再选出组内的帧（见 [`codec.py`](../src/display/video/codec.py) 中的 `select_frames()`）。`gvar` 只负责进度条。调试回放优先于选帧，改动 `HIST` 或 `STEP` 后会显示首帧。
+
+## 离线浏览器
+
+[`browser/`](../src/display/browser/) 分两批从输入 FIFO 读取 `chrome` 的参数，每批最多 48 个可打印 ASCII 字符，在 HarfBuzz 单次上下文匹配的限制内。Shell 读取结尾的 NUL 并开启回复记录。遇到 `file://name` 或 `file:///name` 时，[Shell](../src/machine/shell/files.py) 按区分大小写的文件名查询当前目录，再从进程 RAM 复制最多 31 字节的正文。此后覆写或删除文件不会影响已显示的页面。
+
+[`routes.py`](../src/display/browser/routes.py) 保留地址的原始写法，把临时副本转成小写。一个 `LigatureSubst` 查找表按最长优先匹配 8 个内置站点、`about:blank`、`about:help`、`about:os` 和重定向。末尾的 `web.urlEnd` 标记能防止 `google.com.evil` 误匹配为 `google.com`。显示服务将 7 种 HTTP 响应之一的索引存入寄存器 `T`，Shell 为每条回复输出一个标记，终端排版前再将它展开成带语义颜色的文本。换页后仍能看到先前的回复，`HIST` 可按顺序重放请求。
+
+扫描输出时，[`markup.py`](../src/display/browser/markup.py) 跳过属性、识别标签和实体，再分两遍传递标题与行内样式。[`layout.py`](../src/display/browser/layout.py) 每 32 列折行，裁掉第 10 行以后的内容。一个 GPOS mark-to-base 查找表把文字和控件定位到 320 个零宽单元格和 30 个地址栏锚点。12,800 × 12,800 的矢量窗框给文字留空，避免 COLR 图层遮住正文。404 页的 `gvar` 用 `CURY` 控制恐龙跳跃，用 `TIME` 平移仙人掌、云朵和碎石。站点、状态码与 HTML 语法见[浏览器用法](usage.zh.md#离线浏览器)。
 
 ## 量子线路
 

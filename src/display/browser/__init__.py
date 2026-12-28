@@ -12,7 +12,7 @@ from src.font.outlines import ADVANCE
 
 if TYPE_CHECKING:
     from src.display.framebuffer import Framebuffer
-    from src.machine.native import GlyphField, NativeMachine
+    from src.machine.native import NativeMachine
 
 CAPACITY = 96
 STATUS = {
@@ -29,6 +29,8 @@ STATUS = {
 class Browser:
     def __init__(self, cpu: NativeMachine) -> None:
         self.variations: dict[str, list[TupleVariation]] = {}
+        self.request_pc = cpu.rom_pc[cpu.shell.labels["chrome_request"]]
+        self.file_pc = cpu.rom_pc[cpu.shell.labels["chrome_result"]]
         self.start = cpu.g("web.start")
         self.body = cpu.g("web.body")
         self.data = cpu.field("web.text", range(32, 127))
@@ -84,117 +86,96 @@ class Browser:
         rules.append(c.chain([pc, flag], [(1, c.put("f", 0))]))
         return [complete, c.action(rules, [c.F, c.A, c.inp])]
 
-    def instructions(self, video: Framebuffer) -> dict[str, list[int]]:
+    def instructions(self, video: Framebuffer) -> list[tuple[str, str, list[int]]]:
         """Reuse the byte bus to append either FIFO or RAM bytes to the screen."""
         c, pc = video.cpu, video.cpu.pc_all
         self.request = c.g("web.request")
         self.end = c.g("web.urlEnd")
-        self.fresh = {n: video.transfer[0][n] for n in self.data}
+        half = CAPACITY // 2
 
-        def stage_screen(marker: str) -> int:
-            return c.multi({g: [self.start, marker, c.empty] for g in video.screen}, tag=None)
+        def stage_screen(marker: str, cells: list[str]) -> int:
+            return c.multi({g: [self.start, marker, *cells] for g in video.screen}, tag=None)
 
-        def transfer(src: GlyphField, restore: GlyphField, dst: GlyphField) -> int:
-            append = c.multi({c.receive[n]: [v, c.empty] for n, v in dst.items()}, tag=None)
-            # Latch and expand before returning to the source byte. A second
-            # trip across a long FIFO would consume the shaper's work budget.
-            commit = c.table(
-                [
-                    c.chain(
-                        [c.send[n], c.empty],
-                        [(1, c.const(c.empty, c.receive[n])), (1, append)],
-                    )
-                    for n in dst
-                ],
-                c.vis(c.send, c.empty),
-            )
-            return c.action(
-                [
-                    c.chain(
-                        [pc, [src[n] for n in dst]],
-                        [
-                            (1, c.move(src, c.send)),
-                            (1, commit),
-                            (1, c.move(c.send, restore)),
-                        ],
-                    )
-                ],
-                [src],
-            )
-
-        def finish(*markers: str) -> int:
-            insert = c.multi({c.empty: list(markers)}, tag=None)
-            return c.action([c.chain([pc, c.empty], [(1, insert)])], [c.empty])
-
-        # A single contextual substitution can grow by at most 64 glyphs.
-        # Always leave the original NUL for INPUT to open the output record.
-        begin = c.action(
-            [c.chain([pc, video.screen], [(1, stage_screen(self.request))])], [video.screen]
+        # Reserve the slots in two passes. Each context grows by fewer
+        # than 64 glyphs. The FIFO match stops at the original NUL, which
+        # INPUT still needs in order to open the output record.
+        reserve = stage_screen(self.request, [c.empty] * half + [self.end])
+        extend = c.multi(
+            {self.end: [c.empty] * half + [self.end, self.stop, video.reset]}, tag=None
         )
-        half = [transfer(c.inp, c.used, self.fresh)] * (CAPACITY // 2)
+        begin = c.action([c.chain([pc, video.screen], [(1, reserve)])], [video.screen])
+        more = c.action([c.chain([pc, self.end], [(1, extend)])], [self.end])
+        # Match the whole group once. Starting from the PC for each byte
+        # would repeatedly cross earlier commands on long sessions.
+        chars = [c.inp[n] for n in self.data]
+        send = {n: c.send[n] for n in self.data}
+        take = (c.move(c.inp, send), c.write_link, c.move(send, c.used))
+        capture = c.action(
+            [
+                c.chain(
+                    [pc] + [chars] * count,
+                    [(i, op) for i in range(1, count + 1) for op in take],
+                )
+                for count in range(half, 0, -1)
+            ],
+            [c.inp],
+        )
         reject = c.action(
             [c.chain([pc, self.request], [(1, c.const(self.request, self.pages["bad"]))])],
             [self.request],
         )
-        overflow = c.action(
+        # If more than 48 keys remain, the first batch already covers
+        # the address bar. Skip the second transfer and drain on flush.
+        last = c.action(
             [
-                c.chain([pc], [], ahead=[c.inp[0]]),
-                c.apply(pc, [reject]),
+                c.apply(pc, [reject], [chars] * (half + 1)),
+                c.apply(pc, [capture]),
             ],
             [c.inp],
         )
-        self.finish = [*half, overflow, finish(self.end, self.stop, video.reset)]
+        self.finish = [more, last]
 
-        # Name and payload occupy separate RAM windows. Once marked, a byte
-        # is restored in place as soon as the bus has copied it. Empty bytes
-        # stay invisible, so the snapshot has no padding or stale characters.
-        name, body = ({n: lane[n] for n in self.data} for lane in video.transfer[1:3])
-        stage = c.action(
-            [
-                c.chain(
-                    [pc] + [c.vals(c.ram)] * c.RAM,
-                    [(i + 1, c.move(c.ram, name if i < 9 else body)) for i in range(c.RAM)],
-                )
-            ],
-            [c.ram],
-        )
+        # The ninth RAM byte is always NUL. Send that one as the name/body
+        # separator, skipping all other padding so empty and short files
+        # do not spend a full bus transfer on every unused RAM byte.
+        cells = [c.empty] * c.RAM + [self.stop, video.reset]
         choose = c.action(
             [
-                c.chain([pc, c.A[ord(ch)], video.screen], [(2, stage_screen(self.pages[page]))])
-                for ch, page in (("/", "directory"), ("z", "absent"))
-            ]
-            + [c.chain([pc, c.A[0], video.screen], [(2, stage_screen(self.pages["file"]))])],
+                c.chain(
+                    [pc, c.A[value], video.screen], [(2, stage_screen(self.pages[page], cells))]
+                )
+                for value, page in ((ord("/"), "directory"), (ord("z"), "absent"), (0, "file"))
+            ],
             [c.A, video.screen],
         )
-        file = [
-            choose,
-            stage,
-            *([transfer(name, c.ram, self.data)] * 8),
-            finish(self.body, c.empty),
-            *([transfer(body, c.ram, self.data)] * c.CAP),
-            finish(self.stop, video.reset),
+        data = c.move(c.ram, send)
+        separator = c.const(c.ram[0], c.send[0])
+        restore = c.move(c.send, c.ram)
+        copy = [
+            (i, op)
+            for i in range(1, c.RAM + 1)
+            for op in (separator if i == c.RAM - c.CAP else data, c.write_link, restore)
         ]
-        return {"z": [begin, *half], "f": file}
+        snapshot = c.action([c.chain([pc] + [c.vals(c.ram)] * c.RAM, copy)], [c.ram])
+        return [(self.request_pc, "z", [begin, capture]), (self.file_pc, "f", [choose, snapshot])]
 
     def flush(self, video: Framebuffer, service: str) -> None:
         c = video.cpu
-        request, file = (c.rom_pc[c.shell.labels[k]] for k in ("chrome_request", "chrome_result"))
-        route(self, video)
-        # T belongs to this process. The shell can drain an oversized
-        # request and consume its terminator before emitting the token. Match
-        # the exact service PCs to avoid searching for a page on every tick.
-        t = c.reg["t"]
+        route(self, video, service)
+        # T belongs to this process. The shell consumes the terminator before
+        # emitting the token. Only search for a page at the two service PCs.
+        sites, t = [self.request_pc, self.file_pc], c.reg["t"]
         c.a.add(
             [
                 c.chain(
-                    [[request, file], c.vals(t)],
+                    [sites, c.vals(t)],
                     [(1, c.put("t", i))],
                     back=[service],
                     ahead=[[self.pages[k] for k, value in PAGES.items() if value == code]],
                 )
                 for i, code in enumerate(STATUS)
             ],
-            c.vis(service, request, file, t, self.pages.values()),
+            c.vis(service, sites, t, self.pages.values()),
         )
 
     def scanout(self, video: Framebuffer) -> None:

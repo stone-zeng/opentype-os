@@ -28,3 +28,5 @@ Run `uv run python -m src.font.packing` to inspect glyph, `post` v2 name, ROM, G
 [`outlines.py`](../src/font/outlines.py) builds text runs from reusable components and merges adjacent bitmap pixels into horizontal strips. A nonzero glyph ID reuses the `.notdef` outline to display missing characters without triggering font fallback.
 
 [`color.py`](../src/font/color.py) builds COLR v0 layers and light and dark CPAL palettes. Naiwa uses COLR v1 gradients with flat-color v0 and monochrome fallbacks.
+
+On macOS, Firefox can fall back to the first palette when a COLR layer is itself a color base. For the browser and its terminal lines, [`setup_palette_layers()`](../src/display/framebuffer.py) points theme colors at plain Geist Mono outlines or single-component glyphs. The components reuse `transfer` IDs that GSUB consumes before painting. They follow the original outlines through `gvar`, so the 404 animation needs only one set of deltas.

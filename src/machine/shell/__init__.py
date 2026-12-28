@@ -330,11 +330,7 @@ def first_byte(sh: ShellImage) -> None:
     jump("T", "chrome_file")
     label("chrome_request")
     emit(r"\z")
-    # The transfer leaves the terminator for INPUT. Drain excess bytes
-    # on a 400 response without losing the next command or T's status.
-    label("chrome_end")
-    emit("I`")
-    jump("|", "chrome_end")
+    emit("I")  # Even on overflow, the transfer leaves the terminator for INPUT.
     label("chrome_status")
     emit("E")
     jump("J", "newline")

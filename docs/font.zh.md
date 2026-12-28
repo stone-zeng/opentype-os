@@ -28,3 +28,5 @@ GDEF 把内部状态字符形归为标记（`GlyphClassDef = 3`），并用 `Mar
 [`outlines.py`](../src/font/outlines.py) 用可复用的字符形组件拼出文本，并把位图中水平相邻的像素合并成横条。缺字时，它给 `.notdef` 轮廓分配一个非零字符形 ID，避免触发字体回退。
 
 [`color.py`](../src/font/color.py) 生成 COLR v0 图层，以及浅色和深色两套 CPAL 调色板。naiwa 视频用 COLR v1 渐变，同时保留 v0 平涂和单色轮廓作为回退。
+
+在 macOS 上，如果 COLR 图层本身也是彩色基础字符形，Firefox 可能会回退到第一套调色板。对浏览器与对应的终端文本，[`setup_palette_layers()`](../src/display/framebuffer.py) 让主题色图层引用 Geist Mono 的普通轮廓或单组件复合字符形。后者复用 GSUB 在绘制前已消耗的 `transfer` 编号，组件随原轮廓的 `gvar` 一同变化，因此 404 动画只需一套增量。

@@ -9,7 +9,7 @@ OpenType OS 分两个阶段运行：构建时，Python 编译器生成字体；�
   Geist Mono 常规/粗体 + 常驻 ROM（sh、bf）+ 语言模型与数字分类器权重 + 视频/游戏素材
     └─► src/build.py
           ├─► NativeMachine  （指令集、ALU、内存、调度器、ROM、语法高亮）
-          ├─► Framebuffer    （显存、位块传输、终端、位图与会话轴、二维码、量子线路、游戏、视频、语言模型与数字识别接入）
+          ├─► Framebuffer    （显存、位块传输、终端、位图与会话轴、二维码、量子线路、浏览器、游戏、视频、语言模型与数字识别接入）
           ├─► Debugger       （HIST/STEP FeatureVariations、ss01–ss05 视图）
           ├─► Assembler      （裁剪 → 压缩 → 按类打包 → 复用重放）
           └─► PackedLookupList + GDEF + GPOS + fvar/STAT/gvar（+ COLR/CPAL）
@@ -22,8 +22,8 @@ Shaping 阶段（宿主排版引擎，每次处理一行）
     └─► GSUB ss01–ss05（可选调试快照视图）
     └─► GSUB calt（生成 48×16 终端网格）
     └─► GSUB rclt（选择视频帧）
-    └─► GPOS mark 与 calt（终端、显存、二维码与行内位图的二维定位）
-    └─► gvar + glyf（+ COLR/CPAL）（最终轮廓与颜色，以及游戏和进度条动画）
+    └─► GPOS mark 与 calt（终端、显存、二维码、浏览器与行内位图的二维定位）
+    └─► gvar + glyf（+ COLR/CPAL）（最终轮廓与颜色，以及游戏、进度条和 404 页动画）
 ```
 
 单色版与彩色版共用同一套虚拟机、排版表和变体轴。[`build.py`](../src/build.py) 只组装一次共享部分：先保存单色版 `build/opentype-os.ttf`，再附加 `COLR`/`CPAL` 表保存彩色版 `build/opentype-os-colr.ttf`，最后并行压缩成 WOFF2。
@@ -35,7 +35,7 @@ Shaping 阶段（宿主排版引擎，每次处理一行）
 | [`src/build.py`](../src/build.py) | 装配虚拟机、载入轮廓，写入 `fvar`/`STAT`/`gvar`/`GPOS`/`COLR`/`CPAL`，并压缩为 WOFF2。 | [字体](font.zh.md) |
 | [`src/font/`](../src/font/) | GSUB [`Assembler`](../src/font/ot.py)、16 位偏移打包器 [`PackedLookupList`](../src/font/packing.py) 与容量检查、Geist Mono 和位图轮廓生成（[`outlines.py`](../src/font/outlines.py)），以及 `COLR` v0/v1 与 `CPAL` 颜色表（[`color.py`](../src/font/color.py)）。 | [字体](font.zh.md) |
 | [`src/machine/`](../src/machine/) | 共享指令集 [`isa.py`](../src/machine/isa.py)；基于 GSUB 的双进程 CPU（[`native/`](../src/machine/native/)）；常驻 [`shell/`](../src/machine/shell/) 与 [`brainfuck.py`](../src/machine/brainfuck.py) ROM；输入语法高亮（[`highlight.py`](../src/machine/highlight.py)）。 | [虚拟机](machine.zh.md) |
-| [`src/display/`](../src/display/) | [`Framebuffer`](../src/display/framebuffer.py) 设备控制器、[`blitter.py`](../src/display/blitter.py)、48×16 [`terminal.py`](../src/display/terminal.py)、[`gpos.py`](../src/display/gpos.py)、[`bitmap/`](../src/display/bitmap/) 字符形编辑器与会话轴、[`qr/`](../src/display/qr/)、[`quantum.py`](../src/display/quantum.py)、[`games/`](../src/display/games/)、[`video/`](../src/display/video/)、[`llm.py`](../src/display/llm.py) 与 [`ocr.py`](../src/display/ocr.py)。 | [显示](display.zh.md) |
+| [`src/display/`](../src/display/) | [`Framebuffer`](../src/display/framebuffer.py) 设备控制器、[`blitter.py`](../src/display/blitter.py)、48×16 [`terminal.py`](../src/display/terminal.py)、[`gpos.py`](../src/display/gpos.py)、[`bitmap/`](../src/display/bitmap/) 字符形编辑器与会话轴、[`qr/`](../src/display/qr/)、[`browser/`](../src/display/browser/)、[`quantum.py`](../src/display/quantum.py)、[`games/`](../src/display/games/)、[`video/`](../src/display/video/)、[`llm.py`](../src/display/llm.py) 与 [`ocr.py`](../src/display/ocr.py)。 | [显示](display.zh.md) |
 | [`src/llm/`](../src/llm/) | 整数参考模型 [`model.py`](../src/llm/model.py)（`BigramEncoder` + `BilinearSubwordDecoder`）、纯 GSUB 编译器 [`gsub/`](../src/llm/gsub/) 以及数据集和训练工具 [`tools/`](../src/llm/tools/)。 | [语言模型](llm.zh.md) |
 | [`src/ocr/`](../src/ocr/) | [`train.py`](../src/ocr/train.py) 离线训练 [`model.py`](../src/ocr/model.py) 定义的整数分类器；[`gsub.py`](../src/ocr/gsub.py) 再把冻结权重编译成十个数字共用的累加规则和两两比较规则。 | [显示](display.zh.md) |
 | [`src/debugger/`](../src/debugger/) | `HIST`/`STEP` 重放控制（[`history.py`](../src/debugger/history.py)）与 `ss01`–`ss05` 状态快照视图（[`views.py`](../src/debugger/views.py)、[`disk.py`](../src/debugger/disk.py)、[`disasm.py`](../src/debugger/disasm.py)）。 | [调试器](debugger.zh.md) |
@@ -52,17 +52,17 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 | GSUB | `calt` | 把保留的命令和输出映射到 48 × 16 的单元格，生成由零宽墨迹字符形组成的网格；关闭时只显示紧凑的单行。 |
 | GSUB | `rclt` | 选择视频帧；`TIME` 轴通过 `FeatureVariations` 为每种视频模式选出两级帧组和组内字符形。 |
 | GPOS | `calt` | 多行模式下把图形整体下移，与首行提示符对齐。 |
-| GPOS | `mark` | 定位帧缓冲中的像素和竖条、二维码模块、终端单元格上的墨迹，以及行内的彩色位图块。 |
+| GPOS | `mark` | 定位帧缓冲中的像素和竖条、二维码模块、浏览器文字和控件、终端单元格上的墨迹，以及行内的彩色位图块。 |
 
 需要把职责划分和实际执行顺序分开看：OpenType 按查找表索引应用规则，不按特性标签排序。当前构建中，`rlig` 的查找表分布在 `ss01`–`ss05`、`calt` 和 `rclt` 前后，最后一条 `rlig` 查找表在 `rclt` 之后负责收尾。想知道某条规则何时运行，最终要以字体里的查找表索引为准。
 
 从构建器的角度看，`NativeMachine.run()` 按六个环节组织规则：
 
-1. **截断历史并启动**（`boot()`）：识别行首 `$`，按 `HIST`/`STEP` 的当前值启用相应规则（输入含完整 `bye;` 时两条重放轴停用），把 `$` 展开为初始机器帧，在输入后追加磁盘、IPC 和设备存储，并把 ASCII 输入转成 FIFO 令牌，其中 `;` 转为 NUL。
-2. **安排执行**（`schedule()`）：共 32 个服务轮次，每轮把 CPU 调度（`wakeable`）与 `Framebuffer.service()` 交错执行；各个 CPU 轮次之间处理图形、二维码、量子线路、字符形编辑、游戏和视频请求。全部轮次合计 512 个时间片，每个时间片 32 条指令，共 16,384 步。
+1. **截断历史并启动**（`boot()`）：识别行首 `$`，按 `HIST`/`STEP` 的当前值启用相应规则（输入含完整 `bye;` 时两条重放轴停用），把 `$` 展开为初始机器帧，在输入后追加磁盘、IPC 和设备存储，并把 ASCII 输入转成 FIFO 令牌，其中命令结束符转为 NUL，受支持的 HTML 实体中的分号保留为可打印字符。
+2. **安排执行**（`schedule()`）：共 32 个服务轮次，每轮把 CPU 调度（`wakeable`）与 `Framebuffer.service()` 交错执行；各个 CPU 轮次之间处理图形、二维码、浏览器、量子线路、字符形编辑、游戏和视频请求。全部轮次合计 512 个时间片，每个时间片 32 条指令，共 16,384 步。
 3. **安装调试钩子**（`debugger.install()`）：移除步数预算标记，并在终端读取状态前插入 `ss01`–`ss05` 的捕获门控。
-4. **渲染并生成显示数据**（`render()`）：处理 `bye` 关机清屏，从末尾向前查找最近的输入与输出记录；调用 `LanguageModel.scanout()`，把 `llmRequest` 区间交给纯 GSUB 编解码器替换为回复，再调用 `DigitReader.scanout()`，把每个 `ocr` 请求替换为一位数字。随后把状态和输出变成可绘制的字符形，解码行内的 8×8 单色位图，调用 `highlight_input` 高亮输入，再用 `ColorGlyphs.scanout()` 展开行内彩色和可变位图。
-5. **展开显示设备**（`video.scanout()`）：完成二维码编码与模块定位，模拟选中的量子线路并绘制概率和相对相位，再处理字符形放大预览、游戏画面、视频帧标记，并把帧缓冲的列、竖条和像素展开成可绘制字符形。
+4. **渲染并生成显示数据**（`render()`）：处理 `bye` 关机清屏，从末尾向前查找最近的输入与输出记录；调用 `LanguageModel.scanout()`，把 `llmRequest` 区间交给纯 GSUB 编解码器替换为回复，再调用 `DigitReader.scanout()`，把每个 `ocr` 请求替换为一位数字。随后展开浏览器状态标记，把状态和输出变成可绘制的字符形，解码行内的 8×8 单色位图，调用 `highlight_input` 高亮输入，再用 `ColorGlyphs.scanout()` 展开行内彩色和可变位图。
+5. **展开显示设备**（`video.scanout()`）：完成二维码编码与模块定位，模拟选中的量子线路并绘制概率和相对相位，再处理字符形放大预览、游戏画面、视频帧标记、浏览器页面和 HTML 排版，并把帧缓冲的列、竖条和像素展开成可绘制字符形。
 6. **输出特性与定位**：`ss01`–`ss05`、终端 `calt`、视频选帧 `rclt`，以及 GPOS 的 `mark`/`calt`，各自处理前几步留下的字符形和状态，生成最终画面。
 
 ## Shaping 缓冲区布局
@@ -82,13 +82,13 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 [ outmark | 终端输出缓冲（32 空白 + 6×32 惰性页 + limit = 224 格） ]
 [ 磁盘存储体 1..31（首字节 + 惰性 15 字节文件头） | 256 字节共享池（8×32 惰性页） | disk_end×3 ]
 [ 共享字（m,n,o,p） | 信箱（u,v,w,g,full） | RAM_B（40 字节） ]
-[ dma.scratch | 屏幕槽位（voff / vmargin+VRAM / QR / QC / 预览 / 游戏 / 视频） ]
+[ dma.scratch | 屏幕槽位（voff / vmargin+VRAM / QR / QC / 浏览器 / 预览 / 游戏 / 视频） ]
 ```
 
 这套布局主要出于三点考虑：
 
 - **按需展开**：进程 B 的暂存寄存器、32 格之后的终端输出页、磁盘文件头中剩余的字节、共享磁盘池页，以及显存列与竖条，起初都是紧凑的占位字符形，只在首次访问时通过 `MultipleSubst` 展开。这样短会话不会过早触及 shaper 的缓冲区限制。
-- **复用右侧屏幕位置**：帧缓冲、二维码、量子线路、字符形放大预览、寻宝雷达、射箭游戏和视频播放器共用终端右侧的同一个槽位；切换显示模式时，在 `video.service()` 的边界先清掉旧模式的数据，再写入新画面。
+- **复用右侧屏幕位置**：帧缓冲、二维码、量子线路、离线浏览器、字符形放大预览、寻宝雷达、射箭游戏和视频播放器共用终端右侧的同一个槽位；切换显示模式时，在 `video.service()` 的边界先清掉旧模式的数据，再写入新画面。
 - **逻辑数组不必连续存放**：31 个可写磁盘存储体各有独立的字符形名前缀（`disk1_*` .. `disk31_*`）。配合标记过滤集，任意存储体的 16 字节文件头和分散在 256 字节共享池里的正文单元，都能按逻辑顺序呈现。
 
 ## 变体轴设计
@@ -97,18 +97,18 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 
 | 轴标签 | 范围（默认值） | 生效机制 | 用途 |
 | --- | --- | --- | --- |
-| `HIST` | 0–33（33） | GSUB `FeatureVariations`（`rvrn`） | 在启动前将输入截断至第 *n* 个 `;`（`33` 表示完整输入）。 |
+| `HIST` | 0–33（33） | GSUB `FeatureVariations`（`rvrn`） | 在启动前将输入截断至第 *n* 个命令结束符（`33` 表示完整输入）。 |
 | `STEP` | 0–65（65） | GSUB `FeatureVariations`（`rvrn`） | 在执行 *n* 次用户字节码取指后暂停（`65` 表示不暂停）。 |
-| `TIME` | 0–1000（0） | GSUB `FeatureVariations`（`rclt`）+ `gvar` | 选择视频帧字符形（`rclt`）并驱动进度条（`gvar`）。 |
+| `TIME` | 0–1000（0） | GSUB `FeatureVariations`（`rclt`）+ `gvar` | 选择视频帧字符形（`rclt`）并驱动进度条与 404 页的景物平移（`gvar`）。 |
 | `CURX` | 0–255（128） | `gvar` | 控制 `radar` 与 `bow` 游戏的水平光标或射程。 |
-| `CURY` | 0–255（128） | `gvar` | 控制 `radar` 与 `bow` 游戏的垂直光标或弧高。 |
+| `CURY` | 0–255（128） | `gvar` | 控制 `radar` 与 `bow` 游戏的垂直光标或弧高，以及 404 页恐龙的跳跃高度。 |
 
 ## 工程约束与跨子系统资源复用
 
-把双进程虚拟机、文件系统、帧缓冲、位块传输、二维码编码器、量子线路模拟器、字符形编辑器、小游戏、视频播放器、调试器和语言模型都装进一个 OpenType 字体，必须同时顾及规范和 shaping 引擎的上限：
+编译器通过复用字符形和查找表记录，将虚拟机和各个设备的资源用量控制在 OpenType 和 HarfBuzz 的限制内。
 
-- **65,535 个字符形与 `post` v2 名称上限**：当前构建包含 58,526 个字符形。为了节省字符形 ID，执行阶段不重叠的子系统会共用临时字段：`NativeMachine.shared_scratch_lanes()` 提供 16 × 256 字节的通道，分别用于 CPU 算术、编译器、位块传输快照、数字识别、二维码编码与量子线路模拟；`ram_bus` 也用于帧缓冲的行寻址；调试器则复用终端的 48 × 16 单元格网格。
-- **16 位 GSUB 偏移限制**：OpenType 的 `LookupList` 与 `Lookup` 表都使用 16 位偏移。[`Assembler`](../src/font/ot.py) 会合并兼容嵌套替换并将格式 3 上下文规则打包为格式 2 类子表；[`PackedLookupList`](../src/font/packing.py) 复用相同查找表记录，将 8 字节扩展头紧凑排入前 64 KiB 空间，并用 32 位偏移指向共享子表体。
+- **65,535 个字符形与 `post` v2 名称上限**：当前构建包含 59,686 个字符形。执行阶段不重叠的子系统会共用临时字段。`NativeMachine.shared_scratch_lanes()` 提供 16 × 256 字节的通道，分别用于 CPU 算术、编译器、位块传输快照、数字识别、二维码编码、量子线路模拟、浏览器路由与排版。`ram_bus` 也用于帧缓冲的行寻址。调试器则复用终端的 48 × 16 单元格网格。
+- **16 位 GSUB 偏移限制**：OpenType 的 `LookupList` 与 `Lookup` 表都使用 16 位偏移。[`Assembler`](../src/font/ot.py) 会合并兼容的嵌套替换，并将格式 3 上下文规则打包为格式 2 类子表。[`PackedLookupList`](../src/font/packing.py) 复用相同的查找表记录和 8 字节扩展头。每个扩展头与引用它的记录相距最多 65,535 字节，再用 32 位偏移指向共享子表体。
 - **HarfBuzz 16,384 子表引用上限**：即使共享字节，重复调用查找表仍会计入子表引用总数。`_share_replays()` 为重复出现的多子表查找表套上单子表分派器，将总引用数控制在 16,384 以下。
 - **ROM 容量**：常驻 `sh` 与 `bf` 可用 2,991 字节 ROM 空间（[`isa.py`](../src/machine/isa.py) 通过单字节向量与双字节索引跳转压缩常用 shell 分支）。
 
@@ -120,28 +120,29 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 
 | 子系统 | 指标 | 当前数值 | 上限 / 说明 |
 | --- | --- | --- | --- |
-| **字体产物与表** | 单色版 TTF / WOFF2 | 31.5 MiB / 3.97 MiB | `build/opentype-os.{ttf,woff2}`（Brotli 级别 6） |
-| | 彩色版 TTF / WOFF2 | 31.6 MiB / 4.03 MiB | `build/opentype-os-colr.{ttf,woff2}`（附加 `COLR`/`CPAL`） |
-| | 字符形数量 | 58,526 | 上限 65,535（余 7,009；`post` v2 名称槽余 6,756） |
-| | `GSUB` 表体积 | 8.00 MiB | 9,575 个查找表索引复用 3,958 条物理记录 |
-| | `GSUB` 子表引用数 | 15,115 | < 16,384（HarfBuzz 校验上限） |
-| | `GSUB` `LookupList` 头部 / 最大 `Offset16` | 63,276 B / 65,148 B | 上限 65,534 B / 65,535 B |
+| **字体产物与表** | 单色版 TTF / WOFF2 | 31.8 MiB / 4.05 MiB | `build/opentype-os.{ttf,woff2}`（Brotli 级别 6） |
+| | 彩色版 TTF / WOFF2 | 32.0 MiB / 4.12 MiB | `build/opentype-os-colr.{ttf,woff2}`（附加 `COLR`/`CPAL`） |
+| | 字符形数量 | 59,686 | 上限 65,535（余 5,849；`post` v2 名称槽余 5,596） |
+| | `GSUB` 表体积 | 8.15 MiB | 9,709 个查找表索引复用 3,841 条物理记录 |
+| | `GSUB` 子表引用数 | 15,468 | < 16,384（HarfBuzz 校验上限） |
+| | `GSUB` `LookupList` 头部 / 最大 `Offset16` | 62,504 B / 60,906 B | 上限 65,534 B / 65,535 B |
 | | `GSUB` `FeatureVariations` | 4,511 条记录 | 驱动 `rvrn`（`HIST`、`STEP`）与 `rclt`（`TIME`） |
-| | `GDEF` / `GPOS` | 1,340 组 `MarkGlyphSets` / 261 个查找表 | `GPOS` 33.2 KiB（5 个 `mark` + 1 个 `calt` 顶层查找表） |
-| | `glyf` / `gvar` / `COLR` | 5.58 MiB / 16.5 MiB / 176 KiB | 彩色版含 `COLR` v0/v1 与深/浅两套 `CPAL` 调色板 |
+| | `GDEF` / `GPOS` | 1,359 组 `MarkGlyphSets` / 262 个查找表 | `GPOS` 38.8 KiB（6 个 `mark` + 1 个 `calt` 顶层查找表） |
+| | `glyf` / `gvar` / `COLR` | 5.77 MiB / 16.5 MiB / 185 KiB | 彩色版含 `COLR` v0/v1 与深/浅两套 `CPAL` 调色板 |
 | | 变体轴（`fvar` / `STAT`） | 5 条 | `HIST`（0–33）、`STEP`（0–65）、`CURX`/`CURY`（0–255）、`TIME`（0–1000） |
 | **虚拟机与存储** | 字长与寄存器 | 32 位回绕（`azjk`） | 32 位私有字（`rhil`）、辅助字（`aux0`–`aux3`）、16 × 256 共享暂存通道 |
 | | 进程与内存 | 2 个上下文 × 40 B RAM | 每进程独立寄存器与 8 × 8 字符形草稿 |
 | | 进程间通信 | 32 位共享字 + 32 位信箱 | 阻塞式单消息信箱（`!` 发送 / `?` 接收） |
 | | 执行排期 | 16,384 调度步 / 行 | 32 轮（16 × 3 + 16 × 29 = 512 时间片 × 32 指令） |
 | | 可写字节码预算 | 64 次取指尝试 / 进程 | 计入阻塞重试；ROM 取指不扣减 |
-| | 常驻 ROM | 已用 2,916 B / 可用 2,991 B | `sh` 2,652 B + `bf` 263 B + 1 B 分隔符（余 75 B）；2 槽运行时补丁覆盖层 |
+| | 常驻 ROM | 已用 2,905 B / 可用 2,991 B | `sh` 2,641 B + `bf` 263 B + 1 B 分隔符（余 86 B）；2 槽运行时补丁覆盖层 |
 | | 虚拟磁盘 | 31 个可写存储体 + 256 B 池 | 单文件 16 B 文件头 + ≤ 31 B 正文；支持单层子目录 |
-| **显示与多媒体** | 终端（`calt`） | 48 列 × 16 行 | 行距 1,300 单位、224 格输出缓冲、命令 ≤ 39 字符（`qr` 为 81，`qc` 为 72）、最近 7 条命令 + 提示符 |
+| **显示与多媒体** | 终端（`calt`） | 48 列 × 16 行 | 行距 1,300 单位、224 格输出缓冲、命令 ≤ 39 字符（`qr` 为 81，`qc` 为 72，`chrome` 为 103）、最近 7 条命令 + 提示符 |
 | | 帧缓冲与位块传输 | 256 × 256，8 位 RGB332 | 256 色（单色版按亮度阈值映射）、16 × 16 重叠位块复制、8 × 8 位图 DMA |
 | | 字符形编辑器 | 8 × 8 草稿、1 条会话轴 | 单色 16 B / 三色或双母版 29 B；24 位有符号轴；支持 `liga`、`salt`、`map`/`chr` |
 | | 数字识别（`ocr`） | 16 × 16 × 10 个 `int8` 权重和 10 个偏置 | UCI Optdigits 测试集以 8 为阈值二值化后，正确识别 1,648 / 1,797（91.71%） |
 | | 二维码 | 版本 4-L、掩码 0 | 1–78 可打印 ASCII 字符；纯 GSUB 计算 80 数据字节 + 20 RS 校验字节 |
+| | [离线浏览器](display.zh.md#离线浏览器) | 8 个站点、3 个系统页面、7 种状态码 | 参数 96 字节，虚拟文件 31 字节，地址栏 30 个字符，HTML 网格 32 列 × 10 行 |
 | | 量子线路 | 3 个量子比特，1–10 个门 | 1,080 个稳定子态（忽略全局相位）；8 类 Clifford 门按作用位置共有 27 种；显示精确概率与相对相位 |
 | | 视频与游戏 | 128 × 96 @ 10 fps / 2 款 `gvar` 游戏 | 像素与矢量视频（`TIME` + `rclt`）；`radar`（64 种子）与 `bow`（65,536 种子） |
 | **语言模型** | 编码器（`BigramEncoder`） | 49 字符类、777 二元组、20 比特 | 1–35 ASCII 提示词、`[-3, 3]` `int8` 权重、`[-32, 31]` 饱和扫描 |
@@ -156,7 +157,7 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 | --- | --- |
 | [`tests/font/`](../tests/font/) | GSUB 装配、容量与偏移回归门槛、单色/彩色一致性、`COLR`/`CPAL` 与 WOFF2 压缩。 |
 | [`tests/machine/`](../tests/machine/) | ISA/ROM 链接、原生指令执行、寄存器、双进程调度与 IPC、虚拟文件系统、Brainfuck 与输入语法高亮。 |
-| [`tests/display/`](../tests/display/) | 48 × 16 终端布局、帧缓冲/位块传输/DMA、位图/彩色/双母版字符形编辑与会话轴、二维码、量子线路、游戏与视频播放。 |
+| [`tests/display/`](../tests/display/) | 48 × 16 终端布局、帧缓冲/位块传输/DMA、位图/彩色/双母版字符形编辑与会话轴、浏览器路由、HTML 与重放、二维码、量子线路、游戏与视频播放。 |
 | [`tests/llm/`](../tests/llm/) | [`model.py`](../src/llm/model.py) 与 HarfBuzz 中 GSUB 推理的逐位一致性、32 进制算术边界、数据集/训练器不变量以及 `$llm` 终端集成。 |
 | [`tests/ocr/`](../tests/ocr/) | 用 NumPy 参考实现作对照，覆盖 HarfBuzz 在全部 17 个轴档位、同分和边界情况下的输出，并验证编辑命令、回放与输出颜色。 |
 | [`tests/debugger/`](../tests/debugger/) | `HIST`/`STEP` 重放控制、反汇编、磁盘快照与 `ss01`–`ss05` 诊断视图。 |

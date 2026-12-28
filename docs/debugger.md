@@ -6,7 +6,7 @@ The debugger presents snapshots of the same machine that produces the normal ter
 
 `HIST` and `STEP` control replay through GSUB FeatureVariations. Conditions for both axes take precedence over single-axis conditions.
 
-`HIST=0` stops before any command; values 1–32 select the input prefix through that semicolon. The selected lookup marks the boot character, then substitutions count delimiters and discard the remaining raw input before the input FIFO is created. If the requested delimiter is absent, no suffix is discarded and the full line runs. At the default value, 33, no prefix lookup is selected.
+`HIST=0` stops before any command. Values 1–32 select the input through the corresponding command terminator. The selected lookup marks the boot character. Before counting delimiters, [`protect_entities`](../src/display/browser/markup.py) marks the semicolons inside supported [HTML entities](usage.md#offline-browser) as printable input. Substitutions then discard the suffix before boot builds the FIFO. If the requested terminator is absent, the full line runs. At the default value, 33, no prefix lookup is selected.
 
 `STEP=0` pauses before the first user bytecode fetch, and 1–64 allow the corresponding number of fetches across both processes. Retried blocked instructions count; ROM instructions do not. The default, 65, does not pause execution. If the requested count is not reached, the final machine state is shown. A complete `bye;` command in the input disables both selections for that line; the guest must still reach the command to shut down.
 
