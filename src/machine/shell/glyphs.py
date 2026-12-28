@@ -170,8 +170,8 @@ def editor(sh: ShellImage) -> None:
     emit('}_.)>j"wW')
     jump("J", "lookup")
 
-    # 's' was consumed while matching 'sub'. Keep the byte that selects
-    # show, edit or dump in R while looking up the named glyph.
+    # The first 's' has been consumed. Keep the byte that selects show,
+    # edit or dump in R while looking up the named glyph.
     label("check_show")
     emit("=a")
     jump("T", "save")
@@ -249,7 +249,17 @@ def editor(sh: ShellImage) -> None:
 
     label("check_new")
     emit("=n")
-    jump("|", "math_cmd")
+    jump("T", "new_command")
+    emit("=a")
+    jump("T", "axis_command")
+    emit("=s")
+    jump("|", "error")
+    emit("},")
+    jump("J", "check_show")
+    label("axis_command")
+    emit("},")
+    jump("J", "check_axis")
+    label("new_command")
     suffix("ew")
     jump("&", "one_char")
     emit(r"\n")

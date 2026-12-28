@@ -131,6 +131,10 @@ def shaped(text: str, machine: Machine) -> list[tuple[str, int]]:
             [("bf", 1), (" ", None), ("p", 3), (" ", None), ("hi", 4), (";", 0)],
         ),
         (
+            "$cc p hex 6*7;",
+            [("cc", 1), (" ", None), ("p", 3), (" ", None), ("hex 6*7", 4), (";", 0)],
+        ),
+        (
             "$write f hi there;cat f;",
             [
                 ("write", 1),
@@ -195,6 +199,7 @@ def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]],
         "ls",
         "pwd",
         "cd",
+        "cc",
         "mkdir",
         "write",
         "cat",
@@ -281,8 +286,8 @@ def output_glyphs(text: str, machine: Machine) -> list[tuple[str, int | None]]:
             [("OK", 5), (" | ", 0)] * 16 + [("FULL", 6)],
         ),
         ("$run sh;rm sh;", [("BUSY", 6)]),
-        ("$sub 3 8;", [("-5", 2)]),
-        ("$add 2147483647 1;", [("-2147483648", 2)]),
+        ("$calc 3 - 8;", [("-5", 2)]),
+        ("$calc 2147483647 + 1;", [("-2147483648", 2)]),
         (
             "$echo 00000001;write p +OH;run p;",
             [("00000001", None), (" | ", 0), ("OK", 5), (" | ", 0), ("00000001", 2)],
@@ -296,7 +301,7 @@ def output_glyphs(text: str, machine: Machine) -> list[tuple[str, int | None]]:
         (f'$write e [^{MULTIPLY}"u$H;run e;calc 13 * 12;', [("OK", 5), (" | ", 0), ("25", 2)]),
         (f'$write e [^{OK_EMIT}"E$H;run e;mkdir d;', [("OK", 5), (" | ", 0), ("OK", 5)]),
         (f'$write e [^{OK_EMIT}"H$H;run e;mkdir d;', [("OK", 5)]),
-        ("$add 1 2;echo;", [("3", 2), (" | ", 0)]),
+        ("$calc 1 + 2;echo;", [("3", 2), (" | ", 0)]),
         ("$echo;", []),
     ],
 )

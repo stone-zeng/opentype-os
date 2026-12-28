@@ -88,8 +88,12 @@ def names(sh: ShellImage) -> None:
     emit("}R=w")
     jump("T", "check_write")
     emit("=b")
+    jump("T", "lookup")
+    emit("=c")
     jump("|", "check_args")
-    jump("J", "lookup")
+    emit(r"\E")
+    jump("|", "error")
+    emit('"wW')
 
     # Validate before allocating a slot or truncating an existing file.
     label("check_write")

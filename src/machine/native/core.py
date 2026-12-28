@@ -502,6 +502,8 @@ class MachineBase:
                     self.g("allocRAM"),
                     self.inactive,
                     self.g("allocChild"),
+                    # Keep shared memory close to both register banks.
+                    *[self.reg[k][0] for k in "mnop"],
                     video.axis.level[0],
                 ]
             }
@@ -516,9 +518,7 @@ class MachineBase:
         rhs = [self.display, *[slot[0] for slot in self.slots.values()]]
         rhs += [self.g("init" + str(i)) for i in self.slots]
         rhs += [self.page] * (POOL // self.PAGE_SIZE) + [self.disk_end] * 3
-        rhs.extend(
-            [*[self.reg[k][0] for k in "mnopuvwg"], self.reg["mailbox"][0], self.g("allocB")]
-        )
+        rhs.extend([*[self.reg[k][0] for k in "uvwg"], self.reg["mailbox"][0], self.g("allocB")])
         rhs.extend([video.dma.scratch, video.off])
         input_end = self.g("inputEnd")
         keys = self.vis(self.lit, self.raw)

@@ -114,6 +114,28 @@ class ALUMixin(MachineBase):
 
     def copy_word(self, src: Sequence[str], dst: Sequence[str]) -> int:
         """A four-lane transfer only needs to locate the two words once."""
+        # Read shared bytes directly from each destination. Moving back
+        # and forth over both register banks for every byte is expensive.
+        if "mnop" in (src, dst):
+            transfers = []
+            for u, v in zip(src, dst, strict=True):
+                a, b = self.reg[u], self.reg[v]
+                copy = self.table(
+                    [
+                        self.chain(
+                            [self.empty],
+                            [(0, self.const(self.empty, self.receive[n]))],
+                            ahead=[g] if src == "mnop" else [],
+                            back=[g] if dst == "mnop" else [],
+                        )
+                        for n, g in a.items()
+                    ],
+                    self.vis(a, self.empty),
+                )
+                transfers.extend(
+                    [(v, self.const(b, self.empty)), (v, copy), (v, self.move(self.receive, b))]
+                )
+            return self.fixed(dst, transfers)
         effects = []
         for u, v in zip(src, dst, strict=True):
             first = self.order.index(u) < self.order.index(v)
@@ -328,7 +350,29 @@ class ALUMixin(MachineBase):
             [(self.aux[0], self.move(low, low, lambda n: n | 1))],
             {"f": self.F[0]},
         )
-        divide.extend([double, add_bit, double_aux, invert, carry_add, invert, undo, set_bit] * 32)
+        # While both the remainder and the next dividend byte are zero,
+        # eight quotient bits are known in advance for a nonzero divisor.
+        bit_step = [double, add_bit, double_aux, invert, carry_add, invert, undo, set_bit]
+        byte_step = self.action(
+            [
+                self.apply(self.pc_all, bit_step * 8, [self.reg[k][0] for k in self.private]),
+                self.apply(
+                    self.pc_all,
+                    [double_aux] * 8,
+                    [self.vals(self.reg[k]) for k in self.private] + [high[0]],
+                ),
+                self.apply(self.pc_all, bit_step * 8),
+            ],
+            [*[self.reg[k] for k in self.private], high],
+        )
+        leading = self.action(
+            [
+                self.apply(self.pc_all, [byte_step], [self.reg[k][0] for k in self.word]),
+                self.apply(self.pc_all, bit_step * 8),
+            ],
+            [self.reg[k] for k in self.word],
+        )
+        divide.extend([leading] * 3 + bit_step * 8)
         divide.extend(handlers["v"])
         return self.action(
             [self.apply(self.pc_all, divide)],

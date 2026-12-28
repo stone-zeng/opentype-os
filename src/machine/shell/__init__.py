@@ -102,6 +102,7 @@ def command_loop(sh: ShellImage) -> None:
         "ls",
         "pwd",
         "cd",
+        "cc",
         "mkdir",
         "write",
         "cat",
@@ -147,6 +148,7 @@ def command_loop(sh: ShellImage) -> None:
     # delimiter, so "runaway" cannot accidentally invoke "run".
     actions = {
         "cat": "a",
+        "cc": "c",
         "rm": "r",
         "mkdir": "m",
         "write": "w",
@@ -183,7 +185,7 @@ def command_loop(sh: ShellImage) -> None:
             "": "video",
             "l": "check_llm",
             "p": "check_pal",
-            "m": "check_mul",
+            "m": "check_master",
             "w": "check_wall",
             "r": "check_row",
             "e": "check_edit",
@@ -336,31 +338,29 @@ def arithmetic(sh: ShellImage) -> None:
     expect(" ")
     emit("},")
     emit("=+")
-    jump("T", "calc_add")
+    jump("T", "calc_operand")
     emit("=-")
-    jump("T", "calc_sub")
+    jump("T", "calc_operand")
     emit("=*")
-    jump("T", "calc_mul")
+    jump("T", "calc_operand")
     emit("=/")
-    jump("T", "calc_div")
-    jump("J", "error")
-
-    def calc_operand(operation: str, target: str) -> None:
-        label(operation)
-        emit("},")
-        expect(" ")
-        jump("&", "number")
-        emit("W")
-        jump("&", "require_end")
-        emit("UUy,=a")
-        if target == "multiply":
-            emit("v")
-        jump("J", target)
-
-    calc_operand("calc_add", "do_add")
-    calc_operand("calc_sub", "do_sub")
-    calc_operand("calc_mul", "multiply")
-    calc_operand("calc_div", "do_div")
+    jump("|", "error")
+    label("calc_operand")
+    # The number parser uses T and B, so save the operator's RAM address
+    # in S and reread it after validating the second operand.
+    emit("Y},")
+    expect(" ")
+    jump("&", "number")
+    emit("W")
+    jump("&", "require_end")
+    emit("y,=+")
+    jump("T", "do_add")
+    emit("=-")
+    jump("T", "do_sub")
+    emit("=/")
+    jump("T", "do_div")
+    emit("v")
+    jump("J", "multiply")
 
     # Divide unsigned magnitudes, then restore the sign. B counts negative
     # operands, so exactly one negative operand produces a negative quotient.
@@ -380,45 +380,6 @@ def arithmetic(sh: ShellImage) -> None:
     emit("N")
     jump("J", "decimal")
 
-    label("math_cmd")
-    emit("=a")
-    jump("T", "check_add")
-    expect("s")
-    emit("},")
-    emit("=u")
-    jump("|", "check_show")
-    emit("},")
-    expect("b")
-    jump("J", "operands")
-    label("check_add")
-    emit("},=d")
-    jump("|", "check_axis")
-    emit("},")
-    expect("d")
-    jump("J", "operands")
-    label("check_mul")
-    emit("=u")
-    jump("|", "check_master")
-    emit("},")
-    expect("l")
-
-    # Leave the first parsed integer in the auxiliary register, the
-    # second in the private word. Check delimiters before executing.
-    label("operands")
-    emit("},")
-    expect(" ")
-    jump("&", "number")
-    emit("w,")
-    expect(" ")
-    jump("&", "number")
-    emit("W")
-    jump("&", "require_end")
-    emit("UU")
-    emit("y,=a")
-    jump("T", "do_add")
-    emit("=s")
-    jump("T", "do_sub")
-    emit("v")
     label("multiply")
     emit("*")
     jump("J", "decimal")

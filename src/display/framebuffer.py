@@ -25,6 +25,7 @@ from src.display.qr import QRDisplay
 from src.display.terminal import Terminal
 from src.display.video import Player
 from src.font import color
+from src.machine.compiler import Compiler
 
 SIDE = 256
 TILE = 16
@@ -149,7 +150,7 @@ class Framebuffer:
 
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
-        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQbqh!"]
+        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQbqh!E"]
         # Replace a QR image, color preview, game or video with a blank screen on
         # first pixel access. RESET discards the old payload at flush.
         inactive = [v for v in self.screen if v != self.margin]
@@ -453,6 +454,7 @@ class Framebuffer:
         blit, flush = transfers(self, select_column, insert, fetch)
 
         instructions = {
+            "E": Compiler(self.cpu).instructions(),
             "P": [check(write)],
             "R": [check(read)],
             "G": [redraw],

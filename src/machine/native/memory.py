@@ -219,6 +219,65 @@ class MemoryMixin(ALUMixin):
         rules.append(self.chain([self.pc_all, self.vals(self.F)], [(1, self.put("f", 0))]))
         return self.action(rules, [self.F, self.A, self.X_LO, slot])
 
+    # Each fast bank trades lookup space for shorter reads in both the
+    # instruction decoder and the shell. Other banks use the ordinary bus.
+    FAST_PAYLOAD_BANKS = 2
+
+    @cached
+    def payload_digits(self, bank: int) -> list[int]:
+        """Decode a byte with at most two successful long-distance matches.
+
+        The 96 possible values fit in two base-ten digits. The zero index
+        doubles as implicit EOF when the indexed body cell does not exist.
+        """
+        slot = self.slots[bank]
+        lane, cursor = self.shared_scratch_lanes()[:2]
+        reads = []
+        for scale in (10, 1):
+            rules = []
+            for digit in range(1, 10):
+                group = [slot[n] for i, n in enumerate(BYTES) if i // scale % 10 == digit]
+                put = self.move(lane, lane, lambda i, delta=digit * scale: i + delta)
+                rules.extend(
+                    self.chain(
+                        [cursor[j], self.vals(lane)],
+                        [(1, put)],
+                        ahead=[self.vals(slot)] * (BASE + j) + [group],
+                    )
+                    for j in range(self.CAP + 2)
+                )
+            reads.append(self.table(rules, self.vis(cursor, lane, slot)))
+        return reads
+
+    def peek_payload(self, bank: int, offsets: range) -> int:
+        lane, cursor = self.shared_scratch_lanes()[:2]
+        decode = self.sub({lane[i]: self.A[n] for i, n in enumerate(BYTES)})
+        drop = self.multi({g: [] for g in cursor.values()}, tag=None)
+        finish = self.table(
+            [self.chain([self.vals(cursor), self.vals(lane)], [(1, decode), (0, drop)])],
+            self.vis(cursor, lane),
+        )
+        reads = self.payload_digits(bank)
+        return self.action(
+            [
+                self.chain(
+                    [self.pc_all, self.vals(self.A), self.X_LO[j]],
+                    [
+                        (
+                            1,
+                            self.multi(
+                                {g: [cursor[j - BASE], lane[0]] for g in self.A.values()}, tag=None
+                            ),
+                        ),
+                        *[(1, k) for k in reads],
+                        (1, finish),
+                    ],
+                )
+                for j in offsets
+            ],
+            [self.A, self.X_LO],
+        )
+
     def access_disk(self) -> dict[str, list[int]]:
         select = self.action(
             [
@@ -262,7 +321,11 @@ class MemoryMixin(ALUMixin):
                 payload.append(
                     self.apply(
                         self.pc_all,
-                        [self.peek_byte(slot, self.X_LO, offsets)],
+                        [
+                            self.peek_payload(i, offsets)
+                            if i <= self.FAST_PAYLOAD_BANKS
+                            else self.peek_byte(slot, self.X_LO, offsets)
+                        ],
                         [self.vals(self.A), [self.X_LO[j] for j in offsets]],
                     )
                 )

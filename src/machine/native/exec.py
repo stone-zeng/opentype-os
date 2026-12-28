@@ -560,6 +560,67 @@ class ExecMixin(MemoryMixin):
         self.a.repeat(next_index, len(self.a.features["rlig"]), remaining - 1)
         self.sub({v: k for k, v in frozen.items()}, tag="rlig")
 
+    def peek_instruction(self, bank: int) -> int:
+        """Temporarily address each instruction byte relative to the current PC."""
+        lane, cursor = self.shared_scratch_lanes()[:2]
+        reads = self.payload_digits(bank)
+
+        # Keep the scratch byte adjacent to the cursor during both reads.
+        # The destination register may be dozens of glyphs away.
+        decoded = {n: lane[i] for i, n in enumerate(BYTES)}
+        drop = self.multi({v: [] for v in lane.values()}, tag=None)
+
+        def read(key: str, offset: int) -> int:
+            address = self.multi(
+                {v: [cursor[j + offset], lane[0]] for j, v in self.dyn.items()}, tag=None
+            )
+            dst = self.reg[key]
+            latch = self.table(
+                [
+                    self.chain([self.vals(dst)], [(0, self.setv(dst, n))], back=[g])
+                    for n, g in decoded.items()
+                ],
+                self.vis(dst, decoded),
+            )
+            restore = self.move(cursor, self.dyn, lambda j: j - offset)
+            finish = self.table(
+                [
+                    self.chain(
+                        [self.vals(cursor), self.vals(lane), self.vals(dst)],
+                        [(2, latch), (1, drop), (0, restore)],
+                    )
+                ],
+                self.vis(cursor, lane, dst),
+            )
+            return self.action([self.apply(self.vals(self.dyn), [address, *reads, finish])], [])
+
+        imm, high = read("im", 1), read("high", 2)
+        operands = self.action(
+            [
+                self.apply(
+                    self.vals(self.dyn), [imm, high], [[self.IR[ord(c)] for c in BRANCH + "^"]]
+                ),
+                self.apply(self.vals(self.dyn), [imm], [[self.IR[ord(c)] for c in IMM]]),
+            ],
+            [self.IR],
+        )
+        # At EOF the legacy bus reads NUL. A jump beyond EOF stops
+        # before fetching, preserving the last instruction in the debugger.
+        slot = self.slots[bank]
+        past_end = self.const(self.dyn, self.done)
+        return self.action(
+            [
+                self.apply(
+                    self.vals(self.dyn)[size + 1 :],
+                    [past_end],
+                    [self.vals(slot)] * (BASE + size) + [self.disk_end],
+                )
+                for size in range(self.CAP - 1)
+            ]
+            + [self.apply(self.vals(self.dyn), [read("ir", 0), operands])],
+            [slot, self.disk_end],
+        )
+
     def fetch(self) -> int:
         tags = [self.field("fetch" + str(i), (*BYTES, -1)) for i in range(3)]
         rules = []
@@ -574,6 +635,13 @@ class ExecMixin(MemoryMixin):
             return []
 
         for n, slot in self.slots.items():
+            if n <= self.FAST_PAYLOAD_BANKS:
+                rules.append(
+                    self.apply(
+                        self.vals(self.dyn), [self.peek_instruction(n)], [self.reg["code"][n]]
+                    )
+                )
+                continue
             slot = {**slot, -1: self.disk_end}
             choose = self.table(
                 [

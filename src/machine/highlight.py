@@ -30,6 +30,7 @@ def highlight_input(
         "ls",
         "pwd",
         "cd",
+        "cc",
         "mkdir",
         "write",
         "cat",
@@ -149,7 +150,7 @@ def highlight_input(
     rules += arguments(
         write_filename,
         [
-            *[after(word) for word in ("write", "glyph", "bf", "liga", "salt", "map")],
+            *[after(word) for word in ("write", "cc", "glyph", "bf", "liga", "salt", "map")],
             [tuple(write_filename.values())],
         ],
     )
