@@ -114,11 +114,14 @@ def install(
     layers: dict[str, Sequence[tuple[str, int]]] = {
         name: [(name, int(role))] for name, role in roles.items()
     }
-    # The video palette is identical for dark and light terminals. Its
-    # indices start at zero in VRAM, after the terminal roles in CPAL.
+    # Integer video indices start at zero in VRAM, after the terminal
+    # roles in CPAL. Explicit Color roles follow the chosen theme.
     offset = len(PALETTES[0])
     for glyph, parts in (extra_layers or {}).items():
-        layers[glyph] = [(name, offset + index) for name, index in parts]
+        layers[glyph] = [
+            (name, int(index) if isinstance(index, Color) else offset + index)
+            for name, index in parts
+        ]
     colors: list[RGBA | Gradient] = list(extra_colors or [])
     gradients: dict[int, tuple[Gradient, tuple[int, int, int]]] = {}
     for i, fill in enumerate(extra_colors or []):

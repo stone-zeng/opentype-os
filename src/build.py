@@ -147,7 +147,7 @@ def build_font() -> tuple[FontBuilder, Framebuffer]:
     font = FontBuilder(1000, isTTF=True)
     setup_glyphs(font, cpu, video)
     setup_names(font, "OpenType OS", "OpenTypeOS-Regular", user_steps=cpu.USER_STEPS)
-    font.setupGvar(video.games.variations | video.player.variations)
+    font.setupGvar(video.games.variations | video.player.variations | video.browser.variations)
     font.setupOS2(
         sTypoAscender=1005,
         sTypoDescender=-295,

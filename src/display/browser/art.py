@@ -1,0 +1,212 @@
+"""Small vector primitives for the browser, measured from the screen's top left."""
+
+import itertools
+from collections.abc import Sequence
+from functools import cache
+from math import cos, hypot, pi, sin
+from typing import TYPE_CHECKING
+
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables._g_l_y_f import Glyph
+
+from src.display.quantum_art import FONT
+from src.display.types import Point
+from src.font import outlines
+from src.font.color import Color
+
+if TYPE_CHECKING:
+    from src.display.framebuffer import Framebuffer
+
+# Text adjusts to the light and dark terminal palettes. Small accents use the
+# RGB332 palette directly. Keep those indices separate even when numerically equal.
+INK, MUTED = Color.TEXT, Color.SEPARATOR
+LINK, POSITIVE, ERROR, PURPLE = Color.NUMBER, Color.SUCCESS, Color.ERROR, Color.COMMAND
+RED, GOLD, GREEN = 229, 248, 53
+PIXELS = FONT | {
+    "F": ("11111", "10000", "10000", "11110", "10000", "10000", "10000"),
+    "W": ("10001", "10001", "10001", "10101", "10101", "10101", "01010"),
+    " ": ("000",) * 7,
+}
+
+
+@cache
+def face(bold: bool) -> dict[str, Glyph]:
+    if not bold:
+        return outlines.load()
+    # The fixed language labels on the encyclopedia include three accents.
+    chars = [*map(chr, range(32, 127)), *"ñçê"]
+    return outlines.load(outlines.BOLD_SOURCE, bold=True, chars=chars)
+
+
+class Drawing:
+    """Emit one zero-advance glyph per ink, with identical mono and COLR geometry."""
+
+    def __init__(self, video: Framebuffer) -> None:
+        self.video, self.top = video, video.top(0)
+        self.pens: dict[tuple[bool, int], TTGlyphPen] = {}
+
+    def pen(self, color: int) -> TTGlyphPen:
+        key = isinstance(color, Color), color
+        if key not in self.pens:
+            self.pens[key] = TTGlyphPen(None)
+        return self.pens[key]
+
+    def save(self, name: str) -> list[str]:
+        result = []
+        for i, ((_, color), pen) in enumerate(self.pens.items()):
+            glyph = self.video.cpu.g("web." + name + (f".{i}" if i else ""), internal=False)
+            self.video.outlines[glyph] = pen.glyph()
+            self.video.layers[glyph] = [(glyph, color)]
+            result.append(glyph)
+        self.pens.clear()
+        return result
+
+    def polygon(self, points: Sequence[Point], color: int = INK, *, hole: bool = False) -> None:
+        # Clockwise ink in screen coordinates, counterclockwise counters.
+        area = sum(
+            x * points[(i + 1) % len(points)][1] - y * points[(i + 1) % len(points)][0]
+            for i, (x, y) in enumerate(points)
+        )
+        if (area < 0) != hole:
+            points = points[::-1]
+        pen = self.pen(color)
+        for i, (x, y) in enumerate(points):
+            (pen.lineTo if i else pen.moveTo)((x, self.top - y))
+        pen.closePath()
+
+    def line(self, points: Sequence[Point], weight: int = 48, color: int = INK) -> None:
+        for (x, y), (u, v) in itertools.pairwise(points):
+            scale = weight / (2 * hypot(u - x, v - y))
+            dx, dy = (v - y) * scale, (x - u) * scale
+            self.polygon(
+                [(x + dx, y + dy), (u + dx, v + dy), (u - dx, v - dy), (x - dx, y - dy)], color
+            )
+        for x, y in points[1:-1]:
+            self.dot(x, y, weight / 2, color)
+
+    def box(
+        self,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        color: int = INK,
+        *,
+        radius: float = 0,
+        stroke: int = 0,
+        hole: bool = False,
+    ) -> None:
+        pen = self.pen(color)
+        if not radius:
+            x0, x1 = (x + w, x) if hole else (x, x + w)
+            outlines.rectangle(pen, x0, self.top - y - h, x1, self.top - y)
+        else:
+            r = min(radius, w / 2, h / 2)
+            a, b = self.top - y, self.top - y - h
+            p, q, d = (x + w, x, -r) if hole else (x, x + w, r)
+            pen.moveTo((p + d, a))
+            pen.lineTo((q - d, a))
+            pen.qCurveTo((q, a), (q, a - r))
+            pen.lineTo((q, b + r))
+            pen.qCurveTo((q, b), (q - d, b))
+            pen.lineTo((p + d, b))
+            pen.qCurveTo((p, b), (p, b + r))
+            pen.lineTo((p, a - r))
+            pen.qCurveTo((p, a), (p + d, a))
+            pen.closePath()
+        if stroke:
+            self.box(
+                x + stroke,
+                y + stroke,
+                w - 2 * stroke,
+                h - 2 * stroke,
+                color,
+                radius=max(radius - stroke, 0),
+                hole=True,
+            )
+
+    def dot(
+        self,
+        x: float,
+        y: float,
+        radius: float,
+        color: int = INK,
+        *,
+        stroke: int = 0,
+        hole: bool = False,
+    ) -> None:
+        # Eight tangent quadratics give smooth circles even at globe scale.
+        pen = self.pen(color)
+        step = -pi / 4 if hole else pi / 4
+        outer = radius / cos(step / 2)
+        pen.moveTo((x + radius, self.top - y))
+        for i in range(8):
+            mid, end = (i + 0.5) * step, (i + 1) * step
+            pen.qCurveTo(
+                (x + outer * cos(mid), self.top - y - outer * sin(mid)),
+                (x + radius * cos(end), self.top - y - radius * sin(end)),
+            )
+        pen.closePath()
+        if stroke:
+            self.dot(x, y, radius - stroke, color, hole=True)
+
+    def text(
+        self,
+        value: str,
+        x: float,
+        y: float,
+        size: int,
+        color: int = INK,
+        *,
+        bold: bool = False,
+        center: bool = False,
+        width: float = 1,
+        max_width: int | None = None,
+    ) -> None:
+        """Set Geist Mono at a top-left origin using its 700-unit cap height."""
+        font = face(bold)
+        sy, sx = size / 1000, size * width / 1000
+        if max_width:
+            sx = min(sx, max_width / (len(value) * outlines.ADVANCE))
+        step = outlines.ADVANCE * sx
+        if center:
+            x -= len(value) * step / 2
+        for ch in value:
+            if ch != " ":
+                pen = TransformPen(self.pen(color), (sx, 0, 0, sy, x, self.top - y - 700 * sy))
+                font[outlines.component_name(ch, bold=bold)].draw(pen, font)
+            x += step
+
+    def pixels(self, rows: Sequence[str], x: int, y: int, size: int, color: int = INK) -> None:
+        """Merge runs down adjacent rows to avoid seams and reduce gvar data."""
+        runs: dict[tuple[int, int], int] = {}
+        for j, row in enumerate((*rows, "")):
+            spans = set()
+            start = None
+            for i, bit in enumerate(row + "0"):
+                if bit == "1" and start is None:
+                    start = i
+                elif bit != "1" and start is not None:
+                    spans.add((start, i))
+                    start = None
+            for a, b in sorted(runs.keys() - spans):
+                first = runs.pop((a, b))
+                self.box(x + a * size, y + first * size, (b - a) * size, (j - first) * size, color)
+            for span in spans:
+                runs.setdefault(span, j)
+
+    def label(
+        self, value: str, x: int, y: int, unit: int, color: int = INK, *, center: bool = False
+    ) -> None:
+        if center:
+            x -= (sum(len(PIXELS[ch][0]) + 1 for ch in value) - 1) * unit // 2
+        for ch in value:
+            rows = PIXELS[ch]
+            self.pixels(rows, x, y, unit, color)
+            x += (len(rows[0]) + 1) * unit
+
+    def button(self, value: str, x: int, y: int, w: int, color: int = LINK) -> None:
+        self.box(x, y, w, 890, color, radius=155, stroke=50)
+        size = min(475, (w - 650) * 1000 // (len(value) * outlines.ADVANCE))
+        self.text(value, x + w / 2, y + (890 - size * 0.7) / 2, size, color, bold=True, center=True)

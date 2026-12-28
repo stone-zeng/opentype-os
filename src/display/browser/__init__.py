@@ -2,6 +2,9 @@
 
 from typing import TYPE_CHECKING
 
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
+
+from src.display.browser import chrome
 from src.display.browser.layout import Layout
 from src.display.browser.routes import PAGES, route
 from src.font.color import Color
@@ -25,6 +28,7 @@ STATUS = {
 
 class Browser:
     def __init__(self, cpu: NativeMachine) -> None:
+        self.variations: dict[str, list[TupleVariation]] = {}
         self.start = cpu.g("web.start")
         self.body = cpu.g("web.body")
         self.data = cpu.field("web.text", range(32, 127))
@@ -195,4 +199,4 @@ class Browser:
 
     def scanout(self, video: Framebuffer) -> None:
         self.layout = Layout(video)
-        self.layout.scanout()
+        self.layout.scanout(chrome.install(video, STATUS))

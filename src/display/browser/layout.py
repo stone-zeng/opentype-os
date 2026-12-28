@@ -8,7 +8,7 @@ from fontTools.ttLib.tables.otBase import BaseTable
 
 from src.display.browser import markup, text
 from src.display.browser.routes import INLINE
-from src.display.browser.text import ADDRESS, COLUMNS, LEADING, PITCH, ROWS, STEP
+from src.display.browser.text import ADDRESS, ADDRESS_X, COLUMNS, LEADING, PITCH, ROWS, STEP
 
 if TYPE_CHECKING:
     from src.display.framebuffer import Framebuffer
@@ -97,12 +97,14 @@ class Layout:
         cols = {i: self.video.transfer[7][i] for i in range(COLUMNS)}
         rows = {i: self.video.transfer[8][i] for i in range(ROWS)}
         wrap = c.multi({slot: [line, cols[0]]}, tag=None)
+        overflow = c.multi({bar: [text.ellipsis(self.video), cut]}, tag=None)
         c.a.add(
             [
                 *[
                     c.a.rule(bar, c.const(bar, glyph), back=[previous])
-                    for previous, glyph in zip(self.address, [*self.address[1:], cut], strict=True)
+                    for previous, glyph in zip(self.address[:-1], self.address[1:], strict=True)
                 ],
+                c.a.rule(bar, overflow, back=[self.address[-1]]),
                 c.a.rule(bar, c.const(bar, cut), back=[cut]),
                 c.a.rule(bar, c.const(bar, self.address[0])),
                 c.a.rule(block, c.multi({block: []}, tag=None), back=[line]),
@@ -147,7 +149,7 @@ class Layout:
         )
         return c.vis(rows, cut)
 
-    def scanout(self) -> None:
+    def scanout(self, pages: dict[str, list[str]]) -> None:
         self.split()
         tags = markup.tokenize(self.video)
         markup.style(self.video, tags, self.fields)
@@ -155,6 +157,7 @@ class Layout:
         discard = self.grid()
         self.c.multi(
             {g: [] for g in discard}
+            | pages
             | {
                 self.web.start: [self.video.margin],
                 self.web.stop: [self.c.g("web.end", width=12800, internal=False)],
@@ -169,7 +172,7 @@ class Layout:
             for col, g in enumerate(line)
         }
         for i, g in enumerate(self.address):
-            bases[g] = {0: buildAnchor(2530 + i * STEP, top - 1760)}
+            bases[g] = {0: buildAnchor(ADDRESS_X + i * STEP, top - 1760)}
         marks = dict.fromkeys(self.ink, (0, buildAnchor(0, 0)))
         subtable = buildMarkBasePosSubtable(marks, bases, font.getReverseGlyphMap())
         return cast(BaseTable, buildLookup([subtable], table="GPOS"))
