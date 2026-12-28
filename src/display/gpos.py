@@ -63,13 +63,15 @@ def pixel_lookups(video: Framebuffer, font: TTFont) -> list[BaseTable]:
 
 
 def install(video: Framebuffer, font: TTFont) -> None:
-    """Install framebuffer, QR, terminal and inline bitmap positioning."""
+    """Install display, browser, terminal and inline bitmap positioning."""
     lookup = pixel_lookups(video, font)
     # Align every pixel, bar and unopened column with the first prompt.
     # Keep the original centered scanout when calt is switched off.
     # Place the QR marks before shifting all display ink together.
     qr_position = len(lookup)
     lookup.append(video.qr.position(font))
+    browser_position = len(lookup)
+    lookup.append(video.browser.layout.position(font))
     shift = record(
         ot.SinglePos,
         Format=1,
@@ -109,7 +111,7 @@ def install(video: Framebuffer, font: TTFont) -> None:
                     ("calt", [len(lookup) - 3]),
                     (
                         "mark",
-                        [0, 1, qr_position, len(lookup) - 2, len(lookup) - 1],
+                        [0, 1, qr_position, browser_position, len(lookup) - 2, len(lookup) - 1],
                     ),
                 )
             ],

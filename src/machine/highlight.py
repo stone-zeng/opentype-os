@@ -127,7 +127,7 @@ def highlight_input(
     calc_number = colored("calc_number", "0123456789+-*/", Color.NUMBER)
     filename = colored("filename", printable, Color.FILENAME)
     write_filename = colored("write_filename", printable, Color.FILENAME)
-    text = colored("text", [*printable, " "], Color.TEXT)
+    text = colored("text", [*printable, " ", ";"], Color.TEXT)
 
     # Only cc has a colored filename in this pass. Mark its source up to the
     # separator or divider before other commands start using the same forms.

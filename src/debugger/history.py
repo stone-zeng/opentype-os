@@ -10,6 +10,8 @@ from collections.abc import Iterable, Sequence
 from fontTools.ttLib import TTFont
 from fontTools.varLib import featureVars
 
+from src.display.browser.markup import protect_entities
+
 # Each replay axis reserves its maximum for unrestricted execution.
 ALL = 33
 
@@ -91,6 +93,7 @@ def select_input(cpu: NativeMachine) -> None:
         cpu.vis(cpu.unlimited, choices),
     )
     cpu.a.single(dict.fromkeys(choices.values(), separator), tag="rlig")
+    protect_entities(cpu, [cpu.start, *counts])
     lock_shutdown(cpu, counts)
 
     # With other keys filtered out, each separator sees the previous count.
@@ -102,8 +105,9 @@ def select_input(cpu: NativeMachine) -> None:
         ],
         cpu.vis(counts, separator),
     )
-    drop = cpu.a.multi({key: [] for key in raw.values()}, tag=None)
-    cpu.a.add([cpu.a.rule(cpu.vals(raw), drop, back=[remaining[0]])], cpu.vis(raw, remaining[0]))
+    keys = cpu.vis(raw, cpu.inp[59])
+    drop = cpu.a.multi({key: [] for key in keys}, tag=None)
+    cpu.a.add([cpu.a.rule(keys, drop, back=[remaining[0]])], cpu.vis(keys, remaining[0]))
 
     # The first count was the boot marker. All subsequent counts were ';'.
     cpu.a.add(

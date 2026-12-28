@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING
 
+from src.display.browser.layout import Layout
 from src.display.browser.routes import PAGES, route
 from src.font.color import Color
 from src.font.outlines import ADVANCE
@@ -26,9 +27,10 @@ class Browser:
     def __init__(self, cpu: NativeMachine) -> None:
         self.start = cpu.g("web.start")
         self.body = cpu.g("web.body")
-        self.data = cpu.field("web.byte", range(32, 127))
+        self.data = cpu.field("web.text", range(32, 127))
+        self.stop = cpu.g("web.stop")
         self.pages = {key: cpu.g("web.state." + key) for key in PAGES}
-        self.storage = cpu.vis(self.start, self.body, self.data, self.pages.values())
+        self.storage = cpu.vis(self.start, self.body, self.data, self.pages.values(), self.stop)
         self.status = cpu.field("httpStatus", range(len(STATUS)))
         for token, (code, (reason, role)) in zip(self.status.values(), STATUS.items(), strict=True):
             line = []
@@ -83,11 +85,10 @@ class Browser:
         c, pc = video.cpu, video.cpu.pc_all
         self.request = c.g("web.request")
         self.end = c.g("web.urlEnd")
-        self.results = {key: c.g("web.result." + key) for key in PAGES}
         self.fresh = {n: video.transfer[0][n] for n in self.data}
 
         def stage_screen(marker: str) -> int:
-            return c.multi({g: [marker, c.empty] for g in video.screen}, tag=None)
+            return c.multi({g: [self.start, marker, c.empty] for g in video.screen}, tag=None)
 
         def transfer(src: GlyphField, restore: GlyphField, dst: GlyphField) -> int:
             append = c.multi({c.receive[n]: [v, c.empty] for n, v in dst.items()}, tag=None)
@@ -128,7 +129,7 @@ class Browser:
         )
         half = [transfer(c.inp, c.used, self.fresh)] * (CAPACITY // 2)
         reject = c.action(
-            [c.chain([pc, self.request], [(1, c.const(self.request, self.results["bad"]))])],
+            [c.chain([pc, self.request], [(1, c.const(self.request, self.pages["bad"]))])],
             [self.request],
         )
         overflow = c.action(
@@ -138,7 +139,7 @@ class Browser:
             ],
             [c.inp],
         )
-        self.finish = [*half, overflow, finish(self.end, video.reset)]
+        self.finish = [*half, overflow, finish(self.end, self.stop, video.reset)]
 
         # Name and payload occupy separate RAM windows. Once marked, a byte
         # is restored in place as soon as the bus has copied it. Empty bytes
@@ -155,10 +156,10 @@ class Browser:
         )
         choose = c.action(
             [
-                c.chain([pc, c.A[ord(ch)], video.screen], [(2, stage_screen(self.results[page]))])
+                c.chain([pc, c.A[ord(ch)], video.screen], [(2, stage_screen(self.pages[page]))])
                 for ch, page in (("/", "directory"), ("z", "absent"))
             ]
-            + [c.chain([pc, c.A[0], video.screen], [(2, stage_screen(self.results["file"]))])],
+            + [c.chain([pc, c.A[0], video.screen], [(2, stage_screen(self.pages["file"]))])],
             [c.A, video.screen],
         )
         file = [
@@ -167,11 +168,11 @@ class Browser:
             *([transfer(name, c.ram, self.data)] * 8),
             finish(self.body, c.empty),
             *([transfer(body, c.ram, self.data)] * c.CAP),
-            finish(video.reset),
+            finish(self.stop, video.reset),
         ]
         return {"z": [begin, *half], "f": file}
 
-    def flush(self, video: Framebuffer) -> None:
+    def flush(self, video: Framebuffer, service: str) -> None:
         c = video.cpu
         request, file = (c.rom_pc[c.shell.labels[k]] for k in ("chrome_request", "chrome_result"))
         route(self, video)
@@ -184,12 +185,14 @@ class Browser:
                 c.chain(
                     [[request, file], c.vals(t)],
                     [(1, c.put("t", i))],
-                    ahead=[[self.results[k] for k, value in PAGES.items() if value == code]],
+                    back=[service],
+                    ahead=[[self.pages[k] for k, value in PAGES.items() if value == code]],
                 )
                 for i, code in enumerate(STATUS)
             ],
-            c.vis(request, file, t, self.results.values()),
+            c.vis(service, request, file, t, self.pages.values()),
         )
 
-    def publish(self) -> dict[str, list[str]]:
-        return {self.end: []} | {v: [self.start, self.pages[k]] for k, v in self.results.items()}
+    def scanout(self, video: Framebuffer) -> None:
+        self.layout = Layout(video)
+        self.layout.scanout()

@@ -312,7 +312,7 @@ class Framebuffer:
             ],
             self.cpu.vis(self.cpu.pc_all, self.qr.cursor, self.browser.request),
         )
-        self.browser.flush(self)
+        self.browser.flush(self, service)
         blit_flush()
         self.flush()
         end = len(self.cpu.a.features["rlig"])
@@ -857,8 +857,7 @@ class Framebuffer:
                 self.reset: [],
                 self.cpu.display: self.cpu.fresh_terminal(),
                 **self.screens,
-                **self.qr.publish(),
-                **self.browser.publish(),
+                self.browser.end: [],
                 **self.glyphs.publish(),
             }
         )
@@ -880,6 +879,7 @@ class Framebuffer:
         self.quantum.scanout(self)
         self.games.scanout(self)
         self.player.scanout(self)
+        self.browser.scanout(self)
         space = self.cpu.g("videoMargin", width=1200, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
 

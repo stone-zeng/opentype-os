@@ -525,11 +525,11 @@ class MachineBase:
         rhs.extend([*[self.reg[k][0] for k in "uvwg"], self.reg["mailbox"][0], self.g("allocB")])
         rhs.extend([video.dma.scratch, video.off])
         input_end = self.g("inputEnd")
-        keys = self.vis(self.lit, self.raw)
+        # Entity terminators in inline HTML are already printable FIFO keys.
+        incoming = self.vis(self.raw, self.inp[59])
+        keys = self.vis(self.lit, incoming)
         last = self.a.multi({v: [v, input_end] for v in keys}, tag=None)
-        self.a.add(
-            [self.chain([keys], [], ahead=[self.vals(self.raw)]), self.apply(keys, [last])], keys
-        )
+        self.a.add([self.chain([keys], [], ahead=[incoming]), self.apply(keys, [last])], keys)
         init_devices = self.a.multi({input_end: rhs}, tag=None)
         self.a.add(
             [self.chain([input_end], [(0, init_devices)], back=[self.overrun])],

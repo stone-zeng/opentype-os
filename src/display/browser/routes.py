@@ -81,12 +81,12 @@ def route(web: Browser, video: Framebuffer) -> None:
     # site and path at both ends. Only mode prefixes may take an arbitrary
     # tail, and their shorter matches cannot shadow a complete route.
     matches: dict[tuple[str, ...], str] = {
-        (*key(url), end): web.results[page] for url, page in routes().items()
+        (*key(url), end): web.pages[page] for url, page in routes().items()
     }
     for page, prefix in INLINE.items():
-        matches[key(prefix or "<")] = web.results[page]
+        matches[key(prefix or "<")] = web.pages[page]
     for scheme in ("https://", "http://", "file://", "about:"):
-        matches[key(scheme)] = web.results["missing"]
+        matches[key(scheme)] = web.pages["missing"]
     c.a.add([buildLigatureSubstSubtable(matches)], c.vis(start, end, lower))
 
     # Unrecognized schemes have a colon before the first slash. Unknown
@@ -94,8 +94,8 @@ def route(web: Browser, video: Framebuffer) -> None:
     colon, slash = lower[ord(":")], lower[ord("/")]
     c.a.add(
         [
-            c.a.rule(start, c.const(start, web.results["bad"]), ahead=[colon]),
-            c.a.rule(start, c.const(start, web.results["missing"])),
+            c.a.rule(start, c.const(start, web.pages["bad"]), ahead=[colon]),
+            c.a.rule(start, c.const(start, web.pages["missing"])),
         ],
         c.vis(start, colon, slash, end),
     )

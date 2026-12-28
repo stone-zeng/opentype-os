@@ -33,7 +33,8 @@ def test_source_rom_linker_boundary():
 
 def test_gsub_region_glyph_groups():
     report = inspect(MONO_FONT)
-    assert report.glyphs <= 59_000
+    # The browser shares transfer lanes and adds < 1,200 glyphs to 58,526.
+    assert report.glyphs < 58_526 + 1_200
     assert report.gsub_bytes <= 9 * 1024**2
     assert report.lookup_head_bytes <= 65_000
     assert report.referenced_subtables <= 15_500
