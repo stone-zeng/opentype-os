@@ -45,7 +45,12 @@ class ExecMixin(MemoryMixin):
         tagged_sites: dict[tuple[OutputRole, str], list[str]] = defaultdict(list)
         for offset, tag in self.shell.output_roles.items():
             tagged_sites[tag.role, tag.characters].append(self.rom_pc[offset])
-        emit_rules = []
+        emit_rules = [
+            self.apply(
+                self.rom_pc[self.shell.labels["chrome_status"]],
+                [self.send_byte("t", video.browser.status)],
+            )
+        ]
         for (role, characters), sites in tagged_sites.items():
             output = {ord(c): self.shown_roles[role][ord(c)] for c in characters}
             emit = self.emit_byte("a", output, generic_emit)

@@ -556,23 +556,25 @@ class MemoryMixin(ALUMixin):
     def peek_byte(self, data: GlyphField, ptr: GlyphField, offsets: Sequence[int]) -> int:
         """Read an indexed byte by lookahead, leaving its storage undisturbed."""
         read = [self.setv(self.A, 0)]
-        for shift in range(max(data).bit_length()):
-            mask = 1 << shift
-            ones = [v for n, v in data.items() if n & mask]
-            bit = self.move(self.A, self.A, lambda n, mask=mask: n | mask)
-            read.append(
-                self.table(
-                    [
-                        self.chain(
-                            [self.vals(self.A)],
-                            [(0, bit)],
-                            ahead=[ptr[j]] + [self.vals(data)] * j + [ones],
-                        )
-                        for j in offsets
-                    ],
-                    self.vis(self.A, ptr, data),
+        # RAM is on the hot path for both shell parsing and file transfers.
+        # Decode two bits together to halve the worst-case successful reads.
+        width = 2 if data is self.ram else 1
+        for shift in range(0, max(data).bit_length(), width):
+            mask = ((1 << width) - 1) << shift
+            rules = []
+            for value in range(1, 1 << width):
+                bits = value << shift
+                group = [v for n, v in data.items() if n & mask == bits]
+                put = self.move(self.A, self.A, lambda n, bits=bits: n | bits)
+                rules.extend(
+                    self.chain(
+                        [self.vals(self.A)],
+                        [(0, put)],
+                        ahead=[ptr[j]] + [self.vals(data)] * j + [group],
+                    )
+                    for j in offsets
                 )
-            )
+            read.append(self.table(rules, self.vis(self.A, ptr, data)))
         return self.fixed("a", [("a", k) for k in read])
 
     def set_x(self, n: int) -> int:

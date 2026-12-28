@@ -93,6 +93,7 @@ def assemble() -> ShellImage:
     draw.session(sh)
     files.launch(sh)
     first_byte(sh)
+    files.browser(sh)
     return sh
 
 
@@ -287,11 +288,13 @@ def whitespace(sh: ShellImage) -> None:
 
 def first_byte(sh: ShellImage) -> None:
     emit, label, jump = sh.emit, sh.mark, sh.branch
-    # QR and quantum circuits can exceed RAM. Both devices read the FIFO,
-    # leaving the delimiter for the shell's normal record handling.
+    # Stream long device arguments directly from the FIFO. Check the rest
+    # of "chrome" before consuming anything shared with cat, chr, cc, etc.
     label("first_byte")
     emit("= ")
     jump("T", "leading_space")
+    emit("=c")
+    jump("T", "chrome_probe")
     emit("=q")
     jump("|", "read_check")
     emit("I=c")
@@ -319,6 +322,22 @@ def first_byte(sh: ShellImage) -> None:
     label("quantum")
     emit(r"\g")
     jump("J", "stream_result")
+
+    label("chrome_probe")
+    emit(r"\t")
+    jump("|", "read_check")
+    emit("=f")
+    jump("T", "chrome_file")
+    label("chrome_request")
+    emit(r"\z")
+    # The transfer leaves the terminator for INPUT. Drain excess bytes
+    # on a 400 response without losing the next command or T's status.
+    label("chrome_end")
+    emit("I`")
+    jump("|", "chrome_end")
+    label("chrome_status")
+    emit("E")
+    jump("J", "newline")
 
 
 def image(sh: Image | None = None, bf: Image | None = None) -> dict[int, str]:

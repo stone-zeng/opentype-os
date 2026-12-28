@@ -124,6 +124,7 @@ class Terminal:
             )
         }
         sources.update(self.cpu.input_colors)
+        sources.update(g for line in self.cpu.messages.values() for g in line)
         sources.update(("input_gap", "calc_gap"))
         sources.difference_update([separator, dollar, greater])
         data = {v: [slot, self.ink(v)] for v in sorted(sources)}
@@ -206,19 +207,27 @@ class Terminal:
             tag="calt",
         )
 
-        # Streamed QR and QC arguments can extend onto a second input row.
+        # Streamed QR, QC and browser arguments can continue beyond RAM.
         # Use the highlighted command letters to distinguish it from text
         # in a normal, RAM-buffered command.
         self.continued = self.cpu.field("tty.continued", [0, *self.inputs])
-        q, r, c = (self.inks[f"command_{ord(ch)}"] for ch in "qrc")
+        self.third = self.cpu.field("tty.third", self.continued)
+        letters = {ch: self.inks[f"command_{ord(ch)}"] for ch in "qrchome"}
+        circuit_or_qr = [[letters["r"], letters["c"]], letters["q"]]
+        browser = [letters[ch] for ch in reversed("chrome")]
         self.cpu.a.add(
             [
                 self.cpu.a.rule(
-                    wrap, self.cpu.const(wrap, self.continued[k]), back=[[r, c], q, header]
+                    wrap, self.cpu.const(wrap, self.continued[k]), back=[*command, header]
                 )
                 for k, header in {0: self.live, **self.inputs}.items()
+                for command in (circuit_or_qr, browser)
+            ]
+            + [
+                self.cpu.a.rule(wrap, self.cpu.const(wrap, self.third[k]), back=[prev, *browser])
+                for k, prev in self.continued.items()
             ],
-            self.cpu.vis(headers, q, r, c),
+            self.cpu.vis(headers, self.continued, self.third, letters),
             tag="calt",
         )
         # Clip any further input so it cannot overwrite its answer.
@@ -227,10 +236,14 @@ class Terminal:
                 self.cpu.a.rule(
                     wrap,
                     self.cpu.const(wrap, self.clipped),
-                    back=[self.cpu.vis(self.inputs, self.live, self.continued, self.clipped)],
+                    back=[
+                        self.cpu.vis(
+                            self.inputs, self.live, self.continued, self.third, self.clipped
+                        )
+                    ],
                 )
             ],
-            self.cpu.vis(headers, self.continued, self.clipped),
+            self.cpu.vis(headers, self.continued, self.third, self.clipped),
             tag="calt",
         )
         # A single program can itself print more than a screen of lines.
@@ -265,16 +278,26 @@ class Terminal:
         long_answer = self.cpu.multi(
             {v: [skip, skip, line, greater] for v in self.outputs.values()}, tag=None
         )
-        second_row = self.cpu.multi({v: [line, skip] for v in self.continued.values()}, tag=None)
+        third_answer = self.cpu.multi(
+            {v: [skip, skip, skip, line, greater] for v in self.outputs.values()}, tag=None
+        )
+        last_row = self.cpu.multi(
+            {v: [line, skip] for v in self.cpu.vis(self.continued, self.third)}, tag=None
+        )
+        middle_row = self.cpu.const(self.continued, line)
         continuation = self.cpu.const(wrap, line)
         for k in reversed(self.inputs):
             command, reply = self.inputs[k], self.outputs[k]
             self.cpu.a.add(
                 [
-                    # A completed streamed command has a single OK or ERR reply.
+                    # A completed streamed command has one status line.
+                    self.cpu.chain(
+                        [command, self.continued[k], self.third[k], reply],
+                        [(3, third_answer), (2, last_row), (1, middle_row), (0, question[0])],
+                    ),
                     self.cpu.chain(
                         [command, self.continued[k], reply],
-                        [(2, long_answer), (1, second_row), (0, question[0])],
+                        [(2, long_answer), (1, last_row), (0, question[0])],
                     ),
                 ]
                 + [
@@ -293,7 +316,7 @@ class Terminal:
                     self.cpu.a.rule(command, question[0]),
                     self.cpu.a.rule(reply, answer),
                 ],
-                self.cpu.vis(command, self.continued[k], self.outputs, wrap),
+                self.cpu.vis(command, self.continued[k], self.third[k], self.outputs, wrap),
                 tag="calt",
             )
         self.diagnostics(line, greater, col[2])
@@ -301,15 +324,26 @@ class Terminal:
             [
                 self.cpu.a.rule(
                     self.width,
+                    self.cpu.multi({self.width: [skip, skip, self.width]}, tag=None),
+                    back=[self.divider, self.third[0]],
+                ),
+                self.cpu.a.rule(
+                    self.width,
                     self.cpu.multi({self.width: [skip, self.width]}, tag=None),
                     back=[self.divider, self.continued[0]],
-                )
+                ),
             ],
-            self.cpu.vis(self.divider, self.continued[0]),
+            self.cpu.vis(self.divider, self.continued[0], self.third[0]),
             tag="calt",
         )
         self.cpu.multi(
-            {self.live: [line, dollar], self.continued[0]: [line], empty: [skip]}, tag="calt"
+            {
+                self.live: [line, dollar],
+                self.continued[0]: [line],
+                self.third[0]: [line],
+                empty: [skip],
+            },
+            tag="calt",
         )
         self.place_rows(col, line)
 

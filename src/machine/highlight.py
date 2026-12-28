@@ -43,6 +43,7 @@ def highlight_input(
         "bf",
         "qr",
         "qc",
+        "chrome",
         "help",
         "exit",
         "bye",
@@ -185,6 +186,7 @@ def highlight_input(
         text,
         [
             after("qr"),
+            after("chrome"),
             after("ord"),
             after("chr"),
             after("echo"),

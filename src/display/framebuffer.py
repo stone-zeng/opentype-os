@@ -19,6 +19,7 @@ from src.display.bitmap import ColorGlyphs, codepoints, editor
 from src.display.bitmap.axis import Axis
 from src.display.bitmap.dma import BitmapDMA
 from src.display.blitter import transfers
+from src.display.browser import Browser
 from src.display.games import Games
 from src.display.llm import LanguageModel
 from src.display.ocr import DigitReader
@@ -66,6 +67,7 @@ class Framebuffer:
         self.dma = BitmapDMA(cpu, self.axis.level)
         self.ocr = DigitReader(cpu, self.dma)
         self.qr = QRDisplay(cpu)
+        self.browser = Browser(cpu)
         self.quantum = QuantumDisplay(cpu)
         self.games = Games(cpu)
         self.player = Player(cpu)
@@ -85,6 +87,7 @@ class Framebuffer:
             self.off,
             self.margin,
             self.qr.start,
+            self.browser.start,
             self.quantum.start,
             self.glyphs.start,
             *self.games.starts,
@@ -155,7 +158,7 @@ class Framebuffer:
 
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
-        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQgbqh!E"]
+        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQgbqh!Ezf"]
         # Replace a QR image, color preview, game or video with a blank screen on
         # first pixel access. RESET discards the old payload at flush.
         inactive = [v for v in self.screen if v != self.margin]
@@ -215,6 +218,11 @@ class Framebuffer:
                 self.cpu.apply(self.cpu.pc_all, self.dma.store, [self.cpu.IM[ord("v")]]),
                 self.cpu.apply(self.cpu.pc_all, [ready], [self.cpu.IM[ord("?")]]),
                 self.cpu.apply(
+                    self.cpu.rom_pc[self.cpu.shell.labels["chrome_probe"]],
+                    self.browser.probe(self.cpu),
+                    [self.cpu.IM[ord("t")]],
+                ),
+                self.cpu.apply(
                     self.cpu.rom_pc[self.cpu.shell.labels["llm_request"]],
                     self.llm.begin(),
                     [self.cpu.IM[ord("M")]],
@@ -269,8 +277,15 @@ class Framebuffer:
             | self.cpu.next_pc
         )
         instructions, blit_flush = self.instructions()
+        web = self.browser.instructions(self)
         dispatch = self.cpu.action(
             [
+                self.cpu.apply(
+                    self.cpu.rom_pc[self.cpu.shell.labels[label]], web[key], [self.cpu.IM[ord(key)]]
+                )
+                for key, label in (("z", "chrome_request"), ("f", "chrome_result"))
+            ]
+            + [
                 self.cpu.apply(self.cpu.pc_all, ops, [self.cpu.IM[ord(key)]])
                 for key, ops in instructions.items()
             ]
@@ -285,6 +300,7 @@ class Framebuffer:
             self.cpu.vis(service, self.cpu.pc_all),
         )
         self.qr.flush(self.cpu)
+        self.browser.flush(self)
         blit_flush()
         self.flush()
         end = len(self.cpu.a.features["rlig"])
@@ -781,6 +797,7 @@ class Framebuffer:
         """All VRAM glyphs, from unopened groups down to individual pixels."""
         return self.cpu.vis(
             self.qr.start,
+            self.browser.storage,
             self.quantum.storage,
             self.games.storage,
             self.player.starts,
@@ -829,6 +846,7 @@ class Framebuffer:
                 self.cpu.display: self.cpu.fresh_terminal(),
                 **self.screens,
                 **self.qr.publish(),
+                **self.browser.publish(),
                 **self.glyphs.publish(),
             }
         )

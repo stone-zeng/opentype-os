@@ -138,7 +138,9 @@ def operations(sh: ShellImage) -> None:
     jump("J", "next")
 
     label("absent")
-    emit("R=m")
+    emit("R=z")
+    jump("T", "chrome_result")
+    emit("=m")
     jump("T", "create")
     emit("=w")
     jump("|", "missing")
@@ -168,6 +170,8 @@ def operations(sh: ShellImage) -> None:
 
     # Both lookup and allocation leave Y on the name terminator.
     label("found")
+    emit("R=z")
+    jump("T", "chrome_load")
     emit(">@=/")
     jump("T", "directory")
     emit("R=a")
@@ -229,6 +233,40 @@ def cd(sh: ShellImage) -> None:
     emit("=/")
     jump("T", "root_end")
     jump("J", "dots")
+
+
+def browser(sh: ShellImage) -> None:
+    """Send a file in the current directory through the normal lookup path."""
+    emit, label, jump = sh.emit, sh.mark, sh.branch
+    # The probe has validated 1..8 name bytes. INPUT on NUL opens the
+    # reply record. Clear the tail so shorter rewrites cannot leak bytes.
+    label("chrome_file")
+    emit("{Y")
+    label("chrome_name")
+    emit("I.`")
+    jump("|", "chrome_next")
+    emit('p"zW')
+    jump("J", "lookup")
+    label("chrome_next")
+    emit("}")
+    jump("J", "chrome_name")
+
+    # X points to the parent. '/' signals a directory, 'z' a miss.
+    # The remaining 31 RAM bytes hold a full writable file, including
+    # the last byte at Y=39 where Y NEXT sets its boundary flag.
+    label("chrome_load")
+    emit(">@`")
+    jump("|", "chrome_result")
+    emit(')"9r2')
+    label("chrome_copy")
+    emit("@.`")
+    jump("T", "chrome_result")
+    emit(">}")
+    jump("|", "chrome_copy")
+    emit("@._")
+    label("chrome_result")
+    emit(r"\f")
+    jump("J", "chrome_status")
 
 
 def launch(sh: ShellImage) -> None:
