@@ -10,18 +10,16 @@ Inspired by [Slop Sans](https://github.com/context-dot-dev/slopsans) and [Geist 
 
 ## Build
 
-Install [uv](https://docs.astral.sh/uv) and Python 3.14 or later, then download the Geist Mono source fonts and build:
+Install [uv](https://docs.astral.sh/uv) and Python 3.14 or later, then build with the checked-in assets:
 
 ```sh
-mkdir -p assets
-curl --fail --location --output assets/GeistMono-Regular.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Regular.ttf
-curl --fail --location --output assets/GeistMono-Bold.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Bold.ttf
 uv run python -m src.build
 ```
 
 The build produces monochrome `build/opentype-os.ttf` and color `build/opentype-os-colr.ttf`. Their WOFF2 equivalents, `build/opentype-os.woff2` and `build/opentype-os-colr.woff2`, are intended for web use.
 
 The build embeds the language model from `assets/llm/encoder.npz` and `assets/llm/decoder.npz` and the digit classifier from `assets/ocr/weights.npz`.
+Asset sources and licensing information are listed in [assets/README.md](assets/README.md).
 
 ## Try it
 
@@ -66,4 +64,4 @@ Each edit replays the line from the initial state; the caret and copied text sti
 
 ## License
 
-The font uses outlines from [Geist Mono](https://github.com/vercel/geist-font) and is licensed under the [SIL Open Font License 1.1](OFL.txt). The remaining code is licensed under the [MIT License](LICENSE).
+The font uses outlines from [Geist Mono](https://github.com/vercel/geist-font) and is licensed under the [SIL Open Font License 1.1](OFL.txt). The remaining code is licensed under the [MIT License](LICENSE). Dataset and video sources are described in [assets/README.md](assets/README.md).

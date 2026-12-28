@@ -18,11 +18,6 @@ jobs:
         run: uv run ruff format --check .
       - name: Lint
         run: uv run ruff check .
-      - name: Download Geist Mono
-        run: |
-          mkdir -p assets
-          curl --fail --location --retry 3 --output assets/GeistMono-Regular.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Regular.ttf
-          curl --fail --location --retry 3 --output assets/GeistMono-Bold.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Bold.ttf
       - name: Build
         run: uv run python -m src.build --woff2-quality 11
       - name: Test

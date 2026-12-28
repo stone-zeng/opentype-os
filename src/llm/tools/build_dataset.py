@@ -2,6 +2,7 @@
 
 Run python -m src.llm.tools.build_dataset.
 Use --spec and --output to select a different specification or output directory.
+See assets/README.md for the dataset files and their provenance.
 """
 
 import argparse

@@ -1,8 +1,8 @@
 """Fit and freeze the nibble classifier using UCI Optical Recognition of Handwritten Digits.
 
-Download optdigits.tra and optdigits.tes into assets/ocr/ from
-https://archive.ics.uci.edu/ml/machine-learning-databases/optdigits/
-and run `uv run python -m src.ocr.train`.
+Read the UCI Optdigits splits from assets/ocr/ and run
+`uv run python -m src.ocr.train` to regenerate the weights and manifest.
+See assets/README.md for dataset attribution and source information.
 """
 
 import hashlib

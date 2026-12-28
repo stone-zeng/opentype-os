@@ -42,7 +42,7 @@ Shell 校验完 `ocr` 的参数和位图后，[`ocr.py`](../src/display/ocr.py) 
 
 ## 视频播放器
 
-[播放器](../src/display/video/__init__.py)提供 `pixel`、`vector` 两段默认画面，以及 `bad-apple`、`naiwa` 两段视频。构建时，播放器把影片采样成 128 × 96 的画面。`Clip.pixels` 把相邻行中相同的像素段合并成矩形，矢量帧则按颜色提供二次贝塞尔曲线轮廓。相同的帧共用字符形，彩色版用 COLR 叠加各层。
+[播放器](../src/display/video/__init__.py)提供 `pixel`、`vector` 两段默认画面，以及 `bad-apple`、`naiwa` 两段视频。视频来源链接见 [README.md](../assets/README.md)。构建时，播放器把影片采样成 128 × 96 的画面。`Clip.pixels` 把相邻行中相同的像素段合并成矩形，矢量帧则按颜色提供二次贝塞尔曲线轮廓。相同的帧共用字符形，彩色版用 COLR 叠加各层。
 
 宿主推进 `TIME` 时，`rclt` 上的 GSUB `FeatureVariations` 先把时间分成两级帧组，再选出组内的帧（见 [`codec.py`](../src/display/video/codec.py) 中的 `select_frames()`）。`gvar` 只负责进度条。调试回放优先于选帧，改动 `HIST` 或 `STEP` 后会显示首帧。
 

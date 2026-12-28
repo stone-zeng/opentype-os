@@ -1,4 +1,7 @@
-"""Sample Bad Apple!! as pixel runs, with a calibration card when absent."""
+"""Sample Bad Apple!! as pixel runs, with a calibration card when absent.
+
+See assets/README.md for the input clip's provenance.
+"""
 
 import math
 from collections.abc import Mapping

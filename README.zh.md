@@ -10,18 +10,16 @@
 
 ## 构建
 
-安装 [uv](https://docs.astral.sh/uv) 和 Python 3.14 及以上版本，下载 Geist Mono 源字体并执行构建：
+安装 [uv](https://docs.astral.sh/uv) 和 Python 3.14 及以上版本，使用仓库中的素材执行构建：
 
 ```sh
-mkdir -p assets
-curl --fail --location --output assets/GeistMono-Regular.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Regular.ttf
-curl --fail --location --output assets/GeistMono-Bold.ttf https://github.com/vercel/geist-font/raw/refs/heads/main/fonts/GeistMono/ttf/GeistMono-Bold.ttf
 uv run python -m src.build
 ```
 
 构建生成 `build/opentype-os.ttf`（单色版）和 `build/opentype-os-colr.ttf`（彩色版），以及用于网页的对应 WOFF2 文件 `build/opentype-os.woff2` 和 `build/opentype-os-colr.woff2`。
 
 构建时会把语言模型（`assets/llm/encoder.npz`、`assets/llm/decoder.npz`）和数字分类器（`assets/ocr/weights.npz`）一并打包进字体。
+素材来源和许可信息见 [assets/README.md](assets/README.md)。
 
 ## 快速体验
 
@@ -66,4 +64,4 @@ $write greeting hello;cat greeting;
 
 ## 许可证
 
-本字体的轮廓取自 [Geist Mono](https://github.com/vercel/geist-font)，遵循 [SIL Open Font License 1.1](OFL.txt) 许可。其余代码采用 [MIT License](LICENSE) 许可。
+本字体的轮廓取自 [Geist Mono](https://github.com/vercel/geist-font)，遵循 [SIL Open Font License 1.1](OFL.txt) 许可。其余代码采用 [MIT License](LICENSE) 许可。数据集和视频的来源见 [assets/README.md](assets/README.md)。

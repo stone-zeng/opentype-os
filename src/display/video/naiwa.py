@@ -1,6 +1,7 @@
 """Trace 402 × 549 RGB frames of Naiwa as layered quadratic paths.
 
 Geometry is centered on the 128 × 96 player canvas.
+See assets/README.md for the input clip's provenance.
 """
 
 from collections.abc import Mapping
