@@ -21,7 +21,7 @@ uv run python -m src.build
 
 构建生成 `build/opentype-os.ttf`（单色版）和 `build/opentype-os-colr.ttf`（彩色版），以及用于网页的对应 WOFF2 文件 `build/opentype-os.woff2` 和 `build/opentype-os-colr.woff2`。
 
-构建时会把 `assets/llm/encoder.npz` 和 `assets/llm/decoder.npz` 中的语言模型一并打包进字体。
+构建时会把语言模型（`assets/llm/encoder.npz`、`assets/llm/decoder.npz`）和数字分类器（`assets/ocr/weights.npz`）一并打包进字体。
 
 ## 快速体验
 
@@ -36,6 +36,7 @@ $write greeting hello;cat greeting;
 可在单独的行中尝试以下示例：
 
 - `$glyph A 183C66667E666600;type A\A;show A;`——创建像素 `A`，把它和原始字符形（glyph）并排显示，再展示放大预览。反斜杠用于强制输出原始字符形。
+- `$glyph A 3C42423C42423C00;ocr A;`——把已保存的字符形识别为 `8`；省略 `A` 时识别当前草稿。
 - `$write p ++++++++[>++++++++<-]>+.;bf p;`——写入并运行输出 `A` 的 Brainfuck 程序。
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;`——绘制爱心并将其复制到屏幕另一位置。
 - `$play pixel;` 和 `$play vector;` 显示默认像素和矢量画面；`$play bad-apple;` 和 `$play naiwa;` 分别选择两段视频。
@@ -57,7 +58,7 @@ $write greeting hello;cat greeting;
 - [虚拟机](docs/machine.zh.md)：执行机制、指令分派、进程与存储。
 - [指令集参考](docs/isa.zh.md)：寄存器、指令编码、操作数、条件分支与 ROM 专用指令。
 - [字体](docs/font.zh.md)：生成的 OpenType 表、优化阶段、轮廓与颜色。
-- [显示](docs/display.zh.md)：终端、图形、字符形编辑、游戏、视频、二维码与量子线路。
+- [显示](docs/display.zh.md)：终端、图形、字符形编辑、数字识别、游戏、视频、二维码与量子线路。
 - [语言模型](docs/llm.zh.md)：纯 GSUB 二元组编码器与双线性子词解码器。
 - [调试器](docs/debugger.zh.md)：重放控制与诊断视图。
 - [安全性](docs/security.zh.md)：执行边界、视觉欺骗、拒绝服务与解析器风险。

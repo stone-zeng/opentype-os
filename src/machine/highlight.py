@@ -73,6 +73,7 @@ def highlight_input(
         "edit",
         "save",
         "dump",
+        "ocr",
         "flip",
     )
     space = literal(" ")
@@ -158,7 +159,20 @@ def highlight_input(
     rules += arguments(calc_number, calc_contexts)
     gap_action = sub({space: calc_gap})
     rules += [a.rule(space, gap_action, back=context) for context in calc_contexts]
-    files = ("mkdir", "cat", "cd", "rm", "run", "exec", "show", "new", "edit", "save", "dump")
+    files = (
+        "mkdir",
+        "cat",
+        "cd",
+        "rm",
+        "run",
+        "exec",
+        "show",
+        "new",
+        "edit",
+        "save",
+        "dump",
+        "ocr",
+    )
     rules += arguments(filename, [*[after(word) for word in files], [tuple(filename.values())]])
     rules += arguments(
         write_filename,

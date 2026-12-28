@@ -28,6 +28,8 @@ The [bitmap editor](../src/display/bitmap/) gives each process an 8 × 8 draft. 
 
 For two-master glyphs, the session axis selects the pixel outlines at output time. Changing pixels grow from a shared edge or, if isolated, from the center. Later axis changes leave earlier output intact.
 
+At the shell's validated `ocr` site, [`ocr.py`](../src/display/ocr.py) snapshots the bitmap and current axis level (0–16) into the terminal output using DMA as one recognition request; only the result occupies an output cell. Only `\O` at the shell's `ocr_request` label triggers recognition; every other `\O` retains its normal Unicode output. [`gsub.py`](../src/ocr/gsub.py) combines the two bit planes of a color bitmap with bitwise OR. For two masters it interpolates their per-digit scores: `(16 − level) × score₁ + level × score₂`. The highest score wins, with ties going to the smaller digit. The multiline and compact terminal views both show just that one digit.
+
 `map` and `chr` use files named `U+` followed by four to six uppercase hexadecimal digits. Each file names a glyph in the current directory. `chr` bypasses `liga` and `salt`. The font's `cmap` stays fixed.
 
 ## Treasure radar

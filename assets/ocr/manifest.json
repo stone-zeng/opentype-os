@@ -1,0 +1,12 @@
+{
+  "dataset": "UCI Optical Recognition of Handwritten Digits (Alpaydin & Kaynak, 1998, DOI 10.24432/C50P49, CC BY 4.0)",
+  "train_total": 3823,
+  "threshold": 8,
+  "test_correct": 1648,
+  "test_total": 1797,
+  "sha256": {
+    "optdigits.tra": "e1b683cc211604fe8fd8c4417e6a69f31380e0c61d4af22e93cc21e9257ffedd",
+    "weights.npz": "c97dc2ca68a990d165e2956f87d749a66ad16e8e5d8b556f22469423049e5706",
+    "optdigits.tes": "6ebb3d2fee246a4e99363262ddf8a00a3c41bee6014c373ed9d9216ba7f651b8"
+  }
+}

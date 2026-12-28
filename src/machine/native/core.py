@@ -139,6 +139,7 @@ class MachineBase:
         self.shown = self.field("print", BYTES)
         self.missing_char = self.g("missingChar")
         self.llm_request = self.g("llmRequest")
+        self.ocr_request = self.g("ocrRequest")
         self.bitmap_parts = [
             {
                 n: self.g(f"bitmap{i}_{n}", width=600 if i == 15 else 0, internal=False)
@@ -482,6 +483,7 @@ class MachineBase:
         return self.vis(
             self.shown,
             self.llm_request,
+            self.ocr_request,
             self.missing_char,
             self.lf,
             self.hexout,
@@ -599,6 +601,7 @@ class MachineBase:
             visible,
         )
         self.shown_roles["text"] = video.llm.scanout(video.terminal.padding)
+        video.ocr.scanout()
         output = {v: glyph("dout" + str(k), chr(k) if k else "") for k, v in self.shown.items()}
         output[self.missing_char] = self.g("missingGlyph", width=600, internal=False)
         for role, field in self.shown_roles.items():

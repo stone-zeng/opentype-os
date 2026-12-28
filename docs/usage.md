@@ -53,6 +53,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` | Two small hearts |
 | `$glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | `ABBA` in your own pixel lettering |
 | `$glyph R 001008FC08100000;liga -> R;salt r R;type a->b r \r;` | `a→b → r` with a custom arrow and an escaped `r` |
+| `$glyph A 3C42423C42423C00;ocr A;edit A;row 4 .#....#.;ocr;` | The saved glyph reads as `8` and the edited draft as `0`. |
 | `$glyph A 183C66667E666600;show A;` | A full-screen preview of `A` |
 | `$new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
 | `$new A;pal 224 252 28;row 3 .111111.;row 4 .222222.;row 5 .333333.;save;type A\A;show A;` | Red, yellow and green stripes beside an original A, plus a large preview |
@@ -205,6 +206,8 @@ A glyph name is one character. Draft coordinates run from 1 to 8 from the top le
 
 When one master contains the other, strokes thicken from adjacent pixels shared by both masters. Isolated pixels scale from their centers. If each master has pixels the other lacks, all changing pixels in that glyph scale from their centers.
 
+`ocr` always chooses a digit for a valid bitmap, even a blank one. With two masters, it scores both at the current axis level (0–16) and interpolates the scores; at either endpoint, only one master contributes. Long runs of these requests can exhaust the shaper's operation budget, so keep fewer on one line.
+
 | Command | Action |
 | --- | --- |
 | `glyph A hex` | Save a bitmap directly to file `A`. |
@@ -215,7 +218,7 @@ When one master contains the other, strokes thicken from adjacent pixels shared 
 | `new A` | Start a blank draft named A. |
 | `edit A` | Load a saved glyph into the draft. |
 | `axis wght 100 900 400` | Define the session's single axis with a four-character tag (case-sensitive letters and digits), minimum, maximum and default. Values are signed 24-bit integers. |
-| `axis wght 700`, `axis wght` | Set the value for subsequent `type`, `chr` and `show` commands, or reset to the default. Previous output keeps its value. |
+| `axis wght 700`, `axis wght` | Set the value for subsequent `type`, `chr`, `show` and `ocr` commands, or reset to the default. Previous output keeps its value. |
 | `master 1`, `master 2` | Edit the minimum or maximum drawing. The first switch copies the monochrome draft into both masters. Edits preview the selected master. |
 | `pal c1 c2 c3` | Set or replace three RGB332 colors (0–255). The monochrome font draws all three as solid ink. |
 | `row n pattern` | Replace eight pixels. Use `.` for transparent, `#` for ink, or `1`, `2`, `3` after `pal`. |
@@ -223,6 +226,7 @@ When one master contains the other, strokes thicken from adjacent pixels shared 
 | `flip x`, `flip y` | Mirror left to right or top to bottom. |
 | `shift dx dy` | Move by −7 to 7 pixels on each axis, clipping at the edges. Positive values move right or down. |
 | `show [A]` | Enlarge the draft or a saved glyph. |
+| `ocr [A]` | Read one digit from the draft or the single-character file `A` in the current directory. All colors count as ink. Two masters use the current axis value. A missing file returns `NOT FOUND`. A missing draft, invalid file or bad argument returns `ERR`. |
 | `dump [A]` | Print the encoded draft or saved glyph. |
 | `save [B]` | Write the draft back to its file or save a copy under another name. |
 

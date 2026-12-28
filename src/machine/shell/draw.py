@@ -47,7 +47,7 @@ def video_and_characters(sh: ShellImage) -> None:
     jump("J", "type_cmd")
 
     label("check_ord")
-    suffix("rd ")
+    suffix("rd ", "check_ocr")
     emit("`")
     jump("T", "error")
     label("ord_emit")
@@ -56,6 +56,13 @@ def video_and_characters(sh: ShellImage) -> None:
     jump("T", "newline")
     emit('" E,')
     jump("J", "ord_emit")
+
+    label("check_ocr")
+    emit("=c")
+    jump("|", "error")
+    suffix("r")
+    emit('"oW,')
+    jump("J", "view")
 
     # Validate every scalar before emitting any. Rewind to the saved
     # cursor for the second pass so a late error leaves no partial output.

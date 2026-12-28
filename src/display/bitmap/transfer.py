@@ -64,12 +64,13 @@ class ColorDMA:
         blank: str | dict[int, str],
         destination: dict[int, str],
         restore: dict[int, str] | None,
+        stop: int | None = None,
     ) -> list[tuple[int, int]]:
         """Read the selected source lanes, write one plane and untag the source."""
         decode = self.decode["back" if src < dst else "ahead"]
-        lanes = self.lanes[first:]
+        lanes = self.lanes[first:stop]
         steps = [(src + i, self.cpu.move(self.work, lane)) for i, lane in enumerate(lanes)]
-        for i, op in enumerate(decode[first:]):
+        for i, op in enumerate(decode[first:stop]):
             steps.extend(
                 [
                     (dst + i, self.cpu.const(blank, self.target)),

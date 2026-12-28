@@ -21,6 +21,7 @@ from src.display.bitmap.dma import BitmapDMA
 from src.display.blitter import transfers
 from src.display.games import Games
 from src.display.llm import LanguageModel
+from src.display.ocr import DigitReader
 from src.display.qr import QRDisplay
 from src.display.quantum import QuantumDisplay
 from src.display.terminal import Terminal
@@ -63,6 +64,7 @@ class Framebuffer:
         self.advance = cpu.g("vstep", width=PITCH, internal=False)
         self.axis = Axis(cpu)
         self.dma = BitmapDMA(cpu, self.axis.level)
+        self.ocr = DigitReader(cpu, self.dma)
         self.qr = QRDisplay(cpu)
         self.quantum = QuantumDisplay(cpu)
         self.games = Games(cpu)
@@ -216,6 +218,12 @@ class Framebuffer:
                     self.cpu.rom_pc[self.cpu.shell.labels["llm_request"]],
                     self.llm.begin(),
                     [self.cpu.IM[ord("M")]],
+                ),
+                # All other callers of \O retain the Unicode ord operation.
+                self.cpu.apply(
+                    self.cpu.rom_pc[self.cpu.shell.labels["ocr_request"]],
+                    self.ocr.begin(),
+                    [self.cpu.IM[ord("O")]],
                 ),
                 *[
                     self.cpu.apply(self.cpu.pc_all, ops, [self.cpu.IM[ord(op)]])

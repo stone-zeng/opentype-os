@@ -21,7 +21,7 @@ uv run python -m src.build
 
 The build produces monochrome `build/opentype-os.ttf` and color `build/opentype-os-colr.ttf`. Their WOFF2 equivalents, `build/opentype-os.woff2` and `build/opentype-os-colr.woff2`, are intended for web use.
 
-The build includes the language model from `assets/llm/encoder.npz` and `assets/llm/decoder.npz`.
+The build embeds the language model from `assets/llm/encoder.npz` and `assets/llm/decoder.npz` and the digit classifier from `assets/ocr/weights.npz`.
 
 ## Try it
 
@@ -36,6 +36,7 @@ This creates a file named `greeting` and prints its contents, `hello`.
 Other examples to try on separate lines:
 
 - `$glyph A 183C66667E666600;type A\A;show A;` — create a pixel `A`, display it next to the original glyph, and show an enlarged preview. The backslash selects the original glyph.
+- `$glyph A 3C42423C42423C00;ocr A;` — recognize the saved bitmap as `8`. Use `ocr;` to read the current draft.
 - `$write p ++++++++[>++++++++<-]>+.;bf p;` — write and run a Brainfuck program that prints `A`.
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` — draw a heart and copy it across the screen.
 - `$play pixel;` and `$play vector;` show the default pixel and vector displays. `$play bad-apple;` and `$play naiwa;` select the two videos.
@@ -57,7 +58,7 @@ Each edit replays the line from the initial state; the caret and copied text sti
 - [Machine](docs/machine.md): execution, instruction dispatch, processes, and storage.
 - [Instruction set reference](docs/isa.md): registers, encoding, operands, branches, and resident-only instructions.
 - [Font](docs/font.md): generated OpenType tables, optimization passes, outlines, and color.
-- [Display](docs/display.md): terminal, graphics, glyph editing, games, video, QR codes, and quantum circuits.
+- [Display](docs/display.md): terminal, graphics, glyph editing, digit recognition, games, video, QR codes, and quantum circuits.
 - [Language model](docs/llm.md): pure-GSUB bigram encoder and bilinear subword decoder.
 - [Debugger](docs/debugger.md): replay controls and diagnostic views.
 - [Security](docs/security.md): execution boundaries, spoofing, DoS, and parser risks.

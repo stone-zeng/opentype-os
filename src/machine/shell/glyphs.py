@@ -170,8 +170,7 @@ def editor(sh: ShellImage) -> None:
     emit('}_.)>j"wW')
     jump("J", "lookup")
 
-    # The first 's' has been consumed. Keep the byte that selects show,
-    # edit or dump in R while looking up the named glyph.
+    # Keep the selector for show, edit, dump or ocr in R during lookup.
     label("check_show")
     emit("=a")
     jump("T", "save")
@@ -196,6 +195,12 @@ def editor(sh: ShellImage) -> None:
     emit(r"\w{}}R=s")
     jump("T", "preview")
     label("dump")
+    emit("=o")
+    jump("|", "dump_payload")
+    label("ocr_request")
+    emit(r"\O")
+    jump("J", "newline")
+    label("dump_payload")
     # The loop ends at 64 after 16 monochrome or 29 colored bytes.
     emit(",=!")
     jump("|", "dump_mono")
@@ -220,10 +225,10 @@ def editor(sh: ShellImage) -> None:
     jump("|", "missing")
     emit(r"\S")
     jump("|", "error")
-    emit("{R=d")
-    jump("T", "dump")
-    emit("=e")
+    emit("{R=e")
     jump("T", "edit_load")
+    emit("=s")
+    jump("|", "dump")
     label("preview")
     emit(r"\W")
     jump("J", "ok")
