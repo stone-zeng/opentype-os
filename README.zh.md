@@ -40,6 +40,7 @@ $write greeting hello;cat greeting;
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;`——绘制爱心并将其复制到屏幕另一位置。
 - `$play pixel;` 和 `$play vector;` 显示默认像素和矢量画面；`$play bad-apple;` 和 `$play naiwa;` 分别选择两段视频。
 - `$qr https://github.com/stone-zeng/opentype-os;`——显示本仓库的二维码。
+- `$qc h0 c01 c12;`——显示三量子比特 GHZ 线路，并给出精确的概率和相对相位。
 - `$game radar 42;`——用 `CURX` 和 `CURY` 移动光标寻找宝藏。
 - `$game bow 42;`——调节射程和弧高，让箭穿过金环、射中靶心。
 - `$llm what is opentype os;`——向内置的纯 GSUB 语言模型提问（输出 `OS inside font.`）。
@@ -56,7 +57,7 @@ $write greeting hello;cat greeting;
 - [虚拟机](docs/machine.zh.md)：执行机制、指令分派、进程与存储。
 - [指令集参考](docs/isa.zh.md)：寄存器、指令编码、操作数、条件分支与 ROM 专用指令。
 - [字体](docs/font.zh.md)：生成的 OpenType 表、优化阶段、轮廓与颜色。
-- [显示](docs/display.zh.md)：终端、图形、字符形编辑、游戏、视频与二维码。
+- [显示](docs/display.zh.md)：终端、图形、字符形编辑、游戏、视频、二维码与量子线路。
 - [语言模型](docs/llm.zh.md)：纯 GSUB 二元组编码器与双线性子词解码器。
 - [调试器](docs/debugger.zh.md)：重放控制与诊断视图。
 - [安全性](docs/security.zh.md)：执行边界、视觉欺骗、拒绝服务与解析器风险。

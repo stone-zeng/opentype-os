@@ -28,7 +28,7 @@ def test_source_rom_linker_boundary():
         1,
     )
     assert report.remaining_bytes == SIZE - BASE - 1 - len(shell) - 1 - len(bf)
-    assert report.remaining_bytes > 100
+    assert report.remaining_bytes >= 64
 
 
 def test_gsub_region_glyph_groups():

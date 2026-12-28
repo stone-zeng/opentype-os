@@ -42,6 +42,7 @@ def highlight_input(
         "exec",
         "bf",
         "qr",
+        "qc",
         "help",
         "exit",
         "bye",
@@ -131,7 +132,11 @@ def highlight_input(
     source = {c: glyph(f"cc_source_{ord(c)}", c) for c in text}
     cc_rules = arguments(filename, [after("cc"), [tuple(filename.values())]])
     cc_rules += arguments(source, [[space, tuple(filename.values())], [tuple(source.values())]])
-    a.add(cc_rules, visible=[])
+    # Keep qubit indices separate from numeric command arguments until the
+    # final pass, including across spaces in a streamed circuit.
+    circuit = {c: glyph(f"qc_source_{ord(c)}", c) for c in "hxyzscwap012 "}
+    qc_rules = arguments(circuit, [after("qc"), [tuple(circuit.values())]])
+    a.add(cc_rules + qc_rules, visible=[])
 
     rules = arguments(
         number,
@@ -197,8 +202,10 @@ def highlight_input(
     quote = source["'"]
     quoted = cc_action(text)
     keyword = cc_action(command)
+    gate = sub({g: number[c] if c.isdigit() else text[c] for c, g in circuit.items()})
     a.add(
         [
+            a.rule(circuit.values(), gate),
             chain(
                 [quote, [name for name in source.values() if name != quote], quote],
                 [(i, quoted) for i in range(3)],

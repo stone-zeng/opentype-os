@@ -46,6 +46,7 @@ Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or
 | `$game bow 42;` | Set `CURX=210` and `CURY=190` to hit the target through the ring. |
 | `$vga;` | `OK` and a 256 × 256 test chart |
 | `$qr https://github.com/stone-zeng/opentype-os;` | A scannable QR code for the project URL |
+| `$qc h0 c01 c12;` | A GHZ circuit with outcomes `000` and `111`, each with probability 1/2 and phase `+` |
 | `$vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
 | `$fill 0 0 255 255 3;` | A blue screen |
 | `$wall 3C42A581A599423C;` | A full-screen smiley |
@@ -91,7 +92,7 @@ Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see t
 | Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
 | Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
 | Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
-| Terminal | Up to 39 printable ASCII characters per command (81 for `qr`), including spaces and excluding the final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
+| Terminal | Up to 39 printable ASCII characters per command (81 for `qr`, 72 for `qc`), including spaces and excluding the prompt and final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
 | Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
 | Language model | Prompts of 1–35 printable ASCII characters; replies up to 16 printable ASCII characters generated entirely in GSUB. This is a small model trained on a fixed dataset, not a general-purpose assistant; see [Language model](llm.md). |
 
@@ -170,10 +171,21 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 | `game radar [seed]` | Move the crosshair with `CURX` and `CURY` to find the treasure. |
 | `game bow [seed]` | Adjust range with `CURX` and arc height with `CURY` to shoot through the ring and hit the bullseye. |
 | `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
+| `qc gate ...` | Display a standalone three-qubit Clifford circuit and its exact outcomes. See [Quantum circuits](#quantum-circuits). |
 
 Both games accept a nonnegative decimal seed (default `0`). Radar layouts repeat every 64 seeds and archery layouts every 65,536.
 
 Leave `HIST` and `STEP` at their defaults and advance `TIME` from 0 to 1000 in the host. Fractional values are supported. The two videos play at 10 fps without sound. If a video file is missing at build time, its command shows the corresponding default display instead.
+
+### Quantum circuits
+
+Each `qc` starts from `|000>` and applies 1–10 gates in order; gate names are lowercase. Qubits `q0`, `q1`, `q2` appear from left to right in bit strings and from top to bottom as circuit wires. Put exactly one ASCII space before each gate, with no trailing space before `;`. The command can be up to 72 characters, excluding `$` and `;` (for example, `qc` followed by ten ` swap01` gates).
+
+Single-qubit gates are `hN`, `xN`, `yN`, `zN` and `sN`, where `N` is `0`, `1` or `2`. Two-qubit gates are `cAB` (controlled X, or CNOT), `czAB` and `swapAB`. The two indices must differ. `cAB` is directional: `A` is the control and `B` is the target, so `c01` and `c10` are different gates. `czAB` and `swapAB` are unchanged when their indices are reversed.
+
+Each nonzero outcome has a probability bar and a relative phase label. The readout `2 X 50%` means that each of two outcomes has probability 50%. Phases are `+`, `−`, `+i` or `−i`, normalized so the first nonzero amplitude is positive. There is no random measurement, arbitrary rotation or T gate. For example, `$qc h0 s0 h0;` produces `000` and `100` with probability 1/2 each and relative phases `+` and `−i`.
+
+The shell reads `qc` directly from the input stream, like `qr`, and validates the whole command before replacing the display. Empty, malformed or overlong circuits return `ERR` and leave the previous display intact. An unfinished command waits for `;`. A valid circuit replaces the previous screen, and later display commands or `cls` replace or clear it as for `qr`. `HIST` replays whole commands, so `$qc h0;qc h0 c01;qc h0 c01 c12;` shows successive circuits at positions 1–3.
 
 ### Glyphs and typesetting
 

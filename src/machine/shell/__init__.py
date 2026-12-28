@@ -287,17 +287,21 @@ def whitespace(sh: ShellImage) -> None:
 
 def first_byte(sh: ShellImage) -> None:
     emit, label, jump = sh.emit, sh.mark, sh.branch
-    # A QR payload can exceed process RAM. Recognize its command before
-    # buffering the rest and let the display read directly from the FIFO.
+    # QR and quantum circuits can exceed RAM. Both devices read the FIFO,
+    # leaving the delimiter for the shell's normal record handling.
     label("first_byte")
     emit("= ")
     jump("T", "leading_space")
     emit("=q")
     jump("|", "read_check")
-    for char in "r ":
-        emit("I=" + char)
-        jump("|", "bad_qr")
+    emit("I=c")
+    jump("T", "quantum")
+    emit("=r")
+    jump("|", "bad_qr")
+    emit("I= ")
+    jump("|", "bad_qr")
     emit(r"\Q")
+    label("stream_result")
     jump("|", "drain")
     emit("I")  # Consume the delimiter and start the command's output row.
     jump("J", "ok")
@@ -312,6 +316,9 @@ def first_byte(sh: ShellImage) -> None:
     emit("}")
     jump("|", "read")
     jump("J", "read_limit")
+    label("quantum")
+    emit(r"\g")
+    jump("J", "stream_result")
 
 
 def image(sh: Image | None = None, bf: Image | None = None) -> dict[int, str]:

@@ -2,13 +2,13 @@
 
 The display is built from glyph substitutions and positioning lookups. The machine stores terminal output, pixels and pending transfers in the shaping buffer; there is no external graphics API. [`framebuffer.py`](../src/display/framebuffer.py) connects these devices to the machine, and [`build.py`](../src/build.py) installs their outlines and positioning tables in both font variants.
 
-All right-hand graphics modes—the 256 × 256 framebuffer, QR code display, enlarged glyph preview, `radar` and `bow` games, and video player—share a single screen slot (`voff` when idle). Switching modes drops the previous mode's payload at a `Framebuffer.service()` boundary before installing the new one. [GPOS](../src/display/gpos.py) installs five `mark` lookups (unpacked pixel rows, packed vertical bars, QR module attachment, terminal cell ink attachment, and inline color bitmap tiles) plus one `calt` lookup that shifts graphics vertically to align with the first prompt in multiline mode.
+All right-hand graphics modes—the 256 × 256 framebuffer, QR code display, quantum circuit display, enlarged glyph preview, `radar` and `bow` games, and video player—share a single screen slot (`voff` when idle). Switching modes drops the previous mode's payload at a `Framebuffer.service()` boundary before installing the new one. [GPOS](../src/display/gpos.py) installs five `mark` lookups (unpacked pixel rows, packed vertical bars, QR module attachment, terminal cell ink attachment, and inline color bitmap tiles) plus one `calt` lookup that shifts graphics vertically to align with the first prompt in multiline mode.
 
 [`llm.py`](../src/display/llm.py) also hooks into the terminal stream: validated `llm` requests are tagged during execution and expanded into generated replies during render, before terminal layout runs. See [Language model implementation](llm.md).
 
 ## Terminal
 
-[`terminal.py`](../src/display/terminal.py) turns the input history and output records into a 48-column, 16-row view when `calt` is enabled. It indexes surviving input and output records from the end of each stream, pairs commands with their replies, and reserves rows for wrapped output and diagnostics. Rows outside the last screenful are clipped. The terminal leaves two columns for the prompt, so a reply wraps after 46 characters. A long QR command has a separate continuation path because its argument is streamed rather than held in the ordinary command buffer.
+[`terminal.py`](../src/display/terminal.py) turns the input history and output records into a 48-column, 16-row view when `calt` is enabled. It indexes surviving input and output records from the end of each stream, pairs commands with their replies, and reserves rows for wrapped output and diagnostics. Rows outside the last screenful are clipped. The terminal leaves two columns for the prompt, so a reply wraps after 46 characters. A long QR or quantum circuit command has a separate continuation path because its argument is streamed rather than held in the ordinary command buffer.
 
 The resulting text is not arranged by inserting actual line breaks. Each visible character becomes a zero-advance ink glyph associated with a cell base. A GPOS mark-to-base lookup attaches the ink at the cell's column and row offset; row spacing is 1,300 font units. One width glyph reserves the terminal's horizontal extent. This also lets debugger views reuse the same cell grid. Without `calt`, the compact display remains on one line.
 
@@ -43,6 +43,14 @@ The [radar](../src/display/games/radar.py) uses the low six bits of the mixed se
 The [player](../src/display/video/__init__.py) provides separate `pixel` and `vector` default displays and `bad-apple` and `naiwa` video clips. At build time it samples each clip on a 128 × 96 canvas. `Clip.pixels` merges matching runs on adjacent rows into rectangles. Vector frames supply quadratic outlines grouped by color. Identical frames share a glyph, with COLR layers for color.
 
 As the host advances `TIME`, GSUB `FeatureVariations` on `rclt` selects a two-level radix group and then a frame glyph within it (`select_frames()` in [`codec.py`](../src/display/video/codec.py)). Only the progress bar uses `gvar`. Debugger replay takes precedence, so changing `HIST` or `STEP` selects the first frame.
+
+## Quantum circuits
+
+At build time, [`quantum.py`](../src/display/quantum.py) starts from the all-zero state and enumerates all 1,080 three-qubit stabilizer states up to global phase. The eight Clifford gate types give 27 distinct operations once their wires are specified. Each operation has one single-substitution table mapping a state ID to its successor.
+
+During execution, the device reads up to ten gates directly from the input FIFO and stages them ahead of the previous screen. Only a complete, valid circuit replaces that screen. At final scanout, GSUB borrows 1,080 glyphs from `transfer11`–`transfer15` to represent the state ID, using just one at a time. After processing a gate, the lookup replaces its glyph with a display glyph, so later replays no longer match the gate.
+
+[`quantum_art.py`](../src/display/quantum_art.py) supplies the 12,800 × 12,800 vector panel. Ten fixed-width columns draw the circuit, with wires across any unused columns. The final state expands into probability bars and relative phase labels without writing to pixel VRAM. See [Quantum circuits](usage.md#quantum-circuits) for syntax and examples.
 
 ## QR codes
 

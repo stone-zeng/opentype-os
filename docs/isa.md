@@ -168,7 +168,7 @@ The writable-program decoder handles these three instructions; the resident ROM 
 
 The disassembler displays this instruction as `VIDEO`. It occupies two bytes. `\!` is a CPU extension: it divides `A` by `PRIVATE` as unsigned integers, writes the quotient to `A` (and leaves the same value in `AUX`), and discards the remainder. Intermediate steps change `F`; callers must not rely on its value afterward. The result for a zero divisor is undefined.
 
-Every other sub-opcode is dispatched to a display device. Its meaning depends on the call site and current device mode. These calls may block, change `F`, or modify graphics state, and they are not part of the processor's core instruction set. The individual sub-opcodes are dispatched by `Framebuffer`, the bitmap editor, QR, game, and video modules.
+Every other sub-opcode is dispatched to a display device. Its meaning depends on the call site and current device mode. These calls may block, change `F`, or modify graphics state, and they are not part of the processor's core instruction set. The individual sub-opcodes are dispatched by `Framebuffer`, the bitmap editor, QR, quantum circuit, game, and video modules.
 
 ## Resident-ROM-only helper instructions
 

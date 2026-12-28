@@ -22,6 +22,7 @@ from src.display.blitter import transfers
 from src.display.games import Games
 from src.display.llm import LanguageModel
 from src.display.qr import QRDisplay
+from src.display.quantum import QuantumDisplay
 from src.display.terminal import Terminal
 from src.display.video import Player
 from src.font import color
@@ -63,6 +64,7 @@ class Framebuffer:
         self.axis = Axis(cpu)
         self.dma = BitmapDMA(cpu, self.axis.level)
         self.qr = QRDisplay(cpu)
+        self.quantum = QuantumDisplay(cpu)
         self.games = Games(cpu)
         self.player = Player(cpu)
         # Blitting finishes before the fill pass. Neither operation keeps
@@ -81,6 +83,7 @@ class Framebuffer:
             self.off,
             self.margin,
             self.qr.start,
+            self.quantum.start,
             self.glyphs.start,
             *self.games.starts,
             *self.player.starts.values(),
@@ -150,7 +153,7 @@ class Framebuffer:
 
     def allocate(self, service: str) -> None:
         """Power up on first VRAM access. Inline text uses only the terminal."""
-        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQbqh!E"]
+        video_ops = [v for n, v in self.cpu.IM.items() if chr(n) not in "JTneQgbqh!E"]
         # Replace a QR image, color preview, game or video with a blank screen on
         # first pixel access. RESET discards the old payload at flush.
         inactive = [v for v in self.screen if v != self.margin]
@@ -460,6 +463,7 @@ class Framebuffer:
             "G": [redraw],
             "J": [erase],
             "Q": self.qr.capture(self),
+            "g": self.quantum.capture(self),
             "h": self.player.instructions(self),
             **self.games.instructions(self),
             "W": [self.glyphs.capture(self, [fetch, self.dma.transpose(), wallpaper])],
@@ -769,6 +773,7 @@ class Framebuffer:
         """All VRAM glyphs, from unopened groups down to individual pixels."""
         return self.cpu.vis(
             self.qr.start,
+            self.quantum.storage,
             self.games.storage,
             self.player.starts,
             self.qr.payload,
@@ -834,6 +839,7 @@ class Framebuffer:
     def scanout(self) -> None:
         """Give every column one pitch of advance, including untouched columns."""
         self.qr.scanout(self)
+        self.quantum.scanout(self)
         self.games.scanout(self)
         self.player.scanout(self)
         space = self.cpu.g("videoMargin", width=1200, internal=False)

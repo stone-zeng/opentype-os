@@ -40,6 +40,7 @@ Other examples to try on separate lines:
 - `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` — draw a heart and copy it across the screen.
 - `$play pixel;` and `$play vector;` show the default pixel and vector displays. `$play bad-apple;` and `$play naiwa;` select the two videos.
 - `$qr https://github.com/stone-zeng/opentype-os;` — display a QR code for this repository.
+- `$qc h0 c01 c12;` — display a three-qubit GHZ circuit and its exact outcomes.
 - `$game radar 42;` — find the treasure with `CURX` and `CURY`.
 - `$game bow 42;` — adjust the range and arc to shoot through the ring and hit the bullseye.
 - `$llm what is opentype os;` — ask the built-in GSUB language model a question (`OS inside font.`).
@@ -56,7 +57,7 @@ Each edit replays the line from the initial state; the caret and copied text sti
 - [Machine](docs/machine.md): execution, instruction dispatch, processes, and storage.
 - [Instruction set reference](docs/isa.md): registers, encoding, operands, branches, and resident-only instructions.
 - [Font](docs/font.md): generated OpenType tables, optimization passes, outlines, and color.
-- [Display](docs/display.md): terminal, graphics, glyph editing, games, video, and QR codes.
+- [Display](docs/display.md): terminal, graphics, glyph editing, games, video, QR codes, and quantum circuits.
 - [Language model](docs/llm.md): pure-GSUB bigram encoder and bilinear subword decoder.
 - [Debugger](docs/debugger.md): replay controls and diagnostic views.
 - [Security](docs/security.md): execution boundaries, spoofing, DoS, and parser risks.

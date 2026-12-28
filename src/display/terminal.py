@@ -206,17 +206,19 @@ class Terminal:
             tag="calt",
         )
 
-        # A streamed QR argument can extend onto a second input row.
+        # Streamed QR and QC arguments can extend onto a second input row.
         # Use the highlighted command letters to distinguish it from text
         # in a normal, RAM-buffered command.
         self.continued = self.cpu.field("tty.continued", [0, *self.inputs])
-        q, r = (self.inks[f"command_{ord(ch)}"] for ch in "qr")
+        q, r, c = (self.inks[f"command_{ord(ch)}"] for ch in "qrc")
         self.cpu.a.add(
             [
-                self.cpu.a.rule(wrap, self.cpu.const(wrap, self.continued[k]), back=[r, q, header])
+                self.cpu.a.rule(
+                    wrap, self.cpu.const(wrap, self.continued[k]), back=[[r, c], q, header]
+                )
                 for k, header in {0: self.live, **self.inputs}.items()
             ],
-            self.cpu.vis(headers, q, r),
+            self.cpu.vis(headers, q, r, c),
             tag="calt",
         )
         # Clip any further input so it cannot overwrite its answer.
@@ -269,7 +271,7 @@ class Terminal:
             command, reply = self.inputs[k], self.outputs[k]
             self.cpu.a.add(
                 [
-                    # A completed QR command has a single OK or ERR reply.
+                    # A completed streamed command has a single OK or ERR reply.
                     self.cpu.chain(
                         [command, self.continued[k], reply],
                         [(2, long_answer), (1, second_row), (0, question[0])],

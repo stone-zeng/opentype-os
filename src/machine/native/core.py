@@ -327,7 +327,7 @@ class MachineBase:
 
     @cached
     def shared_scratch_lanes(self) -> list[GlyphField]:
-        """Byte lanes shared by CPU arithmetic, blit service, and QR scanout.
+        """Byte lanes shared by CPU arithmetic, compiler, blit and display scanout.
 
         Each use restores or consumes its temporary glyphs before the next phase.
         """
