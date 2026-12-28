@@ -78,6 +78,7 @@ def screen(
                     "command_",
                     "number_",
                     "calc_number_",
+                    "punctuation_",
                     "filename_",
                     "write_filename_",
                     "text_",

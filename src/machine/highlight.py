@@ -6,6 +6,7 @@ from fontTools.ttLib.tables.otBase import BaseTable
 
 from src.font.color import Color
 from src.font.ot import Assembler, GlyphSet
+from src.machine.compiler import KEYWORDS, LOAD
 
 
 def highlight_input(
@@ -81,7 +82,7 @@ def highlight_input(
         [a.rule(space, sub({space: gap}), back=[["prompt", separator, gap]])],
         visible=[],
     )
-    command = colored("command", "".join(commands), Color.COMMAND)
+    command = colored("command", "".join(commands + KEYWORDS), Color.COMMAND)
     replace_command = replacement(command)
     a.add(
         [
@@ -125,6 +126,13 @@ def highlight_input(
     write_filename = colored("write_filename", printable, Color.FILENAME)
     text = colored("text", [*printable, " "], Color.TEXT)
 
+    # Only cc has a colored filename in this pass. Mark its source up to the
+    # separator or divider before other commands start using the same forms.
+    source = {c: glyph(f"cc_source_{ord(c)}", c) for c in text}
+    cc_rules = arguments(filename, [after("cc"), [tuple(filename.values())]])
+    cc_rules += arguments(source, [[space, tuple(filename.values())], [tuple(source.values())]])
+    a.add(cc_rules, visible=[])
+
     rules = arguments(
         number,
         [
@@ -150,7 +158,7 @@ def highlight_input(
     rules += arguments(
         write_filename,
         [
-            *[after(word) for word in ("write", "cc", "glyph", "bf", "liga", "salt", "map")],
+            *[after(word) for word in ("write", "glyph", "bf", "liga", "salt", "map")],
             [tuple(write_filename.values())],
         ],
     )
@@ -169,3 +177,43 @@ def highlight_input(
         ],
     )
     a.add(rules, visible=[])
+
+    # Resolve the private source forms last so their display glyphs can be
+    # shared without starting another command's argument rules.
+    def cc_action(forms: dict[str, str]) -> int:
+        return sub({source[c]: name for c, name in forms.items()})
+
+    fallback = (
+        text
+        | {" ": space}
+        | calc_number
+        | colored("number", "=<>!", Color.NUMBER)
+        | colored("punctuation", ",{}", Color.SEPARATOR)
+    )
+    # The left neighbor has already been painted, the right one has not.
+    boundaries = [c for c in source if not (c.isalnum() or c == "_")]
+    back = [[fallback[c] for c in boundaries]]
+    ahead = [[separator, "divider", *(source[c] for c in boundaries)]]
+    quote = source["'"]
+    quoted = cc_action(text)
+    keyword = cc_action(command)
+    a.add(
+        [
+            chain(
+                [quote, [name for name in source.values() if name != quote], quote],
+                [(i, quoted) for i in range(3)],
+            ),
+            *[
+                chain(
+                    [source[c] for c in word],
+                    [(i, keyword) for i in range(len(word))],
+                    back=back,
+                    ahead=ahead,
+                )
+                for word in KEYWORDS
+            ],
+            a.rule([source[c] for c in LOAD], cc_action(filename), back=back, ahead=ahead),
+            a.rule(source.values(), cc_action(fallback)),
+        ],
+        visible=[],
+    )

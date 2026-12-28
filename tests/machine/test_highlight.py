@@ -8,6 +8,7 @@ from src.machine.highlight import highlight_input
 from src.machine.isa import BASE, addr
 from src.machine.shell import assemble
 from tests.support.fonts import GSUBFont, Machine, color_layers, glyph_run
+from tests.support.terminal import screen
 
 shell = assemble()
 MULTIPLY = addr(BASE + shell.labels["multiply"])
@@ -132,7 +133,64 @@ def shaped(text: str, machine: Machine) -> list[tuple[str, int]]:
         ),
         (
             "$cc p hex 6*7;",
-            [("cc", 1), (" ", None), ("p", 3), (" ", None), ("hex 6*7", 4), (";", 0)],
+            [
+                ("cc", 1),
+                (" ", None),
+                ("p", 3),
+                (" ", None),
+                ("hex", 1),
+                (" ", None),
+                ("6*7", 2),
+                (";", 0),
+            ],
+        ),
+        (
+            "$cc hex px x a b",
+            [
+                ("cc", 1),
+                (" ", None),
+                ("hex", 3),
+                (" ", None),
+                ("px", 1),
+                (" ", None),
+                ("x", 3),
+                (" ", None),
+                ("a", 3),
+                (" ", None),
+                ("b", 3),
+            ],
+        ),
+        (
+            "$cc p a='A',do{out a,a++}while a<'F';run p;",
+            [
+                ("cc", 1),
+                (" ", None),
+                ("p", 3),
+                (" ", None),
+                ("a", 3),
+                ("=", 2),
+                ("'A'", 4),
+                (",", 0),
+                ("do", 1),
+                ("{", 0),
+                ("out", 1),
+                (" ", None),
+                ("a", 3),
+                (",", 0),
+                ("a", 3),
+                ("++", 2),
+                ("}", 0),
+                ("while", 1),
+                (" ", None),
+                ("a", 3),
+                ("<", 2),
+                ("'F'", 4),
+                (";", 0),
+                ("run", 1),
+                (" ", None),
+                ("p", 3),
+                (";", 0),
+            ],
         ),
         (
             "$write f hi there;cat f;",
@@ -174,7 +232,9 @@ def shaped(text: str, machine: Machine) -> list[tuple[str, int]]:
         ),
     ],
 )
-def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]], machine: Machine):
+def test_input_roles_and_outlines(
+    text: str, runs: list[tuple[str, int | None]], machine: Machine
+) -> None:
     color_font = machine[1]
     glyphs = shaped(text, machine)
     names = [name for name, _ in glyphs]
@@ -188,9 +248,17 @@ def test_input_roles_and_outlines(text: str, runs: list[tuple[str, int | None]],
         assert advance == 600
         layers = colr.get(name)
         assert (layers[0].colorID if layers else None) == role
-        if role != 1:
-            original = "literal" + str(ord(char) if char != ";" else 0)
-            assert glyf[name].getCoordinates(glyf) == glyf[original].getCoordinates(glyf)
+        original = (
+            f"command_{ord(char)}"
+            if role == Color.COMMAND
+            else "literal" + str(ord(char) if char != ";" else 0)
+        )
+        assert glyf[name].getCoordinates(glyf) == glyf[original].getCoordinates(glyf)
+
+
+def test_cc_terminal_cells(machine: Machine) -> None:
+    rows, _ = screen(machine, "$cc p x=4,if x!=0{hex x/2};run p;")
+    assert rows == ["$ cc p x=4,if x!=0{hex x/2}", "> OK", "$ run p", "> 00000002", "$"]
 
 
 @pytest.mark.parametrize(
@@ -332,6 +400,51 @@ def highlighter() -> tuple[GSUBFont, dict[str, Color]]:
 
     highlight_input(assembler, colors, glyph, "separator")
     return GSUBFont(assembler, cmap), colors
+
+
+@pytest.mark.parametrize(
+    ("token", "role"),
+    [
+        *(
+            (word, Color.COMMAND)
+            for word in ("hex", "out", "nl", "send", "recv", "px", "if", "while", "do")
+        ),
+        *((name, Color.FILENAME) for name in "xab"),
+        ("0123456789+=++-=--*=!=<>/", Color.NUMBER),
+        (",{}", Color.SEPARATOR),
+        *((f"'{char}'", Color.TEXT) for char in "Axab0+,{} "),
+        *(
+            (word, Color.TEXT)
+            for word in ("hexx", "apx", "output", "undo", "_if", "x_", "ab", "xyz", "?")
+        ),
+    ],
+)
+def test_cc_source_token(
+    highlighter: tuple[GSUBFont, dict[str, Color]], token: str, role: Color
+) -> None:
+    font, colors = highlighter
+    prefix = "$cc prog   "
+    glyphs, _ = font.shape_text(f"{prefix}{token},x;")
+    assert [colors.get(g) for g in glyphs[len(prefix) : -1]] == [
+        *([role] * len(token)),
+        Color.SEPARATOR,
+        Color.FILENAME,
+    ]
+
+
+@pytest.mark.parametrize("command", ["write p", "bf p", "echo"])
+def test_cc_tokens_stay_in_source(
+    highlighter: tuple[GSUBFont, dict[str, Color]], command: str
+) -> None:
+    font, colors = highlighter
+    prefix = f"$cc p hex x;{command} "
+    payload = "px a+=1,if x!=0{out 'b'}"
+    glyphs, _ = font.shape_text(f"{prefix}{payload};calc 1+2!=x;")
+    start = len(prefix)
+    assert [colors.get(g) for g in glyphs[start : start + len(payload)]] == [Color.TEXT] * len(
+        payload
+    )
+    assert [colors.get(g) for g in glyphs[-7:-1]] == [Color.NUMBER] * 3 + [None] * 3
 
 
 @pytest.mark.parametrize("expression", ["3 * 2", "12 + -3", "+12 - 3", "-7 / 2"])
