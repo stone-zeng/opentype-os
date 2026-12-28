@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING
 
+from src.display.browser.routes import PAGES, route
 from src.font.color import Color
 from src.font.outlines import ADVANCE
 
@@ -19,7 +20,6 @@ STATUS = {
     404: ("Not Found", Color.ERROR),
     418: ("I'm a teapot", Color.NUMBER),
 }
-PAGES = {"file": 200, "bad": 400, "forbidden": 403, "missing": 404}
 
 
 class Browser:
@@ -156,7 +156,7 @@ class Browser:
         choose = c.action(
             [
                 c.chain([pc, c.A[ord(ch)], video.screen], [(2, stage_screen(self.results[page]))])
-                for ch, page in (("/", "forbidden"), ("z", "missing"))
+                for ch, page in (("/", "directory"), ("z", "absent"))
             ]
             + [c.chain([pc, c.A[0], video.screen], [(2, stage_screen(self.results["file"]))])],
             [c.A, video.screen],
@@ -174,16 +174,7 @@ class Browser:
     def flush(self, video: Framebuffer) -> None:
         c = video.cpu
         request, file = (c.rom_pc[c.shell.labels[k]] for k in ("chrome_request", "chrome_result"))
-        c.a.add([c.apply(request, self.finish, [self.request])], c.vis(request, self.request))
-        c.a.add(
-            [
-                c.a.rule(
-                    self.request, c.const(self.request, self.results["bad"]), ahead=[self.end]
-                ),
-                c.a.rule(self.request, c.const(self.request, self.results["missing"])),
-            ]
-        )
-        c.multi({g: [self.data[n]] for n, g in self.fresh.items()} | {self.end: []})
+        route(self, video)
         # T belongs to this process. The shell can drain an oversized
         # request and consume its terminator before emitting the token. Match
         # the exact service PCs to avoid searching for a page on every tick.
@@ -196,10 +187,9 @@ class Browser:
                     ahead=[[self.results[k] for k, value in PAGES.items() if value == code]],
                 )
                 for i, code in enumerate(STATUS)
-                if code in PAGES.values()
             ],
             c.vis(request, file, t, self.results.values()),
         )
 
     def publish(self) -> dict[str, list[str]]:
-        return {v: [self.start, self.pages[k]] for k, v in self.results.items()}
+        return {self.end: []} | {v: [self.start, self.pages[k]] for k, v in self.results.items()}

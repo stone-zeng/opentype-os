@@ -37,3 +37,48 @@ def test_stream_limit_and_following_command(machine: Machine, size: int, status:
     rows = ["$ " + command[:46], "  " + command[46:92], "  " + command[92:]]
     assert screen(machine, "$" + command)[0] == rows
     assert screen(machine, f"${command};pwd;")[0] == [*rows, "> " + status, "$ pwd", "> /", "$"]
+
+
+@pytest.mark.parametrize(
+    "target, response",
+    [
+        ("google.com", "200 OK"),
+        ("HTTPS://WWW.GitHub.com/Stone-Zeng/OpenType-OS/", "200 OK"),
+        ("www.WIKI.ORG/", "200 OK"),
+        ("chat.deepseek.com", "200 OK"),
+        ("youtu.be", "200 OK"),
+        ("about:os", "200 OK"),
+        ("<p>Hello</p>", "200 OK"),
+        ("html:Test", "200 OK"),
+        ("data:text/html,Test", "200 OK"),
+        ("twitter.com", "301 Moved Permanently"),
+        ("chat.openai.com", "302 Found"),
+        ("openai.com", "302 Found"),
+        ("http://google.com", "302 Found"),
+        ("", "400 Bad Request"),
+        ("ftp://example.com", "400 Bad Request"),
+        ("admin", "403 Forbidden"),
+        ("github.com/admin", "403 Forbidden"),
+        ("google.com.evil", "404 Not Found"),
+        ("notgoogle.com", "404 Not Found"),
+        ("https://x.com/no:such", "404 Not Found"),
+        ("about:unknown", "404 Not Found"),
+        ("google.com/teapot", "418 I'm a teapot"),
+        ("teapot", "418 I'm a teapot"),
+    ],
+)
+def test_response(machine: Machine, target: str, response: str):
+    assert screen(machine, f"$chrome {target};")[0][-2:] == ["> " + response, "$"]
+
+
+def test_independent_responses(machine: Machine):
+    text = "$chrome google.com;chrome http://github.com;chrome nope.xyz;"
+    assert screen(machine, text)[0] == [
+        "$ chrome google.com",
+        "> 200 OK",
+        "$ chrome http://github.com",
+        "> 302 Found",
+        "$ chrome nope.xyz",
+        "> 404 Not Found",
+        "$",
+    ]

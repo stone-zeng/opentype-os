@@ -299,7 +299,19 @@ class Framebuffer:
             [self.cpu.chain([self.cpu.pc_all], [(0, dispatch)], back=[service])],
             self.cpu.vis(service, self.cpu.pc_all),
         )
-        self.qr.flush(self.cpu)
+        # Both streams can outgrow a single context. Only one has a live
+        # cursor at a time, so share the second pass across all service ticks.
+        self.cpu.a.add(
+            [
+                self.cpu.apply(
+                    self.cpu.rom_pc[self.cpu.shell.labels["chrome_request"]],
+                    self.browser.finish,
+                    [self.browser.request],
+                ),
+                self.cpu.apply(self.cpu.pc_all, self.qr.finish, [self.qr.cursor]),
+            ],
+            self.cpu.vis(self.cpu.pc_all, self.qr.cursor, self.browser.request),
+        )
         self.browser.flush(self)
         blit_flush()
         self.flush()

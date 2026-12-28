@@ -94,9 +94,6 @@ class QRDisplay:
         )
         return [check, commit]
 
-    def flush(self, c: NativeMachine) -> None:
-        c.a.add([c.apply(c.pc_all, self.finish, [self.cursor])], c.vis(c.pc_all, self.cursor))
-
     def publish(self) -> dict[str, list[str]]:
         return {self.pending: [self.start]} | {v: [self.payload[k]] for k, v in self.fresh.items()}
 
