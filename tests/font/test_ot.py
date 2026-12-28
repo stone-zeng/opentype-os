@@ -75,6 +75,23 @@ def test_compact_keeps_mappings_local():
     assert shape(assembler, "ABCD") == ["B", "B", "D", "Z"]
 
 
+def test_compact_partial_actions_preserve_misses():
+    assembler = Assembler()
+    first = assembler.single({"A": "Z"})
+    second = assembler.single({"C": "A"})
+    conflict = assembler.single({"D": "Z"})
+    assembler.add(
+        [
+            assembler.rule(["A", "B"], first),
+            assembler.rule(["C", "D"], second),
+        ]
+    )
+    assembler.add([assembler.rule("D", conflict, ahead=["Z"])])
+    assert shape(assembler, "ABCD DZ") == ["Z", "B", "A", "D", "space", "Z", "Z"]
+    # The first two actions share a bin. Its second caller must still miss D.
+    assert len(assembler.lookups) == 4
+
+
 def test_compact_keeps_action_scope():
     assembler = Assembler()
     assembler.replay(assembler.single({"A": "B"}))
@@ -165,6 +182,23 @@ def test_lookup_head_omits_last_record():
     assert lookup_head_bytes(3, [8, 20, 10]) == 36
     assert lookup_head_bytes(3, [8, 20, 50]) == 36
     assert lookup_head_bytes(0, []) == 2
+
+
+def test_shared_extension_header_and_record_order():
+    assembler = Assembler()
+    action = assembler.single({"B": "Z"})
+    rule = assembler.rule("B", action, ahead=["A"])
+    assembler.add([rule], visible=["A", "B"])
+    assembler.add([rule])
+    with make_test_font() as font:
+        assembler.install(font)
+        data = font.getTableData("GSUB")
+    base = unpack_from(">H", data, 8)[0]
+    _, filtered, plain = unpack_from(">3H", data, base + 2)
+    assert plain < filtered  # Extra MarkFilteringSet puts the larger record last.
+    headers = [p + unpack_from(">H", data, base + p + 6)[0] for p in (filtered, plain)]
+    assert headers[0] == headers[1] >= filtered + 10
+    assert unpack_from(">HH", data, base + headers[0]) == (1, 6)
 
 
 def test_cap_counts_records_name_array(tmp_path: Path):

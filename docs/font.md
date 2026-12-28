@@ -15,11 +15,11 @@ GDEF classifies internal state glyphs as marks (`GlyphClassDef = 3`) and assigns
 Before writing the table, `Assembler.install()` runs four passes to fit inside OpenType's 16-bit offset limits and HarfBuzz's validation bounds:
 
 1. **`prune_lookups()`**: Drops unreachable lookups and canonicalizes identical nested `SingleSubst`, `MultipleSubst`, and Format 3 `ChainContextSubst` lookups (run before and after compaction).
-2. **`compact()`**: Bin-packs compatible scoped nested `SingleSubst` and `MultipleSubst` lookups whenever static analysis proves every caller supplies keys within the lookup's domain, staying within the 16-bit subtable payload budget.
+2. **`compact()`** merges compatible nested `SingleSubst` and `MultipleSubst` actions within the 16-bit payload limit. It tracks which input glyphs must remain unmapped for every caller. Actions with unknown inputs stay separate.
 3. **`pack_classes()`**: Splits Format 3 contextual lookups at coverage-overlap boundaries and merges disjoint runs into Format 2 class-based `ChainContextSubst` subtables.
 4. **`_share_replays()`**: Wraps multi-subtable lookups replayed three or more times in a single-subtable dispatcher so total referenced subtables stay below HarfBuzz's 16,384 limit.
 
-During serialization, [`PackedLookupList`](../src/font/packing.py) deduplicates identical lookup records, places the largest records first to minimize head size, interleaves 8-byte `ExtensionSubst` headers inside the first 64 KiB `Offset16` window, and packs shared subtable bodies through `ExtensionBodies` using 32-bit offsets (grouping bodies into 64 KiB batches so fontTools interns shared `Coverage`, `ClassDef`, and sequence tables).
+During serialization, [`PackedLookupList`](../src/font/packing.py) deduplicates lookup records and orders them by increasing size. Only the start of the last record must fit in the first 64 KiB. Private 8-byte `ExtensionSubst` headers fill spare space between records. Shared headers follow all their owners, in first-use order. They address bodies with 32-bit offsets. `ExtensionBodies` batches these bodies in 64 KiB groups so fontTools can reuse coverage, class and sequence tables.
 
 Run `uv run python -m src.font.packing` to inspect glyph, `post` v2 name, ROM, GSUB size, lookup-head, extension-offset, and subtable-reference capacity.
 

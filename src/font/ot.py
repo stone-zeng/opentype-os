@@ -137,9 +137,9 @@ class Assembler:
     def compact(self) -> None:
         """Share scoped nested substitutions to fit 16-bit offsets.
 
-        A nested action can share other keys only when every caller
-        supplies one of its own keys. A previous write to the subject,
-        an earlier non-single action, or a partial mapping invalidates that proof.
+        A partial mapping must still miss every unmapped glyph its callers
+        can supply. Keep those keys out of the entire bin. An unknown
+        subject after an earlier action still rules out sharing.
         """
         direct = {id(self.lookups[k]) for ls in self.features.values() for k in ls}
         eligible = {
@@ -152,6 +152,7 @@ class Assembler:
         }
         local_cache: dict[int, bool] = {}
         visiting: set[int] = set()
+        misses: dict[int, set[str]] = defaultdict(set)
 
         def _is_local_1to1(k: int) -> bool:
             if k in local_cache:
@@ -184,7 +185,11 @@ class Assembler:
             local_cache[k] = result
             return result
 
+        seen = set()
         for lookup in self.lookups:
+            if id(lookup) in seen:
+                continue
+            seen.add(id(lookup))
             for st in lookup.SubTable:
                 rule = st.ExtSubTable
                 records = getattr(rule, "SubstLookupRecord", [])
@@ -193,12 +198,11 @@ class Assembler:
                 possible: list[set[str] | None] = [set(cov.glyphs) for cov in rule.InputCoverage]
                 for action in records:
                     pos, k = action.SequenceIndex, action.LookupListIndex
-                    if k in eligible and (
-                        pos >= len(possible)
-                        or possible[pos] is None
-                        or not possible[pos] <= eligible[k].keys()
-                    ):
-                        del eligible[k]
+                    if k in eligible:
+                        if pos >= len(possible) or possible[pos] is None:
+                            del eligible[k]
+                        elif not possible[pos] <= eligible[k].keys():
+                            misses[k].update(possible[pos] - eligible[k].keys())
                     target = self.lookups[k]
                     if (
                         not target.LookupFlag
@@ -222,8 +226,8 @@ class Assembler:
             return sum(6 + 2 * len(seq) for seq in mapping.values())
 
         retained, index = [], {}
-        bins: dict[type, list[tuple[int, dict[str, Any], int]]] = defaultdict(list)
         for kind in (ot.SingleSubst, ot.MultipleSubst):
+            bins: list[tuple[int, dict[str, Any], int, set[str]]] = []
             items = [
                 (old, eligible[old])
                 for old in eligible
@@ -231,19 +235,29 @@ class Assembler:
             ]
             for old, mapping in sorted(items, key=lambda item: (-len(item[1]), item[0])):
                 mapping_size = size(kind, mapping)
-                for bin_no, (retained_idx, bin_mapping, bin_size) in enumerate(bins[kind]):
+                for bin_no, (retained_idx, bin_mapping, bin_size, excluded) in enumerate(bins):
+                    if not mapping.keys().isdisjoint(excluded) or not bin_mapping.keys().isdisjoint(
+                        misses[old]
+                    ):
+                        continue
                     if all(g not in bin_mapping or bin_mapping[g] == v for g, v in mapping.items()):
                         added = {g: v for g, v in mapping.items() if g not in bin_mapping}
                         added_size = size(kind, added)
                         if bin_size + added_size <= _SUBTABLE_PAYLOAD_LIMIT:
                             bin_mapping.update(added)
-                            bins[kind][bin_no] = (retained_idx, bin_mapping, bin_size + added_size)
+                            excluded.update(misses[old])
+                            bins[bin_no] = (
+                                retained_idx,
+                                bin_mapping,
+                                bin_size + added_size,
+                                excluded,
+                            )
                             index[old] = retained_idx
                             break
                 else:
                     retained_idx = len(retained)
                     retained.append(self.lookups[old])
-                    bins[kind].append((retained_idx, mapping, mapping_size))
+                    bins.append((retained_idx, mapping, mapping_size, misses[old]))
                     index[old] = retained_idx
         for old, lookup in enumerate(self.lookups):
             if old not in index:

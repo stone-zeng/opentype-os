@@ -21,18 +21,14 @@ def video_and_characters(sh: ShellImage) -> None:
     jump("J", "ok")
     label("video_xy")
     for target in (r"\X", "w"):
-        emit("= ")
-        jump("|", "error")
-        jump("&", "number")
+        jump("&", "draw_number")
         emit(target + ",")
     emit("`")
     jump("|", "video_color")
     emit(r"v\Y\R")
     jump("J", "decimal")
     label("video_color")
-    emit("= ")
-    jump("|", "error")
-    jump("&", "number")
+    jump("&", "draw_number")
     emit("W")
     jump("&", "require_end")
     emit(r"v\YR\P")
@@ -104,12 +100,6 @@ def video_and_characters(sh: ShellImage) -> None:
     jump("&", "next_operand")
     jump("|", "chr_next")
     jump("J", "newline")
-
-    # Tail-call the decimal parser to keep the caller's return address.
-    label("draw_number")
-    emit("= ")
-    jump("|", "error")
-    jump("J", "number")
 
 
 def shapes(sh: ShellImage) -> None:

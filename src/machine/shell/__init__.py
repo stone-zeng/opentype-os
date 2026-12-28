@@ -194,7 +194,7 @@ def command_loop(sh: ShellImage) -> None:
         jump("|", fallback)
         for c in reversed(letters):
             label("prefix_" + prefix + c)
-            emit("},")
+            emit("9")  # NEXT LOAD advances Y and reads the next command byte.
             dispatch(prefix + c)
 
     dispatch("")
@@ -339,8 +339,7 @@ def arithmetic(sh: ShellImage) -> None:
 
     # Evaluate a signed binary integer expression.
     label("calc")
-    expect(" ")
-    jump("&", "number")
+    jump("&", "draw_number")
     emit("w,")
     expect(" ")
     emit("},")
@@ -356,8 +355,7 @@ def arithmetic(sh: ShellImage) -> None:
     # The number parser uses T and B, so save the operator's RAM address
     # in S and reread it after validating the second operand.
     emit("Y},")
-    expect(" ")
-    jump("&", "number")
+    jump("&", "draw_number")
     emit("W")
     jump("&", "require_end")
     emit("y,=+")
@@ -417,6 +415,11 @@ def arithmetic(sh: ShellImage) -> None:
 def number_parser(sh: ShellImage) -> None:
     """Emit the shared signed decimal parser."""
     emit, label, jump = sh.emit, sh.mark, sh.branch
+
+    # Validate the delimiter before falling through to the decimal parser.
+    label("draw_number")
+    emit("= ")
+    jump("|", "error")
 
     # Consume at least one digit after an optional sign. The caller checks
     # the byte at Y when this routine returns. B holds the sign bit.

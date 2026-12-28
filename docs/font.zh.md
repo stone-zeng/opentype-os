@@ -15,11 +15,11 @@ GDEF 把内部状态字符形归为标记（`GlyphClassDef = 3`），并用 `Mar
 写入表数据前，`Assembler.install()` 依次执行四个优化阶段，以满足 OpenType 16 位偏移和 HarfBuzz 校验约束：
 
 1. **`prune_lookups()`**：删除不可达的查找表，并把内容相同的嵌套 `SingleSubst`、`MultipleSubst` 和格式 3 `ChainContextSubst` 查找表合并成一条记录（压缩前后各执行一次）。
-2. **`compact()`**：当静态分析证明所有调用方传入的字符形都落在目标查找表的定义域内时，把兼容的嵌套 `SingleSubst` 与 `MultipleSubst` 装箱合并，同时保持在 16 位子表载荷上限内。
+2. **`compact()`** 在 16 位子表载荷上限内合并兼容的嵌套 `SingleSubst` 和 `MultipleSubst` 操作。它记录每个调用方需要保持未映射的输入字符形，遇到输入不确定的操作则保留独立记录。
 3. **`pack_classes()`**：按覆盖集重叠边界切分格式 3 上下文查找表，将互不相交的规则段合并为格式 2 类子表 `ChainContextSubst`。
 4. **`_share_replays()`**：为重复出现三次以上的多子表查找表套一层单子表分派器，把总子表引用数控制在 HarfBuzz 的 16,384 上限以内。
 
-序列化时，[`PackedLookupList`](../src/font/packing.py) 会去掉重复的查找表记录，并按子表数量从多到少排列，以压缩头部占用。它把 8 字节的 `ExtensionSubst` 头尽量交错放进前 64 KiB 的 `Offset16` 窗口，子表体则通过 `ExtensionBodies` 用 32 位偏移引用；子表体按 64 KiB 分批，好让 fontTools 在同一批内复用 `Coverage`、`ClassDef` 和序列子表。
+序列化时，[`PackedLookupList`](../src/font/packing.py) 去掉重复记录，按记录大小升序排列，最后一条记录只需起点落在前 64 KiB 内。独用的 8 字节 `ExtensionSubst` 头填入记录间的空余空间，共用的头按首次引用顺序排在所有记录之后。扩展头用 32 位偏移指向子表体。`ExtensionBodies` 按 64 KiB 分批编码，让 fontTools 在同一批内复用覆盖表、类定义表和序列表。
 
 运行 `uv run python -m src.font.packing`，可以查看字符形、`post` v2 名称、ROM、GSUB 体积、查找表头部、扩展偏移和子表引用数的当前余量。
 

@@ -104,9 +104,10 @@ class PackedLookupList(ot.LookupList):
             entries.append(keys[id(lookup)])
         bodies.flush()
 
-        # Place large records first so that the last lookup is cheap to
-        # address, even when the remaining headers fill the second 64 KiB.
-        unique = sorted(dict.fromkeys(entries), key=lambda k: -len(k[2]))
+        # Only the start of the last record needs to fit in the first
+        # window. Put the largest record there, and keep the long runs of
+        # extension headers close to their multi-subtable owners.
+        unique = sorted(dict.fromkeys(entries), key=lambda k: len(k[2]) + (k[1] is not None))
         head = bytearray(2 + 2 * len(entries))
         record_lengths = [
             6 + 2 * len(subtables) + 2 * (filt is not None) for _, filt, subtables in unique
@@ -116,7 +117,8 @@ class PackedLookupList(ot.LookupList):
             raise ValueError("Too many GSUB lookup records for Offset16")
         positions = {}
         headers = []
-        pending = []
+        pending = {}
+        uses = Counter(sub for _, _, subtables in unique for sub in subtables)
         for key in unique:
             flags, filt, subtables = key
             pos = positions[key] = len(head)
@@ -125,14 +127,17 @@ class PackedLookupList(ot.LookupList):
             if filt is not None:
                 head.extend(pack(">H", filt))
             for i, sub in enumerate(subtables):
-                if room >= 8:
+                # Offset16 is unsigned. A header shared by several lookups
+                # must follow the last of them. Spend spare space on private
+                # headers and queue the rest in first-reference order.
+                if room >= 8 and uses[sub] == 1:
                     headers.append((pos, i, sub, len(head)))
                     head.extend(bytes(8))
                     room -= 8
                 else:
-                    pending.append((pos, i, sub))
-        for pos, i, sub in pending:
-            headers.append((pos, i, sub, len(head)))
+                    pending.setdefault(sub, []).append((pos, i))
+        for sub, refs in pending.items():
+            headers.extend((pos, i, sub, len(head)) for pos, i in refs)
             head.extend(bytes(8))
 
         pack_into(
