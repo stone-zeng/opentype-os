@@ -103,10 +103,10 @@ def tokenize(video: Framebuffer) -> dict[str, str]:
     )
     c.multi({skip: [], single: [], double: []})
 
-    tags = {
-        k: c.g("web.tag." + k)
-        for k in (*BLOCK, *INLINE_STYLES, *VOID, "blockEnd", "inlineEnd", "codeEnd", "buttonEnd")
-    }
+    # Tag tokens only live between this lookup and Layout.flow. Keep them
+    # separate from the tag spelling in lane 3 and styled text in lanes 5–6.
+    kinds = (*BLOCK, *INLINE_STYLES, *VOID, "blockEnd", "inlineEnd", "codeEnd", "buttonEnd")
+    tags = {key: video.transfer[4][i] for i, key in enumerate(kinds)}
     matches = {}
     for key in (*BLOCK, *INLINE_STYLES, *VOID, "div", "strong"):
         kind = {"div": "p", "strong": "b"}.get(key, key)

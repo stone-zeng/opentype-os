@@ -107,7 +107,7 @@ Both font variants expose five `fvar`/`STAT` axes, split across two OpenType mec
 
 The compiler shares glyphs and lookup records to fit the machine and its devices within OpenType and HarfBuzz limits.
 
-- **65,535 glyph limit & `post` v2 name limit**: The font contains 59,719 glyphs. Subsystems share temporary fields at different stages. `NativeMachine.shared_scratch_lanes()` provides 16 × 256 byte lanes shared by CPU arithmetic, the compiler, blitter snapshots, digit recognition, QR encoding, quantum simulation, browser routing and HTML layout. Framebuffer row addressing reuses `ram_bus`. The debugger reuses the terminal's 48 × 16 cell grid.
+- **65,535 glyph limit & `post` v2 name limit**: The font contains 59,722 glyphs. Subsystems share temporary fields at different stages. `NativeMachine.shared_scratch_lanes()` provides 16 × 256 byte lanes shared by CPU arithmetic, the compiler, blitter snapshots, digit recognition, QR encoding, quantum simulation, browser routing and HTML layout. Framebuffer row addressing reuses `ram_bus`. The debugger reuses the terminal's 48 × 16 cell grid.
 - **16-bit GSUB offsets**: OpenType `LookupList` and `Lookup` tables use 16-bit offsets. [`Assembler`](../src/font/ot.py) compacts compatible nested substitutions and converts Format 3 contextual rules into Format 2 class-based subtables. [`PackedLookupList`](../src/font/packing.py) shares identical records and 8-byte extension headers. Each header fits within 65,535 bytes of its owners and addresses a shared body via a 32-bit offset.
 - **HarfBuzz 16,384 subtable-reference limit**: Replaying lookups increases referenced subtables even when bytes are shared. `_share_replays()` wraps repeated multi-subtable lookups in a single-subtable dispatcher so the build stays below 16,384 referenced subtables.
 - **ROM capacity**: Resident `sh` and `bf` images share 2,991 bytes of usable ROM (with [`isa.py`](../src/machine/isa.py) packing frequent shell branches into 1-byte vectors and 2-byte indexed jumps).
@@ -120,15 +120,15 @@ Measurements below reflect the full build (including the embedded language model
 
 | Subsystem | Metric | Current value | Limit / notes |
 | --- | --- | --- | --- |
-| **Font artifacts** | Monochrome TTF / WOFF2 | 31.8 MiB / 4.06 MiB | `build/opentype-os.{ttf,woff2}` (Brotli quality 6) |
-| | Color TTF / WOFF2 | 32.0 MiB / 4.13 MiB | `build/opentype-os-colr.{ttf,woff2}` (+ `COLR`/`CPAL`) |
-| | Glyph count | 59,719 | 65,535 max (5,816 remaining; 5,563 `post` v2 name slots left) |
+| **Font artifacts** | Monochrome TTF / WOFF2 | 31.9 MiB / 4.06 MiB | `build/opentype-os.{ttf,woff2}` (Brotli quality 6) |
+| | Color TTF / WOFF2 | 32.1 MiB / 4.13 MiB | `build/opentype-os-colr.{ttf,woff2}` (+ `COLR`/`CPAL`) |
+| | Glyph count | 59,722 | 65,535 max (5,813 remaining; 5,560 `post` v2 name slots left) |
 | | `GSUB` table size | 8.15 MiB | 9,709 lookup indices sharing 3,841 physical records |
 | | `GSUB` referenced subtables | 15,468 | < 16,384 (HarfBuzz limit) |
 | | `GSUB` `LookupList` head / max `Offset16` | 62,504 B / 60,906 B | 65,534 B / 65,535 B |
 | | `GSUB` `FeatureVariations` | 4,511 records | Drives `rvrn` (`HIST`, `STEP`) and `rclt` (`TIME`) |
 | | `GDEF` / `GPOS` | 1,359 `MarkGlyphSets` / 262 lookups | `GPOS`: 38.9 KiB (6 `mark` + 1 `calt` top-level lookups) |
-| | `glyf` / `gvar` / `COLR` | 5.79 MiB / 16.5 MiB / 185 KiB | `COLR` v0/v1 + 2 `CPAL` palettes in color variant |
+| | `glyf` / `gvar` / `COLR` | 5.81 MiB / 16.5 MiB / 185 KiB | `COLR` v0/v1 + 2 `CPAL` palettes in color variant |
 | | Variation axes (`fvar` / `STAT`) | 5 axes | `HIST` (0–33), `STEP` (0–65), `CURX`/`CURY` (0–255), `TIME` (0–1000) |
 | **Virtual machine** | Word width & registers | 32-bit wrapping (`azjk`) | Private word (`rhil`), auxiliary word (`aux0`–`aux3`), 16 × 256 shared scratch lanes |
 | | Processes & RAM | 2 contexts × 40 B RAM | Private registers and 8 × 8 glyph draft per process |

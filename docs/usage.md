@@ -196,9 +196,11 @@ Use one space after `chrome`. The target can contain up to 96 printable ASCII ch
 
 Type `$chrome x.com;` to see the first sentence of the [original post](https://x.com/xiangdong_zeng/status/2136542240889774455) on the X timeline. Use `$chrome https://x.com/xiangdong_zeng/status/2136542240889774455;` to read the opening paragraph. Both pages show the same fixed engagement counts and a static video card.
 
+Both `$chrome thetype.com;` and `$chrome https://www.thetype.com/typechat/;` open The Type’s TypeChat page. The title, duration and play button for episode 297 are static.
+
 | Response | Targets |
 | --- | --- |
-| `200 OK` | `google.com`, `github.com`, `github.com/stone-zeng/opentype-os`, `wikipedia.org` (`wiki.org`), `example.com`, `deepseek.com` (`chat.deepseek.com`), `youtube.com` (`youtu.be`), `x.com`, `chatgpt.com` and `anyway.fm`. Also the three system pages, inline HTML and existing files. |
+| `200 OK` | `google.com`, `github.com`, `github.com/stone-zeng/opentype-os`, `wikipedia.org` (`wiki.org`), `example.com`, `deepseek.com` (`chat.deepseek.com`), `youtube.com` (`youtu.be`), `x.com`, `chatgpt.com`, `anyway.fm`, `thetype.com` and `thetype.com/typechat/`. Also the three system pages, inline HTML and existing files. |
 | `301 Moved Permanently` | `twitter.com` points to `https://x.com`. |
 | `302 Found` | `http://` on a preset site points to HTTPS. `openai.com` and `chat.openai.com` point to `https://chatgpt.com`. The card shows the destination without following it. |
 | `400 Bad Request` | Empty or overlong target, or an unsupported scheme such as `ftp://`. |

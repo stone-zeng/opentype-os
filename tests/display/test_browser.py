@@ -91,6 +91,8 @@ def test_stream_limit_and_following_command(machine: Machine, size: int, status:
         ("github.com/admin", "403 Forbidden"),
         ("google.com.evil", "404 Not Found"),
         ("https://anyway.fm.evil", "404 Not Found"),
+        ("thetype.com/typechat/ep-297/", "404 Not Found"),
+        ("thetype.com/typechatx", "404 Not Found"),
         ("x.com/xiangdong_zeng/status/2136542240889774456", "404 Not Found"),
         ("x.com/xiangdong_zeng/status/2136542240889774455/extra", "404 Not Found"),
         ("http://google.com.evil", "404 Not Found"),
@@ -140,6 +142,8 @@ def test_response(machine: Machine, target: str, response: str):
         ("x.com/xiangdong_zeng/status/2136542240889774455", "XPost"),
         ("chatgpt.com", "ChatGPT"),
         ("anyway.fm", "Anyway.FM"),
+        ("thetype.com", "TheType"),
+        ("thetype.com/typechat", "TheType"),
     ],
 )
 def test_sites(machine: Machine, path: str, title: str):
@@ -210,13 +214,14 @@ def test_site_ink(machine: Machine, site: str, colors: tuple[str, ...]):
         ("deepseek", (6521, 4070), (6429, 4070)),  # Eye
         ("chatgpt", (6400, 4520), (6760, 4520)),  # Inner hexagon
         ("youtube", (1480, 3285), (1000, 3285)),  # Play triangle
+        ("thetype", (3440, 7300), (2650, 7900)),  # Reversed 字 in the black banner
     ],
 )
 def test_logo_cutouts(machine: Machine, site: str, opening: tuple[int, int], ink: tuple[int, int]):
-    glyf = machine[0]["glyf"]
+    glyphs = machine[0].getGlyphSet()
     for (x, y), filled in ((opening, False), (ink, True)):
-        pen = PointInsidePen(glyf, (x, 6750 - y))
-        glyf["web.page." + site].draw(pen, glyf)
+        pen = PointInsidePen(glyphs, (x, 6750 - y))
+        glyphs["web.page." + site].draw(pen)
         assert pen.getResult() == filled
 
 
@@ -292,6 +297,50 @@ def test_x_action_colors(machine: Machine):
         assert 7300 < like.xMin < 7600  # Heart
         assert 8500 < like.xMax < 8900  # Three digits
         assert all(x < 7300 or x > 8900 for x, _ in other.coordinates)
+
+
+def test_typechat_banner(machine: Machine):
+    mono, color, *_ = machine
+    root = "$chrome thetype.com;"
+    url = "https://www.thetype.com/typechat/"
+    session = root + f"chrome {url};"
+    assert document(machine, session) == (url[:30], {})
+    assert viewport(instance(machine, HIST=1), session) == viewport(machine, root)
+    page = "web.page.thetype"
+    layers = color_layers(color)
+    for command in (root, session, "$chrome thetype.com/typechat/;"):
+        names = {name for name, *_ in viewport(machine, command)}
+        assert page in names and names.isdisjoint(layer.name for layer in layers[page])
+
+    # Back the apertures in the banner with white lettering and yellow credits.
+    # The colored paper and icon fills must not cover the monochrome artwork.
+    glyf = mono["glyf"]
+    light, dark = color["CPAL"].palettes
+    for palette, paper, ink, time in (
+        (light, "EDEAE4", "000000", "544F47"),
+        (dark, "0E0E0D", "EDEAE4", "D3D0C9"),
+    ):
+        for x, y, expected in (
+            (630, 4800, paper),
+            (2305, 710, "FBE16A"),  # Stay off the rim's curve endpoints
+            (1050, 3100, "F2D056"),
+            (8547, 3114, ink),  # 简 on the selected language chip
+            (9404, 10900, time),
+            (3440, 7300, "FFFFFF"),
+            (2650, 7900, "000000"),
+            (6800, 6603, "FFFFFF"),  # Crossing strokes in 全
+            (6800, 7428, "FFFFFF"),  # Crossing strokes in 字
+            (6612, 8510, "F2D056"),  # E in Eric
+            (9215, 8642, "F2D056"),  # 钱
+        ):
+            for layer in reversed(layers[page]):
+                pen = PointInsidePen(glyf, (x, 6750 - y))
+                glyf[layer.name].draw(pen, glyf)
+                if pen.getResult():
+                    assert palette[layer.colorID].hex() == f"#{expected}FF", (x, y)
+                    break
+            else:
+                pytest.fail(f"Missing TypeChat ink at {(x, y)}")
 
 
 def test_anyway_cover(machine: Machine):

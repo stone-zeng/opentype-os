@@ -6,6 +6,7 @@ from functools import cache
 from math import cos, hypot, pi, sin
 from typing import TYPE_CHECKING
 
+from fontTools.pens.reverseContourPen import ReverseContourPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.svgLib.path import parse_path
@@ -55,7 +56,13 @@ class Drawing:
             self.video.colors.append(fill)
         return self.inks[fill]
 
-    def pen(self, color: int) -> TTGlyphPen:
+    def pen(self, color: int, *, behind: int | None = None) -> TTGlyphPen:
+        if behind is not None:
+            # COLR-only underlays share one outline per fill and base glyph.
+            pens = self.backgrounds.setdefault(self.pen(behind), {})
+            if color not in pens:
+                pens[color] = TTGlyphPen(None)
+            return pens[color]
         key = isinstance(color, Color), color
         if key not in self.pens:
             self.pens[key] = TTGlyphPen(None)
@@ -76,6 +83,21 @@ class Drawing:
         self.pens.clear()
         return result
 
+    def save_layered(self, name: str) -> list[str]:
+        """Keep an opaque page and its foreground in one ordered COLR stack."""
+        # Chrome may batch smaller glyphs before a large background glyph.
+        # Only foreground contours belong in the monochrome composite.
+        parts = self.save(name + ".ink")
+        page = self.video.cpu.g("web." + name, internal=False)
+        pen = TTGlyphPen(self.video.outlines)
+        layers = []
+        for part in parts:
+            pen.addComponent(part, (1, 0, 0, 1, 0, 0))
+            layers.extend(self.video.layers.pop(part))
+        self.video.outlines[page] = pen.glyph()
+        self.video.layers[page] = layers
+        return [page]
+
     def path(
         self,
         data: str,
@@ -89,12 +111,8 @@ class Drawing:
         pen = self.pen(color)
         transform = (scale, 0, 0, -scale, x, self.top - y)
         parse_path(data, TransformPen(pen, transform))
-        # Each background ink is drawn once behind all sizes of the logo.
         for fill, path in backing:
-            pens = self.backgrounds.setdefault(pen, {})
-            if fill not in pens:
-                pens[fill] = TTGlyphPen(None)
-            parse_path(path, TransformPen(pens[fill], transform))
+            parse_path(path, TransformPen(self.pen(fill, behind=color), transform))
 
     def polygon(self, points: Sequence[Point], color: int = INK, *, hole: bool = False) -> None:
         # Clockwise ink in screen coordinates, counterclockwise counters.
@@ -130,8 +148,9 @@ class Drawing:
         radius: float = 0,
         stroke: int = 0,
         hole: bool = False,
+        behind: int | None = None,
     ) -> None:
-        pen = self.pen(color)
+        pen = self.pen(color, behind=behind)
         if not radius:
             x0, x1 = (x + w, x) if hole else (x, x + w)
             outlines.rectangle(pen, x0, self.top - y - h, x1, self.top - y)
@@ -158,6 +177,7 @@ class Drawing:
                 color,
                 radius=max(radius - stroke, 0),
                 hole=True,
+                behind=behind,
             )
 
     def dot(
@@ -169,9 +189,10 @@ class Drawing:
         *,
         stroke: int = 0,
         hole: bool = False,
+        behind: int | None = None,
     ) -> None:
         # Eight tangent quadratics give smooth circles even at globe scale.
-        pen = self.pen(color)
+        pen = self.pen(color, behind=behind)
         step = -pi / 4 if hole else pi / 4
         outer = radius / cos(step / 2)
         pen.moveTo((x + radius, self.top - y))
@@ -183,7 +204,7 @@ class Drawing:
             )
         pen.closePath()
         if stroke:
-            self.dot(x, y, radius - stroke, color, hole=True)
+            self.dot(x, y, radius - stroke, color, hole=True, behind=behind)
 
     def text(
         self,
@@ -197,6 +218,7 @@ class Drawing:
         center: bool = False,
         width: float = 1,
         max_width: int | None = None,
+        hole: bool = False,
     ) -> None:
         """Set Geist Mono at a top-left origin using its 700-unit cap height."""
         font = face(bold)
@@ -206,9 +228,10 @@ class Drawing:
         step = outlines.ADVANCE * sx
         if center:
             x -= len(value) * step / 2
+        target = ReverseContourPen(self.pen(color)) if hole else self.pen(color)
         for ch in value:
             if ch != " ":
-                pen = TransformPen(self.pen(color), (sx, 0, 0, sy, x, self.top - y - 700 * sy))
+                pen = TransformPen(target, (sx, 0, 0, sy, x, self.top - y - 700 * sy))
                 font[outlines.component_name(ch, bold=bold)].draw(pen, font)
             x += step
 

@@ -6,6 +6,9 @@ from itertools import batched
 from textwrap import wrap
 from typing import NamedTuple
 
+import cv2
+import numpy as np
+
 from src.display.browser.art import INK, LINK, MUTED, POSITIVE, PURPLE, Drawing
 from src.display.quantum_art import BLUE, ORANGE, TEAL, VIOLET
 from src.font.color import ThemeColor, rgba
@@ -34,6 +37,15 @@ class Brand(Enum):
     X_LIKE = rgba("F91880")
     X_ACTION = ThemeColor("536471", "8B98A5")
     ANYWAY = rgba("F60C3E")
+    TYPE_YELLOW = rgba("F2D056")
+    TYPE_ICON = rgba("FBE16A")
+    TYPE_BLACK = rgba("000000")
+    TYPE_PAPER = ThemeColor("EDEAE4", "0E0E0D")
+    TYPE_INK = ThemeColor("000000", "EDEAE4")
+    TYPE_PANEL = ThemeColor("E2DCD3", "2B2926")
+    TYPE_CHIP = ThemeColor("FFFFFF", "373632")
+    TYPE_MUTED = ThemeColor("96928A", "A19E99")
+    TYPE_TIME = ThemeColor("544F47", "D3D0C9")
 
     def ink(self, d: Drawing) -> int:
         return d.color(self.value)
@@ -460,6 +472,90 @@ ANYWAY_ICON = Logo(
 )
 
 
+def thetype_mark(fill: Brand) -> Logo:
+    # The tab uses a paler yellow than the masthead. A fine rim survives
+    # in monochrome when the backing disc is absent.
+    return Logo(
+        34,
+        34,
+        Layer(
+            Brand.TYPE_BLACK,
+            "M13.3 10 H20.6 V12.4 H13.3 Z M9 14.6 H11.8 V24.7 H9 Z M22.2 14.6 H25 V24.7 H22.2 Z",
+            (
+                (
+                    fill,
+                    "M17 1 Q24 1 28.4 5.6 Q33 10 33 17 Q33 24 28.4 28.4 Q24 33 17 33 "
+                    "Q10 33 5.6 28.4 Q1 24 1 17 Q1 10 5.6 5.6 Q10 1 17 1 Z",
+                ),
+            ),
+        ),
+        Layer(
+            Brand.TYPE_YELLOW,
+            """
+                M17 0 Q24 0 29 5 Q34 10 34 17 Q34 24 29 29 Q24 34 17 34
+                Q10 34 5 29 Q0 24 0 17 Q0 10 5 5 Q10 0 17 0 Z
+                M17 1.5 Q10.6 1.5 6 6 Q1.5 10.6 1.5 17 Q1.5 23.4 6 28 Q10.6 32.5 17 32.5
+                Q23.4 32.5 28 28 Q32.5 23.4 32.5 17 Q32.5 10.6 28 6 Q23.4 1.5 17 1.5 Z
+            """,
+        ),
+    )
+
+
+THE_TYPE_ICON = thetype_mark(Brand.TYPE_ICON)
+THE_TYPE_MARK = thetype_mark(Brand.TYPE_YELLOW)
+
+# The reversed 字 and the edges of the metal sort form a single counter
+# in the black TypeChat banner. Its face stays open in monochrome.
+TYPECHAT = Logo(
+    690,
+    720,
+    Layer(
+        Brand.TYPE_BLACK,
+        """
+            M40 338 V721 H46 V344 L269 595 V721 H275 V596 L638 504 V721 H644 V503 L644 500 L643 498
+            L642 498 L540 401 V369 Q540 367 539 367 Q538 367 538 367 L536 359 L503 366 L454 320
+            V295 Q454 294 454 293 Q449 278 416 272 L402 269 L393 261 Q392 260 390 260 L378 263
+            Q368 257 358 244 Q356 242 355 242 Q353 243 353 253 V268 L267 287 Q267 281 258 273 V239
+            Q258 238 258 237 Q256 236 254 237 L254 238 Q193 251 190 268 Q190 268 190 269
+            Q189 269 189 270 V303 L145 313 L121 303 Q113 300 110 304 Q103 313 98 322 L44 334
+            L43 333 L42 334 Q41 335 40 336 L39 337 Z
+            M342 449 L407 529 Q420 547 467 542 L273 591 L48 339 L96 328 Q93 337 92 345
+            Q91 345 91 347 V385 Q91 386 92 387 Q109 396 119 391 Q137 385 188 380 V407
+            Q188 409 191 409 Q194 409 197 409 Q183 434 182 439 Q182 440 182 440 V484
+            Q182 486 184 486 Q185 486 185 486 Z
+            M522 449 L522 448 471 459 Q452 462 442 450 L423 431 L537 406 L636 500 L504 533
+            Q504 505 523 496 Q524 495 524 494 V451 Q524 449 522 449 Z
+            M362 318 L254 342 227 331 Q223 329 216 336 Q207 345 201 351 Q173 337 155 325 L336 286
+            L362 281 Z
+            M346 414 L409 476 Q418 485 428 490 Q451 503 499 495 V532 Q426 547 411 527
+            Q411 527 411 526 L346 446 Z
+            M187 445 L326 416 341 413 V444 L187 481 Z
+            M419 427 L392 402 494 379 533 372 Q534 372 535 372 V401 Z
+            M497 368 L383 393 366 377 398 358 Q399 357 399 356 V346 Q425 355 453 340
+            Q454 339 454 338 V327 Z
+            M302 381 V408 L295 412 L294 412 Q274 400 213 403 Q205 400 201 404 Q197 404 193 404 V375
+            Q197 375 205 374 Q247 364 306 379 L304 379 Q302 378 302 381 Z
+            M362 373 L348 360 Q330 367 316 374 L263 352 L337 335 L395 327 V355 Z
+            M187 369 Q186 371 187 373 Q187 373 188 374 V375 Q135 380 117 387 Q109 390 95 384 V352
+            Q100 354 111 352 Q150 338 198 354 Q188 365 187 369 Z
+            M399 341 V324 Q399 322 398 322 L396 311 L367 317 V282 Q392 305 422 308 Q442 309 450 303
+            V337 Q424 350 399 341 Z
+            M504 509 V491 Q504 490 503 489 Q494 481 494 474 Q495 466 506 459 L520 454 V493
+            Q509 498 504 509 Z
+            M223 407 Q268 406 286 414 L254 421 Z
+            M306 386 L319 389 334 403 306 409 Z
+            M194 281 Q204 291 225 295 L226 296 L194 301 Z
+            M254 246 V269 Q247 260 248 253 Z
+            M392 268 L387 267 390 266 Z
+        """,
+        (
+            (WHITE, "M20 220 H1360 V490 H660 V721 H20 Z"),
+            (Brand.TYPE_YELLOW, "M690 510 H1250 V620 H690 Z"),
+        ),
+    ),
+)
+
+
 def search(d: Drawing, y: int, w: int = 9160) -> None:
     x = 6400 - w // 2
     d.box(x, y, w, 1110, MUTED, radius=555, stroke=48)
@@ -739,41 +835,29 @@ def chatgpt(d: Drawing) -> None:
     d.text("Explain    Write    Code", 6400, 10680, 493, LINK, center=True)
 
 
-def anyway_tagline(d: Drawing) -> None:
-    """Draw the fixed 设计网摘 & 播客 line without adding a CJK font dependency."""
-
-    def strokes(column: int, *paths: tuple[float, ...]) -> None:
-        x = 6160 + 866 * column
-        for path in paths:
-            points = [
-                (x + a * 38, 4660 + b * 38) for a, b in zip(path[::2], path[1::2], strict=True)
-            ]
-            d.line(points, 55)
-
-    # 设计
-    strokes(
-        0,
-        (2, 1, 5, 4),
-        (1, 7, 4, 7, 4, 17, 7, 14),
+# Fixed lettering on a 20-unit grid, shared by the two podcast pages.
+# Each tuple is a stroke, with alternating x and y coordinates.
+SPEECH = ((2, 1, 5, 4), (1, 7, 4, 7, 4, 17, 7, 14))
+HAND = ((4, 0, 4, 19, 1, 19), (0, 5, 7, 5), (0, 13, 7, 10))
+ROOF = ((9, 0, 10, 3), (2, 7, 2, 3, 18, 3, 18, 7))
+PERSON = ((6, 0, 3, 6, 0, 10), (4, 5, 4, 20))
+LETTERING: dict[str, tuple[tuple[float, ...], ...]] = {
+    "设": (
+        *SPEECH,
         (7, 8, 10, 5, 10, 2, 16, 2, 16, 7, 20, 7),
         (7, 10, 18, 10, 16, 14, 12, 17, 7, 19),
         (9, 10, 12, 15, 16, 18, 20, 19),
-    )
-    strokes(1, (2, 1, 5, 4), (1, 7, 4, 7, 4, 17, 8, 14), (7, 8, 20, 8), (13, 0, 13, 20))
-    # 网摘
-    strokes(
-        2,
+    ),
+    "计": ((2, 1, 5, 4), (1, 7, 4, 7, 4, 17, 8, 14), (7, 8, 20, 8), (13, 0, 13, 20)),
+    "网": (
         (2, 20, 2, 2, 18, 2, 18, 19, 15, 19),
         (4, 6, 9, 15),
         (9, 5, 7, 11, 4, 16),
         (11, 6, 16, 15),
         (16, 5, 14, 11, 11, 16),
-    )
-    strokes(
-        3,
-        (4, 0, 4, 19, 1, 19),
-        (0, 5, 7, 5),
-        (0, 13, 7, 10),
+    ),
+    "摘": (
+        *HAND,
         (12, 0, 13, 3),
         (7, 3, 20, 3),
         (10, 3, 11, 7),
@@ -782,14 +866,9 @@ def anyway_tagline(d: Drawing) -> None:
         (10, 10, 17, 10),
         (13, 8, 13, 13),
         (11, 13, 16, 13, 16, 16, 11, 16, 11, 13),
-    )
-    d.text("&", 9740, 4780, 765, bold=True)
-    # 播客
-    strokes(
-        5,
-        (4, 0, 4, 19, 1, 19),
-        (0, 5, 7, 5),
-        (0, 13, 7, 10),
+    ),
+    "播": (
+        *HAND,
         (8, 2, 18, 1),
         (9, 3, 11, 6),
         (18, 3, 16, 6),
@@ -800,17 +879,316 @@ def anyway_tagline(d: Drawing) -> None:
         (9, 19, 9, 12, 18, 12, 18, 19, 9, 19),
         (9, 15.5, 18, 15.5),
         (13.5, 12, 13.5, 19),
-    )
-    strokes(
-        6,
-        (9, 0, 10, 3),
-        (2, 7, 2, 3, 18, 3, 18, 7),
+    ),
+    "客": (
+        *ROOF,
         (8, 5, 6, 8, 3, 10),
         (7, 7, 15, 7, 11, 11, 6, 13, 0, 14),
         (6, 8, 10, 11, 15, 13, 20, 14),
         (5, 20, 5, 14, 15, 14, 15, 20),
         (5, 19, 15, 19),
-    )
+    ),
+    "繁": (
+        (3, 0, 0, 4),
+        (2, 1.5, 10, 1.5),
+        (9, 10, 9.5, 4, 3, 4, 2, 9, 10, 9),
+        (0, 6.5, 11, 6.5),
+        (5, 4, 6, 6),
+        (5, 7, 6, 9),
+        (14, 0, 11, 5),
+        (13, 3, 20, 3),
+        (18, 3, 16, 7, 11, 10),
+        (13, 4, 15, 7, 20, 10),
+        (9, 10, 4, 13, 12, 13),
+        (15, 11, 8, 14, 3, 15.5, 17, 15),
+        (15, 13, 18, 16),
+        (10, 15, 10, 20, 7, 20),
+        (6, 17, 1, 20),
+        (14, 17, 19, 20),
+    ),
+    "简": (
+        (4, 0, 0, 5),
+        (3, 2, 9, 2),
+        (5, 2, 7, 5),
+        (13, 0, 10, 5),
+        (12, 2, 20, 2),
+        (15, 2, 17, 5),
+        (3, 6, 6, 9),
+        (2, 9, 2, 20),
+        (8, 7, 18, 7, 18, 19, 15, 19),
+        (6, 17, 6, 10, 14, 10, 14, 17, 6, 17),
+        (6, 13.5, 14, 13.5),
+    ),
+    "字": (*ROOF, (5, 7, 15, 7, 10, 11, 10, 19, 6, 19), (0, 13, 20, 13)),
+    "谈": (
+        *SPEECH,
+        (10, 1, 8, 5),
+        (19, 1, 16, 5),
+        (13.5, 0, 13, 5, 11, 8, 7, 10),
+        (13, 5, 20, 10),
+        (10, 11, 8, 15),
+        (19, 11, 16, 15),
+        (13.5, 10, 13, 15, 11, 18, 6, 20),
+        (13, 13, 16, 18, 20, 20),
+    ),
+    "畅": (
+        (1, 16, 1, 4, 8, 4, 8, 15),
+        (1, 9, 8, 9),
+        (1, 14, 8, 14),
+        (4.5, 0, 4.5, 20),
+        (10, 2, 19, 2, 11, 9, 20, 9, 19, 18, 18, 19, 15, 19),
+        (13, 9, 11, 14, 8, 17),
+        (17, 9, 15, 15, 11, 20),
+    ),
+    "全": (
+        (0, 8, 5, 5, 10, 0, 15, 5, 20, 8),
+        (4, 8, 16, 8),
+        (10, 8, 10, 19),
+        (3, 13, 17, 13),
+        (1, 19, 19, 19),
+    ),
+    "球": (
+        (0, 3, 7, 3),
+        (0, 9, 7, 9),
+        (4, 3, 4, 16),
+        (0, 17, 7, 15),
+        (8, 5, 20, 5),
+        (13, 0, 13, 19, 10, 19),
+        (16, 1, 18, 3),
+        (8, 8, 11, 11),
+        (7, 17, 13, 12),
+        (19, 8, 16, 11),
+        (13, 6, 16, 13, 20, 17),
+    ),
+    "首": (
+        (5, 0, 7, 4),
+        (15, 0, 13, 4),
+        (0, 4, 20, 4),
+        (10, 4, 8, 7),
+        (3, 20, 3, 7, 17, 7, 17, 20),
+        (3, 11, 17, 11),
+        (3, 15, 17, 15),
+        (3, 19, 17, 19),
+    ),
+    "家": (
+        *ROOF,
+        (4, 7, 16, 7),
+        (10, 7, 6, 10, 1, 12),
+        (8, 9, 11, 12, 12, 16, 11, 19, 8, 19),
+        (10, 11, 6, 14, 1, 16),
+        (11, 14, 7, 17, 1, 20),
+        (17, 9, 12, 13),
+        (12, 12, 16, 17, 20, 19),
+    ),
+    "用": (
+        (0, 20, 2, 15, 2.5, 2, 18, 2, 18, 19, 15, 19),
+        (2, 7.5, 18, 7.5),
+        (2, 13, 18, 13),
+        (10, 2, 10, 19),
+    ),
+    "华": (
+        (8, 0, 5, 4, 0, 7),
+        (5, 4, 5, 11),
+        (18, 2, 13, 5, 7, 7),
+        (11, 0, 11, 9, 12, 10, 18, 10, 19, 7),
+        (0, 14, 20, 14),
+        (10, 11, 10, 20),
+    ),
+    "语": (
+        *SPEECH,
+        (7, 2, 19, 2),
+        (12, 2, 10, 10),
+        (8, 6, 17, 6, 17, 10),
+        (6, 10, 20, 10),
+        (9, 20, 9, 13, 18, 13, 18, 20),
+        (9, 19, 18, 19),
+    ),
+    "制": (
+        (3, 1, 1, 6),
+        (2, 4, 12, 4),
+        (0, 8, 13, 8),
+        (7, 0, 7, 20),
+        (2, 18, 2, 11.5, 12, 11.5, 12, 17, 10, 17),
+        (15, 3, 15, 15),
+        (19, 0, 19, 19, 16, 19),
+    ),
+    "作": (
+        *PERSON,
+        (11, 0, 9, 5, 6, 9),
+        (10, 4, 20, 4),
+        (12, 4, 12, 20),
+        (12, 9, 19, 9),
+        (12, 14, 19, 14),
+    ),
+    "的": (
+        (5, 0, 3, 4),
+        (1, 20, 1, 4, 8, 4, 8, 19),
+        (1, 11, 8, 11),
+        (1, 18, 8, 18),
+        (13, 0, 11, 5, 9, 8),
+        (12, 4, 19, 4, 18.5, 17, 17, 19, 13, 19),
+        (12, 9, 15, 14),
+    ),
+    "体": (
+        *PERSON,
+        (7, 5, 20, 5),
+        (13, 0, 13, 20),
+        (12, 5, 10, 11, 6, 16),
+        (14, 5, 16, 11, 20, 16),
+        (9, 16, 17, 16),
+    ),
+    "排": (
+        *HAND,
+        (8, 4, 11, 4),
+        (8, 9, 11, 9),
+        (7, 15, 11, 14),
+        (11, 0, 11, 13, 10, 17, 7, 20),
+        (15, 0, 15, 20),
+        (15, 4, 20, 4),
+        (15, 9, 20, 9),
+        (15, 15, 20, 15),
+    ),
+    "印": ((9, 1, 2, 3, 2, 17, 9, 15), (2, 9, 9, 9), (11, 20, 11, 3, 19, 3, 19, 15, 15, 15)),
+    "主": ((8, 0, 12, 3), (1, 5, 19, 5), (10, 5, 10, 19), (3, 12, 17, 12), (0, 19, 20, 19)),
+    "题": (
+        (2, 8, 2, 1, 9, 1, 9, 8, 2, 8),
+        (2, 4.5, 9, 4.5),
+        (0, 11, 10, 11),
+        (6, 11, 6, 18),
+        (6, 14, 10, 14),
+        (3, 13, 2, 17, 0, 20),
+        (2, 15, 6, 18, 10, 19, 20, 19),
+        (11, 1, 20, 1),
+        (16, 1, 15, 5),
+        (12, 13, 12, 5, 19, 5, 19, 13),
+        (15.5, 7, 15.5, 12, 14, 15, 11, 17),
+        (16, 14, 20, 17),
+    ),
+    "节": (
+        (0, 4, 20, 4),
+        (6, 0, 6, 7),
+        (14, 0, 14, 7),
+        (2, 10, 17, 10, 17, 16, 13, 16),
+        (9, 10, 9, 20),
+    ),
+    "目": ((3, 20, 3, 1, 17, 1, 17, 20), (3, 7, 17, 7), (3, 13, 17, 13), (3, 19, 17, 19)),
+    "钱": (
+        (4, 0, 2, 4, 0, 7),
+        (3, 3, 8, 3),
+        (2, 7, 8, 7),
+        (0, 12, 8, 12),
+        (5, 7, 5, 19, 9, 16),
+        (9, 6, 19, 4),
+        (9, 11, 20, 9),
+        (15, 0, 17, 2),
+        (12, 0, 13, 10, 15, 16, 18, 19, 20, 16),
+        (18, 11, 15, 15, 9, 20),
+    ),
+    "争": (
+        (7, 0, 1, 6),
+        (5, 2, 15, 2, 11, 6),
+        (4, 6, 17, 6, 17, 15),
+        (0, 10, 20, 10),
+        (3, 14, 17, 14),
+        (10, 6, 10, 19, 6, 19),
+    ),
+    "予": ((3, 2, 17, 2, 10, 8), (6, 5, 11, 9), (0, 9, 19, 9, 15, 14), (10, 9, 10, 19, 6, 19)),
+    "「": ((19, 1, 12, 1, 12, 13),),
+    "阿": (
+        (1, 20, 1, 2, 7, 2, 4, 8, 7, 12, 7, 15, 4, 16),
+        (8, 2, 20, 2),
+        (9, 16, 9, 6, 14, 6, 14, 14, 9, 14),
+        (18, 2, 18, 19, 14, 19),
+    ),
+    "文": (
+        (9, 0, 11, 4),
+        (0, 5, 20, 5),
+        (15, 5, 12, 12, 7, 17, 0, 20),
+        (5, 5, 8, 12, 13, 17, 20, 20),
+    ),
+    "还": (
+        (1, 1, 5, 5),
+        (0, 9, 4, 9, 4, 17, 0, 20),
+        (4, 17, 8, 19, 20, 19),
+        (7, 2, 20, 2),
+        (15, 2, 12, 8, 6, 13),
+        (13, 7, 13, 17),
+        (15, 8, 20, 13),
+    ),
+    "是": (
+        (3, 8, 3, 1, 17, 1, 17, 8, 3, 8),
+        (3, 4.5, 17, 4.5),
+        (0, 11, 20, 11),
+        (10, 11, 10, 18),
+        (10, 15, 17, 15),
+        (5, 13, 3, 17, 0, 20),
+        (4, 15, 8, 18, 13, 19, 20, 19),
+    ),
+    "真": (
+        (1, 2, 19, 2),
+        (10, 0, 9, 5),
+        (4, 15, 4, 5, 16, 5, 16, 15),
+        (4, 8, 16, 8),
+        (4, 11.5, 16, 11.5),
+        (0, 15, 20, 15),
+        (8, 16, 2, 20),
+        (12, 16, 18, 20),
+    ),
+    "爱": (
+        (17, 0, 10, 1, 2, 2),
+        (4, 3, 6, 7),
+        (9, 3, 11, 7),
+        (17, 2, 14, 7),
+        (1, 10, 1, 7, 19, 7, 19, 10),
+        (3, 10, 17, 10),
+        (8, 8, 6, 14, 1, 19),
+        (7, 13, 16, 13, 13, 17, 6, 20),
+        (8, 13, 13, 18, 20, 20),
+    ),
+    "」": ((1, 19, 8, 19, 8, 7),),
+}
+
+
+def lettering(
+    d: Drawing,
+    value: str,
+    x: int,
+    y: int,
+    step: int,
+    unit: int,
+    weight: int,
+    color: int = INK,
+    *,
+    hole: bool = False,
+) -> None:
+    for ch in value:
+        paths = LETTERING[ch]
+        if hole:
+            # Overlapping counters fill back in under TrueType's nonzero winding
+            # rule. Merge the strokes first, retaining the enclosed islands.
+            scale, pad = 16, 2
+            side = (20 + 2 * pad) * scale + 1
+            mask = np.zeros((side, side), np.uint8)
+            lines = [
+                ((np.array(path).reshape(-1, 2) + pad) * scale).astype(np.int32) for path in paths
+            ]
+            cv2.polylines(mask, lines, False, 255, round(weight * scale / unit))
+            loops, tree = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+            for loop, parent in zip(loops, tree[0, :, 3], strict=True):
+                outline = cv2.approxPolyDP(loop, 3, True).reshape(-1, 2)
+                if len(outline) >= 3:
+                    d.polygon(
+                        [(x + a, y + b) for a, b in (outline / scale - pad) * unit],
+                        color,
+                        hole=bool(parent < 0),
+                    )
+        else:
+            for path in paths:
+                points = [
+                    (x + a * unit, y + b * unit) for a, b in zip(path[::2], path[1::2], strict=True)
+                ]
+                d.line(points, weight, color)
+        x += step
 
 
 def anyway(d: Drawing) -> None:
@@ -819,7 +1197,9 @@ def anyway(d: Drawing) -> None:
     d.text("Anyway", 6130, 3190, 1160, bold=True)
     d.dot(10600, 3890, 118, red)
     d.text("FM", 10820, 3190, 1160, bold=True)
-    anyway_tagline(d)
+    lettering(d, "设计网摘", 6160, 4660, 866, 38, 55)
+    d.text("&", 9740, 4780, 765, bold=True)
+    lettering(d, "播客", 10490, 4660, 866, 38, 55)
     d.text("JJ Ying & Leon Gao", 6200, 5910, 535)
     d.text("SINCE 2015", 6190, 6970, 444, MUTED)
     for x in range(9190, 12110, 155):
@@ -843,6 +1223,53 @@ def anyway(d: Drawing) -> None:
     d.line([(11530, 10850), (11800, 10850), (11800, 11120)], 53, INK)
 
 
+def thetype(d: Drawing) -> None:
+    black = Brand.TYPE_BLACK.ink(d)
+    yellow = Brand.TYPE_YELLOW.ink(d)
+    ink = Brand.TYPE_INK.ink(d)
+    muted = Brand.TYPE_MUTED.ink(d)
+    panel = Brand.TYPE_PANEL.ink(d)
+    chip = Brand.TYPE_CHIP.ink(d)
+
+    # The colored paper and fills sit behind the outlines, so the header
+    # and controls retain their borders and counters in monochrome.
+    d.box(130, 2172, 12540, 9653, Brand.TYPE_PAPER.ink(d), behind=black)
+    d.box(1645, 2645, 2735, 810, yellow, radius=180, behind=black)
+    THE_TYPE_MARK.draw(d, 1050, 3050, 850)
+    d.box(1625, 2625, 2775, 850, yellow, radius=200, stroke=35)
+    d.text("The", 1770, 2820, 570, black, bold=True, width=0.97)
+    d.text("Type", 2910, 2820, 570, black, bold=True, width=0.97)
+
+    d.box(7400, 2625, 2550, 850, panel, radius=200, behind=black)
+    d.box(10200, 2625, 850, 850, panel, radius=200, behind=black)
+    d.box(8430, 2830, 500, 460, ink, behind=black)
+    d.box(8300, 2710, 750, 680, chip, radius=160)
+    lettering(d, "繁", 7710, 2890, 375, 16, 22, muted)
+    lettering(d, "简", 8515, 2890, 375, 16, 28, chip, hole=True)
+    d.text("EN", 9480, 2925, 360, muted, center=True)
+    d.box(10400, 2850, 450, 425, ink, radius=74, stroke=45)
+    d.path("M0 0 Q0 6 6 6 Q12 6 12 0 H9 Q9 3 6 3 Q3 3 3 0 Z", 10535, 2950, 15, ink)
+    for y in (2875, 3050, 3225):
+        d.box(11550, y - 26, 600, 52, ink)
+    lettering(d, "字谈字畅", 675, 4150, 825, 35, 86, ink)
+
+    d.box(625, 5275, 11550, 4600, black, radius=225)
+    TYPECHAT.draw(d, 3486, 6956, 5572)
+    lettering(d, "全球首家用华语制作的", 6590, 6330, 500, 21, 45, black, hole=True)
+    lettering(d, "字体排印主题播客节目", 6590, 7155, 500, 21, 45, black, hole=True)
+    d.text("Eric Liu &", 6550, 8415, 495, black, width=0.81, bold=True, hole=True)
+    lettering(d, "钱争予", 9110, 8390, 490, 21, 43, black, hole=True)
+
+    d.dot(1200, 10850, 535, yellow, behind=black)
+    d.polygon([(1060, 10600), (1475, 10850), (1060, 11100)], black)
+    d.dot(1200, 10850, 550, yellow, stroke=35)
+    d.text("297:", 2110, 10660, 540, ink, bold=True, width=0.88)
+    lettering(d, "「阿文还是真爱」", 3090, 10623, 535, 23, 48, ink)
+    d.text("1:54:26", 9280, 10710, 440, Brand.TYPE_TIME.ink(d), width=0.86)
+    for x in (11575, 11775, 11975):
+        d.dot(x, 10875, 58, ink)
+
+
 def help_page(d: Drawing) -> None:
     d.label("WEB GUIDE", 705, 2720, 90, center=False)
     domains = (site.paths[0].ljust(13) for site in SITES.values() if "/" not in site.paths[0])
@@ -858,8 +1285,8 @@ def help_page(d: Drawing) -> None:
         d.text(row[0], 720, y + 308, 505, LINK, bold=True)
         for value in row[1:]:
             d.text(value, 2720, y + 355, 414, max_width=9320)
-            y += 687
-        y += 435
+            y += 650
+        y += 360
     d.text("Tip  Try chrome teapot", 720, 11070, 440, PURPLE, bold=True)
 
 
@@ -887,6 +1314,7 @@ class Site(NamedTuple):
     paths: tuple[str, ...]
     draw: Callable[[Drawing], None]
     icon: Logo
+    opaque: bool = False
 
 
 # The route, tab, help entry and page all use the same registration.
@@ -903,6 +1331,9 @@ SITES = {
         Site("X Post", (X_POST,), post, X),
         Site("ChatGPT", ("chatgpt.com",), chatgpt, CHATGPT),
         Site("Anyway.FM", ("anyway.fm",), anyway, ANYWAY_ICON),
+        Site(
+            "The Type", ("thetype.com", "thetype.com/typechat"), thetype, THE_TYPE_ICON, opaque=True
+        ),
     )
 }
 
@@ -913,7 +1344,8 @@ def install(d: Drawing) -> dict[str, list[str]]:
         # Share the same glyph per ink for the tab icon and the page.
         site.draw(d)
         site.icon.draw(d, 2305, 685, 430)
-        result[name] = d.save("page." + name)
+        save = d.save_layered if site.opaque else d.save
+        result[name] = save("page." + name)
     for name, draw in (("help", help_page), ("os", system)):
         draw(d)
         result[name] = d.save("page." + name)

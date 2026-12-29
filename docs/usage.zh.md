@@ -196,9 +196,11 @@ $chrome google.com;chrome http://github.com;chrome nope.xyz;
 
 输入 `$chrome x.com;` 打开 X 首页，时间线只显示[原帖](https://x.com/xiangdong_zeng/status/2136542240889774455)的第一句。输入 `$chrome https://x.com/xiangdong_zeng/status/2136542240889774455;` 打开帖子详情页，查看原帖首段。两页的互动数字均为固定快照，视频附件以静态卡片显示。
 
+输入 `$chrome thetype.com;` 或 `$chrome https://www.thetype.com/typechat/;` 都会打开 The Type 的「字谈字畅」页面。第 297 期的标题、时长和播放按钮仅供展示。
+
 | 响应 | 触发条件 |
 | --- | --- |
-| `200 OK` | `google.com`、`github.com`、`github.com/stone-zeng/opentype-os`、`wikipedia.org`（`wiki.org`）、`example.com`、`deepseek.com`（`chat.deepseek.com`）、`youtube.com`（`youtu.be`）、`x.com`、`chatgpt.com`、`anyway.fm`，以及三个系统页面、行内 HTML 和已有文件。 |
+| `200 OK` | `google.com`、`github.com`、`github.com/stone-zeng/opentype-os`、`wikipedia.org`（`wiki.org`）、`example.com`、`deepseek.com`（`chat.deepseek.com`）、`youtube.com`（`youtu.be`）、`x.com`、`chatgpt.com`、`anyway.fm`、`thetype.com`、`thetype.com/typechat/`，以及三个系统页面、行内 HTML 和已有文件。 |
 | `301 Moved Permanently` | `twitter.com` 指向 `https://x.com`。 |
 | `302 Found` | 用 `http://` 访问预设站点时指向 HTTPS 地址。`openai.com` 和 `chat.openai.com` 指向 `https://chatgpt.com`。重定向卡片只显示目标地址，不自动跟随。 |
 | `400 Bad Request` | 参数为空、超长或使用了不支持的协议，如 `ftp://`。 |
