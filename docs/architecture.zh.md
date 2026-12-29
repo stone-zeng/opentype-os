@@ -107,7 +107,7 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 
 编译器通过复用字符形和查找表记录，将虚拟机和各个设备的资源用量控制在 OpenType 和 HarfBuzz 的限制内。
 
-- **65,535 个字符形与 `post` v2 名称上限**：当前构建包含 59,722 个字符形。执行阶段不重叠的子系统会共用临时字段。`NativeMachine.shared_scratch_lanes()` 提供 16 × 256 字节的通道，分别用于 CPU 算术、编译器、位块传输快照、数字识别、二维码编码、量子线路模拟、浏览器路由与排版。`ram_bus` 也用于帧缓冲的行寻址。调试器则复用终端的 48 × 16 单元格网格。
+- **65,535 个字符形与 `post` v2 名称上限**：当前构建包含 59,711 个字符形。执行阶段不重叠的子系统会共用临时字段。`NativeMachine.shared_scratch_lanes()` 提供 16 × 256 字节的通道，分别用于 CPU 算术、编译器、位块传输快照、数字识别、二维码编码、量子线路模拟、浏览器路由与排版。`ram_bus` 也用于帧缓冲的行寻址。调试器则复用终端的 48 × 16 单元格网格。
 - **16 位 GSUB 偏移限制**：OpenType 的 `LookupList` 与 `Lookup` 表都使用 16 位偏移。[`Assembler`](../src/font/ot.py) 会合并兼容的嵌套替换，并将格式 3 上下文规则打包为格式 2 类子表。[`PackedLookupList`](../src/font/packing.py) 复用相同的查找表记录和 8 字节扩展头。每个扩展头与引用它的记录相距最多 65,535 字节，再用 32 位偏移指向共享子表体。
 - **HarfBuzz 16,384 子表引用上限**：即使共享字节，重复调用查找表仍会计入子表引用总数。`_share_replays()` 为重复出现的多子表查找表套上单子表分派器，将总引用数控制在 16,384 以下。
 - **ROM 容量**：常驻 `sh` 与 `bf` 可用 2,991 字节 ROM 空间（[`isa.py`](../src/machine/isa.py) 通过单字节向量与双字节索引跳转压缩常用 shell 分支）。
@@ -120,14 +120,14 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 
 | 子系统 | 指标 | 当前数值 | 上限 / 说明 |
 | --- | --- | --- | --- |
-| **字体产物与表** | 单色版 TTF / WOFF2 | 31.9 MiB / 4.06 MiB | `build/opentype-os.{ttf,woff2}`（Brotli 级别 6） |
-| | 彩色版 TTF / WOFF2 | 32.1 MiB / 4.13 MiB | `build/opentype-os-colr.{ttf,woff2}`（附加 `COLR`/`CPAL`） |
-| | 字符形数量 | 59,722 | 上限 65,535（余 5,813；`post` v2 名称槽余 5,560） |
-| | `GSUB` 表体积 | 8.15 MiB | 9,709 个查找表索引复用 3,841 条物理记录 |
-| | `GSUB` 子表引用数 | 15,468 | < 16,384（HarfBuzz 校验上限） |
-| | `GSUB` `LookupList` 头部 / 最大 `Offset16` | 62,504 B / 60,906 B | 上限 65,534 B / 65,535 B |
+| **字体产物与表** | 单色版 TTF / WOFF2 | 31.9 MiB / 4.08 MiB | `build/opentype-os.{ttf,woff2}`（Brotli 级别 6） |
+| | 彩色版 TTF / WOFF2 | 32.1 MiB / 4.14 MiB | `build/opentype-os-colr.{ttf,woff2}`（附加 `COLR`/`CPAL`） |
+| | 字符形数量 | 59,711 | 上限 65,535（余 5,824；`post` v2 名称槽余 5,571） |
+| | `GSUB` 表体积 | 8.16 MiB | 9,710 个查找表索引复用 3,842 条物理记录 |
+| | `GSUB` 子表引用数 | 15,469 | < 16,384（HarfBuzz 校验上限） |
+| | `GSUB` `LookupList` 头部 / 最大 `Offset16` | 62,516 B / 60,922 B | 上限 65,534 B / 65,535 B |
 | | `GSUB` `FeatureVariations` | 4,511 条记录 | 驱动 `rvrn`（`HIST`、`STEP`）与 `rclt`（`TIME`） |
-| | `GDEF` / `GPOS` | 1,359 组 `MarkGlyphSets` / 262 个查找表 | `GPOS` 38.9 KiB（6 个 `mark` + 1 个 `calt` 顶层查找表） |
+| | `GDEF` / `GPOS` | 1,362 组 `MarkGlyphSets` / 262 个查找表 | `GPOS` 38.9 KiB（6 个 `mark` + 1 个 `calt` 顶层查找表） |
 | | `glyf` / `gvar` / `COLR` | 5.81 MiB / 16.5 MiB / 185 KiB | 彩色版含 `COLR` v0/v1 与深/浅两套 `CPAL` 调色板 |
 | | 变体轴（`fvar` / `STAT`） | 5 条 | `HIST`（0–33）、`STEP`（0–65）、`CURX`/`CURY`（0–255）、`TIME`（0–1000） |
 | **虚拟机与存储** | 字长与寄存器 | 32 位回绕（`azjk`） | 32 位私有字（`rhil`）、辅助字（`aux0`–`aux3`）、16 × 256 共享暂存通道 |

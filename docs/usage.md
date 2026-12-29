@@ -184,7 +184,9 @@ Leave `HIST` and `STEP` at their defaults and advance `TIME` from 0 to 1000 in t
 
 ### Offline browser
 
-Type `$chrome about:help;` to see the quick reference. `about:os` shows system information and `about:blank` opens an empty page. Everything runs inside the font without network access. Links, buttons and input fields are visual only. To navigate, append another `chrome` command.
+Type `$chrome about:help;` to see the quick reference. `about:os` shows system information and `about:blank` opens an empty page. Everything runs inside the font without network access. Links, buttons and input fields are visual only.
+
+Each `chrome` command on the same line opens a new tab. For example, `$chrome google.com;chrome github.com;` shows Google on the left and GitHub as the active tab on the right. The strip shows the three most recent tabs. Set `HIST` to an earlier command number to revisit the page and tab strip at that point. Terminal commands keep the tabs open. Running `cls` or switching to another graphical display clears them.
 
 ```text
 $chrome google.com;chrome http://github.com;chrome nope.xyz;

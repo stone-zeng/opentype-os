@@ -6,7 +6,8 @@ from fontTools.otlLib.builder import buildAnchor, buildLookup, buildMarkBasePosS
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from src.display.browser import markup, text
+from src.display.browser import chrome, markup, text
+from src.display.browser.art import Drawing
 from src.display.browser.routes import INLINE
 from src.display.browser.text import ADDRESS, ADDRESS_X, COLUMNS, LEADING, PITCH, ROWS, STEP
 
@@ -19,6 +20,9 @@ class Layout:
         self.video, self.c, self.web = video, video.cpu, video.browser
         self.fields, self.controls = text.install(video)
         self.address = [self.c.g(f"web.bar.{i}", internal=False) for i in range(ADDRESS)]
+        self.tab_bases = [
+            self.c.g(f"web.tabBase.{i}", internal=False) for i in range(chrome.TAB_COUNT)
+        ]
         self.cells = [
             [self.c.g(f"web.cell.{r}.{i}", internal=False) for i in range(COLUMNS)]
             for r in range(ROWS)
@@ -149,6 +153,25 @@ class Layout:
         )
         return c.vis(rows, cut)
 
+    def tab_strip(self) -> None:
+        """Show the last three titles in opening order with the newest selected."""
+        c, start = self.c, self.web.start
+        tabs = self.web.tab_marks
+        drawing = Drawing(self.video)
+        rules = []
+        for count in range(len(self.tab_bases), 0, -1):
+            frame = [self.video.margin, *chrome.strip(drawing, count)]
+            rules.append(c.a.rule(start, c.multi({start: frame}, tag=None), ahead=[tabs] * count))
+        # Each retained title gets a GPOS base. Earlier titles disappear
+        # before the first slot is assigned, even for repeated visits.
+        drop = c.multi({t: [] for t in tabs}, tag=None)
+        rules.append(c.a.rule(tabs, drop, ahead=[tabs] * len(self.tab_bases)))
+        for i in reversed(range(len(self.tab_bases))):
+            place = c.multi({t: [self.tab_bases[i], t] for t in tabs}, tag=None)
+            back = [tabs, self.tab_bases[i - 1]] if i else []
+            rules.append(c.a.rule(tabs, place, back=back))
+        c.a.add(rules, c.vis(start, tabs, self.tab_bases))
+
     def scanout(self, pages: dict[str, list[str]]) -> None:
         self.split()
         tags = markup.tokenize(self.video)
@@ -158,11 +181,9 @@ class Layout:
         self.c.multi(
             {g: [] for g in discard}
             | pages
-            | {
-                self.web.start: [self.video.margin],
-                self.web.stop: [self.c.g("web.end", width=12800, internal=False)],
-            }
+            | {self.web.stop: [self.c.g("web.end", width=12800, internal=False)]}
         )
+        self.tab_strip()
 
     def position(self, font: TTFont) -> BaseTable:
         top = self.video.top(0)
@@ -173,6 +194,8 @@ class Layout:
         }
         for i, g in enumerate(self.address):
             bases[g] = {0: buildAnchor(ADDRESS_X + i * STEP, top - 1760)}
-        marks = dict.fromkeys(self.ink, (0, buildAnchor(0, 0)))
+        for i, g in enumerate(self.tab_bases):
+            bases[g] = {0: buildAnchor(i * chrome.TAB_STEP, 0)}
+        marks = dict.fromkeys([*self.ink, *self.web.tab_marks], (0, buildAnchor(0, 0)))
         subtable = buildMarkBasePosSubtable(marks, bases, font.getReverseGlyphMap())
         return cast(BaseTable, buildLookup([subtable], table="GPOS"))

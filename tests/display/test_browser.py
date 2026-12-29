@@ -6,6 +6,7 @@ import pytest
 from fontTools.pens.pointInsidePen import PointInsidePen
 
 from src.display.browser.art import Drawing
+from src.display.browser.chrome import TAB_STEP
 from src.display.browser.sites import SITES
 from src.font.color import Color
 from tests.support.fonts import Machine, color_layers, instance
@@ -20,6 +21,29 @@ def viewport(machine: Machine, command: str) -> list[tuple[str, int, int, int, i
     assert run.count(margin) == 1
     assert sum(item[3] for item in run) == 42_800
     return run[run.index(margin) + 1 :]
+
+
+def check_tabs(run: list[tuple[str, int, int, int, int]], *titles: str) -> None:
+    """Check the visible tabs in order, including the GPOS shift on both faces."""
+    left = next(x for name, x, *_ in run if name == "web.chrome")
+    assert [item for item in run if item[0].startswith("web.tab.")] == [
+        ("web.tab." + title, left + i * TAB_STEP, -6100, 0, 0) for i, title in enumerate(titles)
+    ]
+    assert [name for name, *_ in run if name.startswith("web.tabBase.")] == [
+        f"web.tabBase.{i}" for i in range(len(titles))
+    ]
+    assert [name for name, *_ in run if name.startswith("web.strip.") and name.count(".") == 2] == [
+        f"web.strip.{len(titles)}"
+    ]
+
+
+def active_page(machine: Machine, command: str) -> list[tuple[str, int, int, int, int]]:
+    """The frame, address, status and body must still match a standalone request."""
+    return [
+        item
+        for item in viewport(machine, command)
+        if not item[0].startswith(("web.strip.", "web.tabBase.", "web.tab."))
+    ]
 
 
 def test_command_boundary(machine: Machine):
@@ -152,6 +176,7 @@ def test_sites(machine: Machine, path: str, title: str):
         assert screen(machine, command)[0][-2:] == ["> 200 OK", "$"]
         assert document(machine, command) == (target[:30], {})
         run = viewport(machine, command)
+        check_tabs(run, title)
         assert ("web.chrome", 30_000, -6100, 0, 0) in run
         assert run[-1] == ("web.end", 30_000, 0, 12_800, 0)
         names = [name for name, *_ in run]
@@ -184,26 +209,23 @@ def test_site_ink(machine: Machine, site: str, colors: tuple[str, ...]):
     glyf, layers = mono["glyf"], color_layers(color)
     light, dark = color["CPAL"].palettes
     night = {"24292E": "FFFFFF", "000000": "FFFFFF", "4D6BFE": "6799FE"}
+    # The movable favicon must travel with its title, never with the page.
+    tab = "web.tab." + SITES[site].title.replace(" ", "")
     page = "web.page." + site
+    for name in layers:
+        if name == page or name.startswith(page + "."):
+            assert glyf[name].yMax <= 5750
+    parts = glyf[tab].getComponentNames(glyf)
     found = set()
-    for name, parts in layers.items():
-        if name != page and not name.startswith(page + "."):
-            continue
-        # Only the favicon extends above the address bar.
-        glyph = glyf[name]
-        if glyph.yMax <= 5750:
-            continue
-        assert all(
-            2050 <= x <= 2560 and 5800 <= y <= 6350 for x, y in glyph.coordinates if y > 5750
-        )
-        if site != "example":
-            assert glyph.yMin < 4500  # The page and tab share one glyph per ink.
-        ink = parts[-1]
+    for ink in layers[tab]:
+        glyph = glyf[ink.name]
+        if ink.name not in parts or glyph.xMin > 2560:
+            continue  # COLR underlay or title text
+        assert all(2050 <= x <= 2560 and 5800 <= y <= 6350 for x, y in glyph.coordinates)
         rgb = light[ink.colorID].hex()[1:7]
         found.add(rgb)
         assert dark[ink.colorID].hex() == "#" + night.get(rgb, rgb) + "FF"
-        if rgb in night:
-            assert ink.name not in layers
+        assert ink.name not in layers
     assert found == set(colors)
 
 
@@ -251,7 +273,8 @@ def test_x_timeline_and_post(machine: Machine):
         replay = instance(machine, HIST=n)
         assert document(replay, session) == (target[:30], {})
         run = viewport(replay, session)
-        assert run == viewport(machine, f"$chrome {target};")
+        check_tabs(run, *("X", "XPost", "X")[:n])
+        assert active_page(replay, session) == active_page(machine, f"$chrome {target};")
         names = {name for name, *_ in run}
         assert ("web.page.x" in names) == (target == "x.com")
         assert ("web.page.xpost" in names) == (target == url)
@@ -309,7 +332,9 @@ def test_typechat_banner(machine: Machine):
     page = "web.page.thetype"
     layers = color_layers(color)
     for command in (root, session, "$chrome thetype.com/typechat/;"):
-        names = {name for name, *_ in viewport(machine, command)}
+        run = viewport(machine, command)
+        check_tabs(run, *(["TheType"] * (2 if command == session else 1)))
+        names = {name for name, *_ in run}
         assert page in names and names.isdisjoint(layer.name for layer in layers[page])
 
     # Back the apertures in the banner with white lettering and yellow credits.
@@ -333,7 +358,8 @@ def test_typechat_banner(machine: Machine):
             (6612, 8510, "F2D056"),  # E in Eric
             (9215, 8642, "F2D056"),  # 钱
         ):
-            for layer in reversed(layers[page]):
+            target = "web.tab.TheType" if y < 1050 else page
+            for layer in reversed(layers[target]):
                 pen = PointInsidePen(glyf, (x, 6750 - y))
                 glyf[layer.name].draw(pen, glyf)
                 if pen.getResult():
@@ -360,9 +386,9 @@ def test_anyway_cover(machine: Machine):
         pen = PointInsidePen(glyf, (650 + x * 8, 6750 - 2760 - y * 8))
         glyf[page].draw(pen, glyf)
         assert pen.getResult() == filled
-    assert viewport(machine, command + "chrome google.com;") == viewport(
-        machine, "$chrome google.com;"
-    )
+    session = command + "chrome google.com;"
+    check_tabs(viewport(machine, session), "Anyway.FM", "Google")
+    assert active_page(machine, session) == active_page(machine, "$chrome google.com;")
 
 
 @pytest.mark.parametrize(
@@ -392,6 +418,43 @@ def test_system_pages(machine: Machine, page: str):
         assert "web.page." + page in names
 
 
+def test_tab_history(machine: Machine):
+    command = (
+        "$chrome google.com;pwd;chrome github.com;chrome thetype.com/typechat/;"
+        "chrome www.wikipedia.org;"
+    )
+    for n, titles in (
+        (1, ("Google",)),
+        (2, ("Google",)),
+        (3, ("Google", "GitHub")),
+        (4, ("Google", "GitHub", "TheType")),
+        (5, ("GitHub", "TheType", "Wikipedia")),
+    ):
+        check_tabs(viewport(instance(machine, HIST=n), command), *titles)
+    assert active_page(machine, command) == active_page(machine, "$chrome www.wikipedia.org;")
+    # A draft only opens a preview at the end of the input.
+    check_tabs(viewport(machine, "$chrome x.com;new A;chrome wiki.org;"), "X", "Wikipedia")
+    # An unfinished command and a failed screen switch leave the strip alone.
+    for suffix in ("chrome x.com", "qr;", "qc bad;"):
+        assert viewport(machine, command + suffix) == viewport(machine, command)
+    compact = shape(machine, command, {"calt": False})
+    left = next(x for name, x, *_ in compact if name == "web.chrome")
+    assert [(x - left, y) for g, x, y, *_ in compact if g.startswith("web.tab.")] == [
+        (0, 0),
+        (TAB_STEP, 0),
+        (2 * TAB_STEP, 0),
+    ]
+
+
+def test_local_tabs(machine: Machine):
+    command = "$write p <b>Hi</b>;chrome about:help;chrome <h1>Old</h1>;chrome file:///p;"
+    check_tabs(viewport(machine, command), "about.help", "HTML", "Localfile")
+    assert document(machine, command) == ("file://p", {(0, 0): ["b_72"], (0, 1): ["b_105"]})
+    session = command + "chrome file://missing;chrome about:blank;"
+    check_tabs(viewport(machine, session), "Localfile", "404", "about.blank")
+    assert active_page(machine, session) == active_page(machine, "$chrome about:blank;")
+
+
 def test_independent_responses(machine: Machine):
     text = "$chrome google.com;chrome http://github.com;chrome nope.xyz;"
     rows = [
@@ -404,11 +467,13 @@ def test_independent_responses(machine: Machine):
         "$",
     ]
     assert screen(machine, text)[0] == rows
-    assert viewport(machine, text) == viewport(machine, "$chrome nope.xyz;")
+    check_tabs(viewport(machine, text), "Google", "302", "404")
+    assert active_page(machine, text) == active_page(machine, "$chrome nope.xyz;")
     for n, target in enumerate(("google.com", "http://github.com", "nope.xyz"), 1):
         replay = instance(machine, HIST=n, STEP=0)
         assert screen(replay, text)[0] == [*rows[: 2 * n], "$"]
-        assert viewport(replay, text) == viewport(machine, f"$chrome {target};")
+        check_tabs(viewport(replay, text), *("Google", "302", "404")[:n])
+        assert active_page(replay, text) == active_page(machine, f"$chrome {target};")
 
 
 def document(machine: Machine, command: str) -> tuple[str, dict[tuple[int, int], list[str]]]:
@@ -546,7 +611,8 @@ def test_full_html_request_and_overflow(machine: Machine):
         assert document(machine, command) == (source[:30], {})
     # Repeated full requests should not exhaust HarfBuzz's operation budget.
     command = "$" + f"chrome {source};" * 16
-    assert viewport(machine, command) == viewport(machine, f"$chrome {source};")
+    check_tabs(viewport(machine, command), "HTML", "HTML", "HTML")
+    assert active_page(machine, command) == active_page(machine, f"$chrome {source};")
 
 
 def test_attribute_quotes_and_explicit_breaks(machine: Machine):
@@ -601,6 +667,11 @@ def test_browser_palette_layers(machine: Machine):
         for layer in layers[name]:
             if layer.colorID < PALETTE_START:
                 assert layer.name not in layers, name
+                if name.startswith("web.tab."):
+                    # Only the text or icon uses this ink, not the whole composite.
+                    glyf = machine[0]["glyf"]
+                    assert layer.name in glyf[name].getComponentNames(glyf)
+                    continue
                 gid = machine[0].getGlyphID(name)
                 plain = machine[0].getGlyphID(layer.name)
                 assert machine[3].get_glyph_extents(plain) == machine[2].get_glyph_extents(gid)
@@ -608,16 +679,19 @@ def test_browser_palette_layers(machine: Machine):
 
 @pytest.mark.parametrize(
     "other",
-    ["vga", "vga 12 12 3", "qr Hi", "qc h0", "play pixel", "game radar", "game bow", "new A"],
+    ["vga", "vga 12 12 3", "qr Hi", "qc h0", "play pixel", "game radar", "game bow", "new A;show"],
 )
 def test_shared_screen(machine: Machine, other: str):
     web = "chrome <h2>Live</h2><input>"
     assert viewport(machine, f"${other};{web};") == viewport(machine, f"${web};")
-    assert viewport(machine, f"${web};{other};") == viewport(machine, f"${other};")
+    session = f"$chrome x.com;{web};{other};"
+    assert viewport(machine, session) == viewport(machine, f"${other};")
+    assert viewport(machine, session + web + ";") == viewport(machine, f"${web};")
 
 
 def test_reset_and_failed_switch(machine: Machine):
-    text = "$chrome <h2>Live</h2><input>;"
+    text = "$chrome x.com;chrome <h2>Live</h2><input>;"
+    assert viewport(machine, text + "cls;chrome x.com;") == viewport(machine, "$chrome x.com;")
     assert viewport(machine, text + "qr;qc bad;") == viewport(machine, text)
     assert viewport(machine, "$cls;" + text[1:]) == viewport(machine, text)
     assert screen(machine, text + "cls;")[0] == ["$"]

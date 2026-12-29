@@ -184,7 +184,9 @@ $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 
 ### 离线浏览器
 
-输入 `$chrome about:help;` 查看帮助，也可以用 `about:os` 查看系统信息，或用 `about:blank` 打开空白页。页面完全由字体生成，不会联网。链接、按钮和输入框只供展示。要打开另一页，在同一行追加一条 `chrome` 命令即可。
+输入 `$chrome about:help;` 查看帮助，也可以用 `about:os` 查看系统信息，或用 `about:blank` 打开空白页。页面完全由字体生成，不会联网。链接、按钮和输入框只供展示。
+
+同一行内每执行一次 `chrome` 就打开一个新标签。例如，输入 `$chrome google.com;chrome github.com;`，标签栏会从左到右显示 Google 和 GitHub，当前页是 GitHub。打开第四页时，标签栏只显示最近三个标签。把 `HIST` 调回相应的命令序号，就能重看当时的标签栏和页面。普通终端命令保留标签，`cls` 或切换到其他图形画面后会清空标签。
 
 ```text
 $chrome google.com;chrome http://github.com;chrome nope.xyz;

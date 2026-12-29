@@ -23,7 +23,10 @@ if TYPE_CHECKING:
     from src.display.framebuffer import Framebuffer
     from src.font.color import Color
 
+TAB_COUNT = 3
+TAB_STEP = 2920
 TITLES = {
+    **{key: str(code) for key, code in PAGES.items()},
     **{key: site.title for key, site in sites.SITES.items()},
     **{name: "about:" + name for name in ABOUT},
     "file": "Local file",
@@ -35,30 +38,10 @@ def frame(d: Drawing) -> list[str]:
     # Leave every text field and the entire viewport transparent. No ink
     # in a different glyph depends on this frame being painted first.
     d.box(65, 65, 12670, 12670, INK, radius=315, stroke=65)
-    d.line(
-        [
-            (105, 1050),
-            (1920, 1050),
-            (1920, 495),
-            (2110, 305),
-            (6270, 305),
-            (6460, 495),
-            (6460, 1050),
-            (12700, 1050),
-        ],
-        44,
-        MUTED,
-    )
     d.box(115, 2120, 12570, 52, MUTED)
     d.box(115, 11825, 12570, 50, MUTED)
     for i, color in enumerate((RED, GOLD, GREEN)):
         d.dot(530 + 480 * i, 590, 150, color)
-    d.line([(5870, 560), (6130, 820)], 53, MUTED)
-    d.line([(6130, 560), (5870, 820)], 53, MUTED)
-    d.box(7080, 440, 60, 410, INK)
-    d.box(6905, 615, 410, 60, INK)
-    for x in range(11740, 12420, 255):
-        d.dot(x, 605, 65, INK)
     # Toolbar arrows and a circular reload icon.
     for x, sign in ((525, -1), (1050, 1)):
         d.line([(x - sign * 85, 1410), (x + sign * 95, 1595), (x - sign * 85, 1780)], 60, INK)
@@ -74,9 +57,6 @@ def frame(d: Drawing) -> list[str]:
 
 def mode(d: Drawing, key: str) -> list[str]:
     # A small, distinct silhouette accompanies the explicit footer label.
-    color = {"HTML": PURPLE, "REDIRECT": ORANGE, "ERROR": ERROR}.get(key, LINK)
-    if key != "HTTPS":
-        d.box(2170, 545, 275, 275, color, radius=69, stroke=65)
     x, y = 2260, 1580
     if key == "HTTPS":
         d.box(x - 107, y - 203, 214, 225, POSITIVE, radius=108, stroke=47)
@@ -122,21 +102,61 @@ def badge(d: Drawing, code: int, reason: str) -> list[str]:
     return d.save(f"status.{code}")
 
 
-def tab(d: Drawing, title: str) -> list[str]:
-    d.text(title, 2650, 503, 498, INK, bold=True, max_width=2970)
-    return d.save("tab." + title.replace(":", ".").replace(" ", ""))
+def tab_name(title: str) -> str:
+    return "tab." + title.replace(":", ".").replace(" ", "")
+
+
+def tab(d: Drawing, key: str, kind: str) -> None:
+    """Draw a movable title and icon without any of the page body."""
+    title = TITLES[key]
+    if key in sites.SITES:
+        sites.SITES[key].icon.draw(d, 2305, 685, 430)
+    else:
+        color = {"HTML": PURPLE, "REDIRECT": ORANGE, "ERROR": ERROR}.get(kind, LINK)
+        d.box(2170, 545, 275, 275, color, radius=69, stroke=65)
+    d.text(title, 2640, 512, 470, INK, bold=True, max_width=TAB_STEP - 870)
+    d.save(tab_name(title), layered=True, mark=True)
+
+
+def strip(d: Drawing, count: int) -> list[str]:
+    """Outline the newest tab, leaving a bottom rule below inactive tabs."""
+    left = 1920 + (count - 1) * TAB_STEP
+    right = left + (3440 if count == TAB_COUNT else 3920)
+    d.line(
+        [
+            (105, 1050),
+            (left, 1050),
+            (left, 495),
+            (left + 190, 305),
+            (right - 190, 305),
+            (right, 495),
+            (right, 1050),
+            (12700, 1050),
+        ],
+        44,
+        MUTED,
+    )
+    for i in range(count - 1):
+        d.box(1900 + i * TAB_STEP, 490, 38, 385, MUTED)
+    x = right - 435
+    d.line([(x - 130, 560), (x + 130, 820)], 53, MUTED)
+    d.line([(x + 130, 560), (x - 130, 820)], 53, MUTED)
+    x = right + (395 if count == TAB_COUNT else 600)
+    d.box(x - 28, 470, 56, 370, INK)
+    d.box(x - 185, 627, 370, 56, INK)
+    for x in (12000, 12215, 12430):
+        d.dot(x, 655, 57, INK)
+    return d.save(f"strip.{count}")
 
 
 def install(video: Framebuffer, status: dict[int, tuple[str, Color]]) -> dict[str, list[str]]:
     d = Drawing(video)
     common = frame(d)
     badges = {k: badge(d, k, reason) for k, (reason, _) in status.items()}
-    titles = {k: TITLES.get(k, str(code)) for k, code in PAGES.items()}
-    tabs = {title: tab(d, title) for title in dict.fromkeys(titles.values())}
     modes = {k: mode(d, k) for k in ("HTTPS", "ABOUT", "FILE", "HTML", "REDIRECT", "ERROR")}
     bodies = sites.install(d) | errors.install(d)
-    # Make the page marker expand in the existing final pass. Motion is
-    # entirely in gvar and does not select another lookup or page.
+    # Only the active marker expands into a page. Its title joins the
+    # preceding tab marks so GPOS can place them in a single strip.
     pages = {}
     for key, code in PAGES.items():
         if key in sites.SITES:
@@ -151,11 +171,13 @@ def install(video: Framebuffer, status: dict[int, tuple[str, Color]]) -> dict[st
             kind = "REDIRECT"
         else:
             kind = "ERROR"
+        if video.browser.tabs[key] not in video.layers:
+            tab(d, key, kind)
         pages[video.browser.pages[key]] = [
+            video.browser.tabs[key],
             *common,
             *badges[code],
             *modes[kind],
-            *tabs[titles[key]],
             *bodies.get(key, []),
         ]
     return pages

@@ -36,7 +36,11 @@ class Browser:
         self.data = cpu.field("web.text", range(32, 127))
         self.stop = cpu.g("web.stop")
         self.pages = {key: cpu.g("web.state." + key) for key in PAGES}
-        self.storage = cpu.vis(self.start, self.body, self.data, self.pages.values(), self.stop)
+        self.tabs = {key: "web." + chrome.tab_name(title) for key, title in chrome.TITLES.items()}
+        self.tab_marks = list(dict.fromkeys(self.tabs.values()))
+        self.storage = cpu.vis(
+            self.start, self.body, self.data, self.pages.values(), self.tab_marks, self.stop
+        )
         self.status = cpu.field("httpStatus", range(len(STATUS)))
         for token, (code, (reason, role)) in zip(self.status.values(), STATUS.items(), strict=True):
             line = []
@@ -92,9 +96,18 @@ class Browser:
         self.request = c.g("web.request")
         self.end = c.g("web.urlEnd")
         half = CAPACITY // 2
+        # On a fresh screen start a strip. In an open browser replace just
+        # the active page marker, leaving earlier tab titles to its left.
+        # The usual reset after the new payload drops the old page's bytes.
+        fresh = [g for g in video.screen if g != self.start]
+        targets = c.vis(fresh, self.pages.values())
 
         def stage_screen(marker: str, cells: list[str]) -> int:
-            return c.multi({g: [self.start, marker, *cells] for g in video.screen}, tag=None)
+            return c.multi(
+                {g: [self.start, marker, *cells] for g in fresh}
+                | {g: [self.tabs[key], marker, *cells] for key, g in self.pages.items()},
+                tag=None,
+            )
 
         # Reserve the slots in two passes. Each context grows by fewer
         # than 64 glyphs. The FIFO match stops at the original NUL, which
@@ -103,7 +116,7 @@ class Browser:
         extend = c.multi(
             {self.end: [c.empty] * half + [self.end, self.stop, video.reset]}, tag=None
         )
-        begin = c.action([c.chain([pc, video.screen], [(1, reserve)])], [video.screen])
+        begin = c.action([c.chain([pc, targets], [(1, reserve)])], [targets])
         more = c.action([c.chain([pc, self.end], [(1, extend)])], [self.end])
         # Match the whole group once. Starting from the PC for each byte
         # would repeatedly cross earlier commands on long sessions.
@@ -141,12 +154,10 @@ class Browser:
         cells = [c.empty] * c.RAM + [self.stop, video.reset]
         choose = c.action(
             [
-                c.chain(
-                    [pc, c.A[value], video.screen], [(2, stage_screen(self.pages[page], cells))]
-                )
+                c.chain([pc, c.A[value], targets], [(2, stage_screen(self.pages[page], cells))])
                 for value, page in ((ord("/"), "directory"), (ord("z"), "absent"), (0, "file"))
             ],
-            [c.A, video.screen],
+            [c.A, targets],
         )
         data = c.move(c.ram, send)
         separator = c.const(c.ram[0], c.send[0])

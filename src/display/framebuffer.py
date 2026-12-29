@@ -78,6 +78,9 @@ class Framebuffer:
         # Blit snapshots are consumed during service, before QR scanout.
         # The first two lanes can then hold QR data and parity work bytes.
         self.transfer = cpu.shared_scratch_lanes()
+        # After GSUB the transfer lanes are free. Use distinct IDs for
+        # unshaped COLR layers and the plain palette components below.
+        self.layer_ids = iter(cpu.vis(*self.transfer))
         self.colors: list[color.Fill] = [*map(rgb, self.mem), *self.games.colors]
         self.outlines = {}
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
@@ -902,13 +905,12 @@ class Framebuffer:
         # Firefox on macOS falls back to the first palette when a layer is
         # itself a COLR base. After GSUB, transfer IDs are free to reference
         # the original outlines, including their gvar deltas, as components.
-        scratch = iter(self.cpu.vis(*self.transfer))
         self.palette_layers: dict[str, list[tuple[str, int]]] = {}
 
         def component(name: str) -> str:
             if not glyphs[name].numberOfContours:
                 return component_name(" ")
-            layer = next(scratch)
+            layer = next(self.layer_ids)
             assert glyphs[layer].numberOfContours == 0 and metrics[layer] == (0, 0)
             pen = TTGlyphPen(glyphs)
             pen.addComponent(name, (1, 0, 0, 1, 0, 0))

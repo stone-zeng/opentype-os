@@ -68,34 +68,36 @@ class Drawing:
             self.pens[key] = TTGlyphPen(None)
         return self.pens[key]
 
-    def save(self, name: str) -> list[str]:
-        result = []
+    def save(self, name: str, *, layered: bool = False, mark: bool = False) -> list[str]:
+        """Give opaque artwork one ordered COLR stack and a foreground-only fallback."""
+        result: list[str] = []
+        stack = []
         for i, ((_, color), pen) in enumerate(self.pens.items()):
-            glyph = self.video.cpu.g("web." + name + (f".{i}" if i else ""), internal=False)
+            glyph = (
+                next(self.video.layer_ids)
+                if layered
+                else self.video.cpu.g("web." + name + (f".{i}" if i else ""), internal=mark)
+            )
             self.video.outlines[glyph] = pen.glyph()
-            layers = []
-            for j, (fill, underlay) in enumerate(self.backgrounds.pop(pen, {}).items()):
-                paper = self.video.cpu.g(f"{glyph}.paper{j}", internal=False)
+            layers = stack if layered else []
+            for fill, underlay in self.backgrounds.pop(pen, {}).items():
+                paper = next(self.video.layer_ids)
                 self.video.outlines[paper] = underlay.glyph()
                 layers.append((paper, fill))
-            self.video.layers[glyph] = [*layers, (glyph, color)]
+            layers.append((glyph, color))
+            if not layered:
+                self.video.layers[glyph] = layers
             result.append(glyph)
         self.pens.clear()
-        return result
-
-    def save_layered(self, name: str) -> list[str]:
-        """Keep an opaque page and its foreground in one ordered COLR stack."""
-        # Chrome may batch smaller glyphs before a large background glyph.
-        # Only foreground contours belong in the monochrome composite.
-        parts = self.save(name + ".ink")
-        page = self.video.cpu.g("web." + name, internal=False)
-        pen = TTGlyphPen(self.video.outlines)
-        layers = []
-        for part in parts:
-            pen.addComponent(part, (1, 0, 0, 1, 0, 0))
-            layers.extend(self.video.layers.pop(part))
-        self.video.outlines[page] = pen.glyph()
-        self.video.layers[page] = layers
+        if not layered:
+            return result
+        # Separate glyphs can be reordered by renderers that batch small outlines.
+        page = self.video.cpu.g("web." + name, internal=mark)
+        composite = TTGlyphPen(self.video.outlines)
+        for part in result:
+            composite.addComponent(part, (1, 0, 0, 1, 0, 0))
+        self.video.outlines[page] = composite.glyph()
+        self.video.layers[page] = stack
         return [page]
 
     def path(

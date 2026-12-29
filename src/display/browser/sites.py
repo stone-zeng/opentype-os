@@ -1341,11 +1341,8 @@ SITES = {
 def install(d: Drawing) -> dict[str, list[str]]:
     result = {}
     for name, site in SITES.items():
-        # Share the same glyph per ink for the tab icon and the page.
         site.draw(d)
-        site.icon.draw(d, 2305, 685, 430)
-        save = d.save_layered if site.opaque else d.save
-        result[name] = save("page." + name)
+        result[name] = d.save("page." + name, layered=site.opaque)
     for name, draw in (("help", help_page), ("os", system)):
         draw(d)
         result[name] = d.save("page." + name)
