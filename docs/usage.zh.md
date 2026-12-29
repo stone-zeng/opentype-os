@@ -2,6 +2,8 @@
 
 构建步骤见 [README](../README.zh.md#构建)。用系统自带的字体安装工具安装任意一版 TTF，然后在支持 OpenType shaping 的应用里选用。网页使用对应的 WOFF2 文件；彩色版还要求应用支持字体的 COLR/CPAL 表。
 
+在网页上使用彩色版 `opentype-os-colr.woff2` 时，给显示命令的元素设置 `font-palette: dark`，并指定深色背景。设置 `font-palette: light` 可切回浅色调色板。
+
 ## 开始会话
 
 1. 在文本框中选用 OpenType OS，禁用自动换行，并保持上下文替代（`calt`）开启，以显示多行终端视图。
@@ -192,9 +194,11 @@ $chrome google.com;chrome http://github.com;chrome nope.xyz;
 
 `chrome` 后加一个空格。参数最多可写 96 个可打印 ASCII 字符，包含前缀和空格。地址栏显示前 30 个字符，超长时在末尾加省略号。站点匹配忽略大小写，`https://`、`www.` 和末尾的 `/` 均可省略。路径必须完整匹配。
 
+输入 `$chrome x.com;` 打开 X 首页，时间线只显示[原帖](https://x.com/xiangdong_zeng/status/2136542240889774455)的第一句。输入 `$chrome https://x.com/xiangdong_zeng/status/2136542240889774455;` 打开帖子详情页，查看原帖首段。两页的互动数字均为固定快照，视频附件以静态卡片显示。
+
 | 响应 | 触发条件 |
 | --- | --- |
-| `200 OK` | `google.com`、`github.com`、`github.com/stone-zeng/opentype-os`、`wikipedia.org`（`wiki.org`）、`example.com`、`deepseek.com`（`chat.deepseek.com`）、`youtube.com`（`youtu.be`）、`x.com`、`chatgpt.com`，以及三个系统页面、行内 HTML 和已有文件。 |
+| `200 OK` | `google.com`、`github.com`、`github.com/stone-zeng/opentype-os`、`wikipedia.org`（`wiki.org`）、`example.com`、`deepseek.com`（`chat.deepseek.com`）、`youtube.com`（`youtu.be`）、`x.com`、`chatgpt.com`、`anyway.fm`，以及三个系统页面、行内 HTML 和已有文件。 |
 | `301 Moved Permanently` | `twitter.com` 指向 `https://x.com`。 |
 | `302 Found` | 用 `http://` 访问预设站点时指向 HTTPS 地址。`openai.com` 和 `chat.openai.com` 指向 `https://chatgpt.com`。重定向卡片只显示目标地址，不自动跟随。 |
 | `400 Bad Request` | 参数为空、超长或使用了不支持的协议，如 `ftp://`。 |

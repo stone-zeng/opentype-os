@@ -4,20 +4,12 @@ from typing import TYPE_CHECKING
 
 from fontTools.otlLib.builder import buildLigatureSubstSubtable
 
+from src.display.browser.sites import SITES
+
 if TYPE_CHECKING:
     from src.display.browser import Browser
     from src.display.framebuffer import Framebuffer
 
-SITES = {
-    "google": ("google.com",),
-    "github": ("github.com", "github.com/stone-zeng/opentype-os"),
-    "wikipedia": ("wikipedia.org", "wiki.org"),
-    "example": ("example.com",),
-    "deepseek": ("deepseek.com", "chat.deepseek.com"),
-    "youtube": ("youtube.com", "youtu.be"),
-    "x": ("x.com",),
-    "chatgpt": ("chatgpt.com",),
-}
 ABOUT = ("blank", "help", "os")
 INLINE = {"html": "", "embed": "html:", "data": "data:text/html,"}
 ALIASES = {"twitter.com": "moved", "chat.openai.com": "openai", "openai.com": "openai"}
@@ -33,10 +25,11 @@ def upgrade(path: str) -> str:
     return "https." + path.replace("/", ".")
 
 
+PATHS = {path: key for key, site in SITES.items() for path in site.paths}
 LOCATIONS = {
     "moved": "x.com",
     "openai": "chatgpt.com",
-    **{upgrade(path): path for paths in SITES.values() for path in paths},
+    **{upgrade(path): path for path in PATHS},
 }
 PAGES = {
     **dict.fromkeys((*SITES, *ABOUT, *INLINE, "file"), 200),
@@ -54,11 +47,10 @@ PAGES = {
 def routes() -> dict[str, str]:
     # Compile spelling variants into the same lookup as the canonical route.
     # Neither case-folding nor normalization modifies the display bytes.
-    sites = {path: key for key, paths in SITES.items() for path in paths}
     table: dict[str, str] = dict.fromkeys(("", "http://", "https://", "file://", "file:///"), "bad")
-    for path, page in (sites | ALIASES | SPECIAL).items():
+    for path, page in (PATHS | ALIASES | SPECIAL).items():
         for scheme in ("", "https://", "http://"):
-            target = upgrade(path) if scheme == "http://" and path in sites else page
+            target = upgrade(path) if scheme == "http://" and path in PATHS else page
             for www in ("", "www."):
                 for slash in ("", "/"):
                     table[scheme + www + path + slash] = target

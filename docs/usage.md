@@ -2,6 +2,8 @@
 
 For build instructions, see the [README](../README.md#build). Install either TTF variant using your operating system's font installer, then select it in an application that supports OpenType shaping. Use the corresponding WOFF2 file for web use. Color output also requires support for the font's COLR/CPAL tables.
 
+For a dark theme on the web, load `opentype-os-colr.woff2` and apply `font-palette: dark` and a dark background to the element containing the commands. Use `font-palette: light` to switch back.
+
 ## Start a session
 
 1. Select OpenType OS in a text area. Turn off line wrapping and leave contextual alternates (`calt`) enabled for the multiline terminal view.
@@ -192,9 +194,11 @@ The terminal keeps `200 OK`, `302 Found` and `404 Not Found` on separate lines. 
 
 Use one space after `chrome`. The target can contain up to 96 printable ASCII characters, including spaces and any prefix. The address bar shows the first 30 characters and adds an ellipsis for longer addresses. Site matching ignores case, an optional `https://` or `www.` prefix, and a final `/`. Each path must match in full.
 
+Type `$chrome x.com;` to see the first sentence of the [original post](https://x.com/xiangdong_zeng/status/2136542240889774455) on the X timeline. Use `$chrome https://x.com/xiangdong_zeng/status/2136542240889774455;` to read the opening paragraph. Both pages show the same fixed engagement counts and a static video card.
+
 | Response | Targets |
 | --- | --- |
-| `200 OK` | `google.com`, `github.com`, `github.com/stone-zeng/opentype-os`, `wikipedia.org` (`wiki.org`), `example.com`, `deepseek.com` (`chat.deepseek.com`), `youtube.com` (`youtu.be`), `x.com` and `chatgpt.com`. Also the three system pages, inline HTML and existing files. |
+| `200 OK` | `google.com`, `github.com`, `github.com/stone-zeng/opentype-os`, `wikipedia.org` (`wiki.org`), `example.com`, `deepseek.com` (`chat.deepseek.com`), `youtube.com` (`youtu.be`), `x.com`, `chatgpt.com` and `anyway.fm`. Also the three system pages, inline HTML and existing files. |
 | `301 Moved Permanently` | `twitter.com` points to `https://x.com`. |
 | `302 Found` | `http://` on a preset site points to HTTPS. `openai.com` and `chat.openai.com` point to `https://chatgpt.com`. The card shows the destination without following it. |
 | `400 Bad Request` | Empty or overlong target, or an unsupported scheme such as `ftp://`. |

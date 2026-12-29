@@ -78,7 +78,7 @@ class Framebuffer:
         # Blit snapshots are consumed during service, before QR scanout.
         # The first two lanes can then hold QR data and parity work bytes.
         self.transfer = cpu.shared_scratch_lanes()
-        self.colors: list[color.RGBA | color.Gradient] = [*map(rgb, self.mem), *self.games.colors]
+        self.colors: list[color.Fill] = [*map(rgb, self.mem), *self.games.colors]
         self.outlines = {}
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
         self.editor = editor.instructions(cpu) | self.axis.instructions()
@@ -917,9 +917,10 @@ class Framebuffer:
             return layer
 
         for name, parts in self.layers.items():
-            if len(parts) == 1 and isinstance(parts[0][1], color.Color):
+            if len(parts) == 1:
                 source, role = parts[0]
-                self.palette_layers[name] = [(component(source), role)]
+                if isinstance(role, color.Color) or isinstance(self.colors[role], color.ThemeColor):
+                    self.palette_layers[name] = [(component(source), role)]
         # Regular terminal letters already have a plain Geist Mono component.
         roles = self.cpu.input_colors | {
             g: self.cpu.output_colors[g] for line in self.cpu.messages.values() for g in line

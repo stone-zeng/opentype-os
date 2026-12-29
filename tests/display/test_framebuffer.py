@@ -2,6 +2,7 @@
 
 import pytest
 
+from src.display.browser.sites import Brand
 from src.display.games.bow_art import PALETTE
 from src.display.games.radar import METER_COLORS
 from src.display.games.trail import TRAIL_COLORS
@@ -63,6 +64,7 @@ def test_chart_and_color_capacity(machine: Machine):
             + len(PALETTE)
             + len(TRAIL_COLORS)
             + sum(len(clip.palette) + len(controls.PALETTE) for clip in CLIPS.values())
+            + len(Brand)
             + 2
             * sum(
                 isinstance(fill, Gradient)

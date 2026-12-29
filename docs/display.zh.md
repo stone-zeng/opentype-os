@@ -50,7 +50,9 @@ Shell 校验完 `ocr` 的参数和位图后，[`ocr.py`](../src/display/ocr.py) 
 
 [`browser/`](../src/display/browser/) 分两批从输入 FIFO 读取 `chrome` 的参数，每批最多 48 个可打印 ASCII 字符，在 HarfBuzz 单次上下文匹配的限制内。Shell 读取结尾的 NUL 并开启回复记录。遇到 `file://name` 或 `file:///name` 时，[Shell](../src/machine/shell/files.py) 按区分大小写的文件名查询当前目录，再从进程 RAM 复制最多 31 字节的正文。此后覆写或删除文件不会影响已显示的页面。
 
-[`routes.py`](../src/display/browser/routes.py) 保留地址的原始写法，把临时副本转成小写。一个 `LigatureSubst` 查找表按最长优先匹配 8 个内置站点、`about:blank`、`about:help`、`about:os` 和重定向。末尾的 `web.urlEnd` 标记能防止 `google.com.evil` 误匹配为 `google.com`。显示服务将 7 种 HTTP 响应之一的索引存入寄存器 `T`，Shell 为每条回复输出一个标记，终端排版前再将它展开成带语义颜色的文本。换页后仍能看到先前的回复，`HIST` 可按顺序重放请求。
+[`routes.py`](../src/display/browser/routes.py) 保留地址的原始写法，把临时副本转成小写。一个 `LigatureSubst` 查找表按最长优先匹配 9 个内置站点、`about:blank`、`about:help`、`about:os` 和重定向。末尾的 `web.urlEnd` 标记能防止 `google.com.evil` 误匹配为 `google.com`。显示服务将 7 种 HTTP 响应之一的索引存入寄存器 `T`，Shell 为每条回复输出一个标记，终端排版前再将它展开成带语义颜色的文本。换页后仍能看到先前的回复，`HIST` 可按顺序重放请求。
+
+[`sites.py`](../src/display/browser/sites.py) 集中注册站点名称、路径、页面和标签图标，路由表与帮助页都从这里生成。页面和标签图标共用矢量绘制方法，每种颜色合并成一个零宽字符形。专色直接写入 CPAL，可为深浅主题分别指定色值。单色版通过轮廓留白保留标志细节。
 
 扫描输出时，[`markup.py`](../src/display/browser/markup.py) 跳过属性、识别标签和实体，再分两遍传递标题与行内样式。[`layout.py`](../src/display/browser/layout.py) 每 32 列折行，裁掉第 10 行以后的内容。一个 GPOS mark-to-base 查找表把文字和控件定位到 320 个零宽单元格和 30 个地址栏锚点。12,800 × 12,800 的矢量窗框给文字留空，避免 COLR 图层遮住正文。404 页的 `gvar` 用 `CURY` 控制恐龙跳跃，用 `TIME` 平移仙人掌、云朵和碎石。站点、状态码与 HTML 语法见[浏览器用法](usage.zh.md#离线浏览器)。
 

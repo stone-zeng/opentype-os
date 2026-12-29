@@ -1,7 +1,12 @@
 """Shape complete browser sessions through the two mainline faces."""
 
-import pytest
+from unittest.mock import Mock
 
+import pytest
+from fontTools.pens.pointInsidePen import PointInsidePen
+
+from src.display.browser.art import Drawing
+from src.display.browser.sites import SITES
 from src.font.color import Color
 from tests.support.fonts import Machine, color_layers, instance
 from tests.support.framebuffer import PALETTE_START
@@ -85,6 +90,9 @@ def test_stream_limit_and_following_command(machine: Machine, size: int, status:
         ("admin", "403 Forbidden"),
         ("github.com/admin", "403 Forbidden"),
         ("google.com.evil", "404 Not Found"),
+        ("https://anyway.fm.evil", "404 Not Found"),
+        ("x.com/xiangdong_zeng/status/2136542240889774456", "404 Not Found"),
+        ("x.com/xiangdong_zeng/status/2136542240889774455/extra", "404 Not Found"),
         ("http://google.com.evil", "404 Not Found"),
         ("https://www.github.com/stone-zeng/opentype-os/x", "404 Not Found"),
         ("notgoogle.com", "404 Not Found"),
@@ -129,7 +137,9 @@ def test_response(machine: Machine, target: str, response: str):
         ("youtube.com", "YouTube"),
         ("youtu.be", "YouTube"),
         ("x.com", "X"),
+        ("x.com/xiangdong_zeng/status/2136542240889774455", "XPost"),
         ("chatgpt.com", "ChatGPT"),
+        ("anyway.fm", "Anyway.FM"),
     ],
 )
 def test_sites(machine: Machine, path: str, title: str):
@@ -147,6 +157,163 @@ def test_sites(machine: Machine, path: str, title: str):
     redirect = viewport(machine, f"$chrome http://www.{path}/;")
     assert ("web.status.302", 30_000, -6100, 0, 0) in redirect
     assert ("web.location." + path.replace("/", "."), 30_000, -6100, 0, 0) in redirect
+    assert not any(name.startswith("web.page." + title.lower()) for name, *_ in redirect)
+
+
+@pytest.mark.parametrize(
+    "site, colors",
+    [
+        ("google", ("4285F4", "EA4335", "FBBC05", "34A853")),
+        ("github", ("24292E",)),
+        ("wikipedia", ("000000",)),
+        ("example", ("000000",)),
+        ("deepseek", ("4D6BFE",)),
+        ("x", ("000000",)),
+        ("xpost", ("000000",)),
+        ("chatgpt", ("000000",)),
+        ("youtube", ("FF0033",)),
+        ("anyway.fm", ("F60C3E",)),
+    ],
+)
+def test_site_ink(machine: Machine, site: str, colors: tuple[str, ...]):
+    mono, color, *_ = machine
+    glyf, layers = mono["glyf"], color_layers(color)
+    light, dark = color["CPAL"].palettes
+    night = {"24292E": "FFFFFF", "000000": "FFFFFF", "4D6BFE": "6799FE"}
+    page = "web.page." + site
+    found = set()
+    for name, parts in layers.items():
+        if name != page and not name.startswith(page + "."):
+            continue
+        # Only the favicon extends above the address bar.
+        glyph = glyf[name]
+        if glyph.yMax <= 5750:
+            continue
+        assert all(
+            2050 <= x <= 2560 and 5800 <= y <= 6350 for x, y in glyph.coordinates if y > 5750
+        )
+        if site != "example":
+            assert glyph.yMin < 4500  # The page and tab share one glyph per ink.
+        ink = parts[-1]
+        rgb = light[ink.colorID].hex()[1:7]
+        found.add(rgb)
+        assert dark[ink.colorID].hex() == "#" + night.get(rgb, rgb) + "FF"
+        if rgb in night:
+            assert ink.name not in layers
+    assert found == set(colors)
+
+
+@pytest.mark.parametrize(
+    "site, opening, ink",
+    [
+        ("github", (1150, 3160), (1150, 2740)),  # Cat silhouette
+        ("deepseek", (6521, 4070), (6429, 4070)),  # Eye
+        ("chatgpt", (6400, 4520), (6760, 4520)),  # Inner hexagon
+        ("youtube", (1480, 3285), (1000, 3285)),  # Play triangle
+    ],
+)
+def test_logo_cutouts(machine: Machine, site: str, opening: tuple[int, int], ink: tuple[int, int]):
+    glyf = machine[0]["glyf"]
+    for (x, y), filled in ((opening, False), (ink, True)):
+        pen = PointInsidePen(glyf, (x, 6750 - y))
+        glyf["web.page." + site].draw(pen, glyf)
+        assert pen.getResult() == filled
+
+
+def test_globe_layers(machine: Machine):
+    # Keep the shading behind the puzzle seams and off the monochrome face.
+    color = machine[1]
+    names = {n for n, *_ in viewport(machine, "$chrome wiki.org;") if n.startswith("web.page.")}
+    layers = color_layers(color)
+    (globe,) = (n for n in names if len(layers[n]) > 1)
+    paper, highlight, shadow, seams = layers[globe]
+    assert seams.name == globe
+    assert names.isdisjoint({paper.name, highlight.name, shadow.name})
+    for palette in color["CPAL"].palettes:
+        assert [palette[layer.colorID].hex() for layer in layers[globe]] == [
+            "#DDDFE2FF",
+            "#F0F1F2FF",
+            "#B4B8BEFF",
+            "#85898EFF",
+        ]
+
+
+def test_x_timeline_and_post(machine: Machine):
+    url = "https://x.com/xiangdong_zeng/status/2136542240889774455"
+    session = f"$chrome x.com;chrome {url};chrome x.com;"
+    assert screen(machine, session)[0].count("> 200 OK") == 3
+    for n, target in enumerate(("x.com", url, "x.com"), 1):
+        replay = instance(machine, HIST=n)
+        assert document(replay, session) == (target[:30], {})
+        run = viewport(replay, session)
+        assert run == viewport(machine, f"$chrome {target};")
+        names = {name for name, *_ in run}
+        assert ("web.page.x" in names) == (target == "x.com")
+        assert ("web.page.xpost" in names) == (target == url)
+        assert ("web.more" in names) == (target == url)
+
+
+def test_x_post_text():
+    def body(page: str) -> list[str]:
+        drawing = Mock(spec=Drawing)
+        SITES[page].draw(drawing)
+        labels = [call.args[0] for call in drawing.text.call_args_list]
+        return labels[labels.index("Dec 25, 2026") + 1 : labels.index("OpenType OS")]
+
+    intro = ["Introducing OpenType OS, a full-", "fledged OS in a single font."]
+    assert body("x") == intro
+    assert body("xpost") == [
+        *intro,
+        "CPU, RAM, filesystem, shell,",
+        "brainfuck, qr-code, video player,",
+        "games, font editor, and even an LLM:",
+        "it’s just a font!",
+    ]
+
+
+def test_x_action_colors(machine: Machine):
+    mono, color, *_ = machine
+    layers = color_layers(color)
+    for page in ("x", "xpost"):
+        # Both the heart and its count are pink in either theme. The other
+        # three actions occupy a separate, palette-sensitive layer.
+        actions = {}
+        for name, parts in layers.items():
+            if not name.startswith(f"web.page.{page}."):
+                continue
+            glyph = mono["glyf"][name]
+            if glyph.yMax < 6750 - 10800:
+                colors = tuple(
+                    palette[parts[0].colorID].hex() for palette in color["CPAL"].palettes
+                )
+                actions[colors] = glyph
+        like = actions["#F91880FF", "#F91880FF"]
+        other = actions["#536471FF", "#8B98A5FF"]
+        assert 7300 < like.xMin < 7600  # Heart
+        assert 8500 < like.xMax < 8900  # Three digits
+        assert all(x < 7300 or x > 8900 for x, _ in other.coordinates)
+
+
+def test_anyway_cover(machine: Machine):
+    mono, color, *_ = machine
+    command = "$chrome https://anyway.fm;"
+    names = [name for name, *_ in viewport(machine, command)]
+    page = "web.page.anyway.fm"
+    assert page in names
+    white, red = color_layers(color)[page]
+    assert white.name not in names and red.name == page
+    for palette in color["CPAL"].palettes:
+        assert palette[white.colorID].hex() == "#FFFFFFFF"
+
+    # The top arrow and the record have real cutouts in the monochrome cover.
+    glyf = mono["glyf"]
+    for x, y, filled in ((340, 54, False), (340, 91, True), (239, 365, False), (275, 365, True)):
+        pen = PointInsidePen(glyf, (650 + x * 8, 6750 - 2760 - y * 8))
+        glyf[page].draw(pen, glyf)
+        assert pen.getResult() == filled
+    assert viewport(machine, command + "chrome google.com;") == viewport(
+        machine, "$chrome google.com;"
+    )
 
 
 @pytest.mark.parametrize(

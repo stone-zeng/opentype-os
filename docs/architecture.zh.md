@@ -107,7 +107,7 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 
 编译器通过复用字符形和查找表记录，将虚拟机和各个设备的资源用量控制在 OpenType 和 HarfBuzz 的限制内。
 
-- **65,535 个字符形与 `post` v2 名称上限**：当前构建包含 59,686 个字符形。执行阶段不重叠的子系统会共用临时字段。`NativeMachine.shared_scratch_lanes()` 提供 16 × 256 字节的通道，分别用于 CPU 算术、编译器、位块传输快照、数字识别、二维码编码、量子线路模拟、浏览器路由与排版。`ram_bus` 也用于帧缓冲的行寻址。调试器则复用终端的 48 × 16 单元格网格。
+- **65,535 个字符形与 `post` v2 名称上限**：当前构建包含 59,719 个字符形。执行阶段不重叠的子系统会共用临时字段。`NativeMachine.shared_scratch_lanes()` 提供 16 × 256 字节的通道，分别用于 CPU 算术、编译器、位块传输快照、数字识别、二维码编码、量子线路模拟、浏览器路由与排版。`ram_bus` 也用于帧缓冲的行寻址。调试器则复用终端的 48 × 16 单元格网格。
 - **16 位 GSUB 偏移限制**：OpenType 的 `LookupList` 与 `Lookup` 表都使用 16 位偏移。[`Assembler`](../src/font/ot.py) 会合并兼容的嵌套替换，并将格式 3 上下文规则打包为格式 2 类子表。[`PackedLookupList`](../src/font/packing.py) 复用相同的查找表记录和 8 字节扩展头。每个扩展头与引用它的记录相距最多 65,535 字节，再用 32 位偏移指向共享子表体。
 - **HarfBuzz 16,384 子表引用上限**：即使共享字节，重复调用查找表仍会计入子表引用总数。`_share_replays()` 为重复出现的多子表查找表套上单子表分派器，将总引用数控制在 16,384 以下。
 - **ROM 容量**：常驻 `sh` 与 `bf` 可用 2,991 字节 ROM 空间（[`isa.py`](../src/machine/isa.py) 通过单字节向量与双字节索引跳转压缩常用 shell 分支）。
@@ -120,15 +120,15 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 
 | 子系统 | 指标 | 当前数值 | 上限 / 说明 |
 | --- | --- | --- | --- |
-| **字体产物与表** | 单色版 TTF / WOFF2 | 31.8 MiB / 4.05 MiB | `build/opentype-os.{ttf,woff2}`（Brotli 级别 6） |
-| | 彩色版 TTF / WOFF2 | 32.0 MiB / 4.12 MiB | `build/opentype-os-colr.{ttf,woff2}`（附加 `COLR`/`CPAL`） |
-| | 字符形数量 | 59,686 | 上限 65,535（余 5,849；`post` v2 名称槽余 5,596） |
+| **字体产物与表** | 单色版 TTF / WOFF2 | 31.8 MiB / 4.06 MiB | `build/opentype-os.{ttf,woff2}`（Brotli 级别 6） |
+| | 彩色版 TTF / WOFF2 | 32.0 MiB / 4.13 MiB | `build/opentype-os-colr.{ttf,woff2}`（附加 `COLR`/`CPAL`） |
+| | 字符形数量 | 59,719 | 上限 65,535（余 5,816；`post` v2 名称槽余 5,563） |
 | | `GSUB` 表体积 | 8.15 MiB | 9,709 个查找表索引复用 3,841 条物理记录 |
 | | `GSUB` 子表引用数 | 15,468 | < 16,384（HarfBuzz 校验上限） |
 | | `GSUB` `LookupList` 头部 / 最大 `Offset16` | 62,504 B / 60,906 B | 上限 65,534 B / 65,535 B |
 | | `GSUB` `FeatureVariations` | 4,511 条记录 | 驱动 `rvrn`（`HIST`、`STEP`）与 `rclt`（`TIME`） |
-| | `GDEF` / `GPOS` | 1,359 组 `MarkGlyphSets` / 262 个查找表 | `GPOS` 38.8 KiB（6 个 `mark` + 1 个 `calt` 顶层查找表） |
-| | `glyf` / `gvar` / `COLR` | 5.77 MiB / 16.5 MiB / 185 KiB | 彩色版含 `COLR` v0/v1 与深/浅两套 `CPAL` 调色板 |
+| | `GDEF` / `GPOS` | 1,359 组 `MarkGlyphSets` / 262 个查找表 | `GPOS` 38.9 KiB（6 个 `mark` + 1 个 `calt` 顶层查找表） |
+| | `glyf` / `gvar` / `COLR` | 5.79 MiB / 16.5 MiB / 185 KiB | 彩色版含 `COLR` v0/v1 与深/浅两套 `CPAL` 调色板 |
 | | 变体轴（`fvar` / `STAT`） | 5 条 | `HIST`（0–33）、`STEP`（0–65）、`CURX`/`CURY`（0–255）、`TIME`（0–1000） |
 | **虚拟机与存储** | 字长与寄存器 | 32 位回绕（`azjk`） | 32 位私有字（`rhil`）、辅助字（`aux0`–`aux3`）、16 × 256 共享暂存通道 |
 | | 进程与内存 | 2 个上下文 × 40 B RAM | 每进程独立寄存器与 8 × 8 字符形草稿 |
@@ -142,7 +142,7 @@ OpenType 先执行 GSUB，再执行 GPOS。shaping 开始时，排版引擎根�
 | | 字符形编辑器 | 8 × 8 草稿、1 条会话轴 | 单色 16 B / 三色或双母版 29 B；24 位有符号轴；支持 `liga`、`salt`、`map`/`chr` |
 | | 数字识别（`ocr`） | 16 × 16 × 10 个 `int8` 权重和 10 个偏置 | UCI Optdigits 测试集以 8 为阈值二值化后，正确识别 1,648 / 1,797（91.71%） |
 | | 二维码 | 版本 4-L、掩码 0 | 1–78 可打印 ASCII 字符；纯 GSUB 计算 80 数据字节 + 20 RS 校验字节 |
-| | [离线浏览器](display.zh.md#离线浏览器) | 8 个站点、3 个系统页面、7 种状态码 | 参数 96 字节，虚拟文件 31 字节，地址栏 30 个字符，HTML 网格 32 列 × 10 行 |
+| | [离线浏览器](display.zh.md#离线浏览器) | 9 个站点、3 个系统页面、7 种状态码 | 参数 96 字节，虚拟文件 31 字节，地址栏 30 个字符，HTML 网格 32 列 × 10 行 |
 | | 量子线路 | 3 个量子比特，1–10 个门 | 1,080 个稳定子态（忽略全局相位）；8 类 Clifford 门按作用位置共有 27 种；显示精确概率与相对相位 |
 | | 视频与游戏 | 128 × 96 @ 10 fps / 2 款 `gvar` 游戏 | 像素与矢量视频（`TIME` + `rclt`）；`radar`（64 种子）与 `bow`（65,536 种子） |
 | **语言模型** | 编码器（`BigramEncoder`） | 49 字符类、777 二元组、20 比特 | 1–35 ASCII 提示词、`[-3, 3]` `int8` 权重、`[-32, 31]` 饱和扫描 |

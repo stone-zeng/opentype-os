@@ -24,6 +24,14 @@ type RGBA = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
+class ThemeColor:
+    """One extra palette slot with different light and dark RGB values."""
+
+    light: str
+    dark: str
+
+
+@dataclass(frozen=True)
 class Gradient:
     """Three stops fitted to a layer, with the midtone as its COLRv0 fallback."""
 
@@ -65,6 +73,9 @@ class Gradient:
         }
 
 
+type Fill = RGBA | ThemeColor | Gradient
+
+
 def rgba(hex_color: str) -> RGBA:
     """Convert an RGB hex color to the normalized RGBA format used by FontTools."""
     rgb = bytes.fromhex(hex_color)
@@ -98,7 +109,7 @@ def install(
     font: FontBuilder,
     semantic_colors: Mapping[str, Color],
     *,
-    extra_colors: Sequence[RGBA | Gradient] | None = None,
+    extra_colors: Sequence[Fill] | None = None,
     extra_layers: Mapping[str, Sequence[tuple[str, int]]] | None = None,
 ) -> None:
     """Share layer glyphs between gradient paints and flat-color fallbacks."""
@@ -122,16 +133,23 @@ def install(
             (name, int(index) if isinstance(index, Color) else offset + index)
             for name, index in parts
         ]
-    colors: list[RGBA | Gradient] = list(extra_colors or [])
+    colors = [rgba(c.midtone) if isinstance(c, Gradient) else c for c in extra_colors or ()]
     gradients: dict[int, tuple[Gradient, tuple[int, int, int]]] = {}
     for i, fill in enumerate(extra_colors or []):
         if isinstance(fill, Gradient):
-            colors[i] = rgba(fill.midtone)
             first = offset + len(colors)
             gradients[offset + i] = (fill, (first, offset + i, first + 1))
             colors.extend((rgba(fill.highlight), rgba(fill.shadow)))
+    palettes = [list(palette) for palette in PALETTES]
+    for fill in colors:
+        if isinstance(fill, ThemeColor):
+            palettes[0].append(rgba(fill.light))
+            palettes[1].append(rgba(fill.dark))
+        else:
+            for palette in palettes:
+                palette.append(fill)
     font.setupCPAL(
-        [palette + colors for palette in PALETTES],
+        palettes,
         paletteTypes=[
             ColorPaletteType.USABLE_WITH_LIGHT_BACKGROUND,
             ColorPaletteType.USABLE_WITH_DARK_BACKGROUND,

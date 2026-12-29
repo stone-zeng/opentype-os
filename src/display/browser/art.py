@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING
 
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.svgLib.path import parse_path
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 from src.display.quantum_art import FONT
 from src.display.types import Point
 from src.font import outlines
-from src.font.color import Color
+from src.font.color import Color, Fill
 
 if TYPE_CHECKING:
     from src.display.framebuffer import Framebuffer
@@ -32,11 +33,10 @@ PIXELS = FONT | {
 
 @cache
 def face(bold: bool) -> dict[str, Glyph]:
-    if not bold:
-        return outlines.load()
-    # The fixed language labels on the encyclopedia include three accents.
-    chars = [*map(chr, range(32, 127)), *"ñçê"]
-    return outlines.load(outlines.BOLD_SOURCE, bold=True, chars=chars)
+    # Extra characters are part of fixed page artwork, outside the ASCII FIFO.
+    source = outlines.BOLD_SOURCE if bold else outlines.SOURCE
+    chars = [*map(chr, range(32, 127)), *("ñçê" if bold else "’")]
+    return outlines.load(source, bold=bold, chars=chars)
 
 
 class Drawing:
@@ -45,6 +45,15 @@ class Drawing:
     def __init__(self, video: Framebuffer) -> None:
         self.video, self.top = video, video.top(0)
         self.pens: dict[tuple[bool, int], TTGlyphPen] = {}
+        self.backgrounds: dict[TTGlyphPen, dict[int, TTGlyphPen]] = {}
+        self.inks: dict[Fill, int] = {}
+
+    def color(self, fill: Fill) -> int:
+        """Share an exact fill across the pages and their tab icons."""
+        if fill not in self.inks:
+            self.inks[fill] = len(self.video.colors)
+            self.video.colors.append(fill)
+        return self.inks[fill]
 
     def pen(self, color: int) -> TTGlyphPen:
         key = isinstance(color, Color), color
@@ -57,10 +66,35 @@ class Drawing:
         for i, ((_, color), pen) in enumerate(self.pens.items()):
             glyph = self.video.cpu.g("web." + name + (f".{i}" if i else ""), internal=False)
             self.video.outlines[glyph] = pen.glyph()
-            self.video.layers[glyph] = [(glyph, color)]
+            layers = []
+            for j, (fill, underlay) in enumerate(self.backgrounds.pop(pen, {}).items()):
+                paper = self.video.cpu.g(f"{glyph}.paper{j}", internal=False)
+                self.video.outlines[paper] = underlay.glyph()
+                layers.append((paper, fill))
+            self.video.layers[glyph] = [*layers, (glyph, color)]
             result.append(glyph)
         self.pens.clear()
         return result
+
+    def path(
+        self,
+        data: str,
+        x: float,
+        y: float,
+        scale: float,
+        color: int,
+        backing: Sequence[tuple[int, str]] = (),
+    ) -> None:
+        """Place a quadratic path and its COLR-only backgrounds at the same scale."""
+        pen = self.pen(color)
+        transform = (scale, 0, 0, -scale, x, self.top - y)
+        parse_path(data, TransformPen(pen, transform))
+        # Each background ink is drawn once behind all sizes of the logo.
+        for fill, path in backing:
+            pens = self.backgrounds.setdefault(pen, {})
+            if fill not in pens:
+                pens[fill] = TTGlyphPen(None)
+            parse_path(path, TransformPen(pens[fill], transform))
 
     def polygon(self, points: Sequence[Point], color: int = INK, *, hole: bool = False) -> None:
         # Clockwise ink in screen coordinates, counterclockwise counters.

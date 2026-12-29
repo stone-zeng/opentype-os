@@ -16,7 +16,7 @@ from src.display.browser.art import (
     RED,
     Drawing,
 )
-from src.display.browser.routes import ABOUT, INLINE, LOCATIONS, PAGES, SITES
+from src.display.browser.routes import ABOUT, INLINE, LOCATIONS, PAGES
 from src.display.quantum_art import ORANGE
 
 if TYPE_CHECKING:
@@ -24,14 +24,7 @@ if TYPE_CHECKING:
     from src.font.color import Color
 
 TITLES = {
-    "google": "Google",
-    "github": "GitHub",
-    "wikipedia": "Wikipedia",
-    "example": "Example",
-    "deepseek": "DeepSeek",
-    "youtube": "YouTube",
-    "x": "X",
-    "chatgpt": "ChatGPT",
+    **{key: site.title for key, site in sites.SITES.items()},
     **{name: "about:" + name for name in ABOUT},
     "file": "Local file",
     **dict.fromkeys(INLINE, "HTML"),
@@ -81,8 +74,9 @@ def frame(d: Drawing) -> list[str]:
 
 def mode(d: Drawing, key: str) -> list[str]:
     # A small, distinct silhouette accompanies the explicit footer label.
-    color = {"HTTPS": POSITIVE, "HTML": PURPLE, "REDIRECT": ORANGE, "ERROR": ERROR}.get(key, LINK)
-    d.box(2170, 545, 275, 275, color, radius=69, stroke=65)
+    color = {"HTML": PURPLE, "REDIRECT": ORANGE, "ERROR": ERROR}.get(key, LINK)
+    if key != "HTTPS":
+        d.box(2170, 545, 275, 275, color, radius=69, stroke=65)
     x, y = 2260, 1580
     if key == "HTTPS":
         d.box(x - 107, y - 203, 214, 225, POSITIVE, radius=108, stroke=47)
@@ -145,7 +139,7 @@ def install(video: Framebuffer, status: dict[int, tuple[str, Color]]) -> dict[st
     # entirely in gvar and does not select another lookup or page.
     pages = {}
     for key, code in PAGES.items():
-        if key in SITES:
+        if key in sites.SITES:
             kind = "HTTPS"
         elif key in ABOUT:
             kind = "ABOUT"
