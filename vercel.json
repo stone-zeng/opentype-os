@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "cp build/opentype-os.woff2 build/opentype-os-colr.woff2 public/",
+  "outputDirectory": "public",
+  "git": {
+    "deploymentEnabled": false
+  }
+}

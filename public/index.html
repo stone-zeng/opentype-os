@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenType OS</title>
+  <style>
+    @font-face {
+      font-family: OS;
+      src: url("opentype-os.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: OSColor;
+      src: url("opentype-os-colr.woff2") format("woff2");
+    }
+
+    body {
+      width: calc(100% - 2rem);
+      max-width: 52rem;
+      margin: 1rem auto;
+      font: 14px system-ui, sans-serif;
+    }
+
+    label {
+      display: block;
+    }
+
+    .top {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 10rem;
+      gap: 0.5rem;
+    }
+
+    .top input,
+    .top select {
+      box-sizing: border-box;
+      width: 100%;
+      margin-top: 0.25rem;
+      padding: 0.4rem;
+      font: inherit;
+    }
+
+    #input {
+      font: 16px ui-monospace, monospace;
+    }
+
+    .axis {
+      display: grid;
+      grid-template-columns: 4rem minmax(0, 1fr) 3rem;
+      gap: 0.5rem;
+      align-items: center;
+      margin-top: 0.5rem;
+    }
+
+    .axis input {
+      min-width: 0;
+    }
+
+    .axis output {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .display {
+      overflow: auto;
+      padding: 1rem;
+      min-height: 22rem;
+      white-space: pre;
+      font: 16px/1.3 OS, monospace;
+      border: 1px solid #ccc;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    #color {
+      font-family: OSColor, monospace;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="top">
+    <label>Input
+      <input id="input" type="text" value="$help;llm what is opentype os;chrome about:help;" spellcheck="false"
+        autocorrect="off" autocapitalize="off">
+    </label>
+
+    <label>Feature
+      <select id="feature">
+        <option value="">Default</option>
+        <option value="ss01">ss01</option>
+        <option value="ss02">ss02</option>
+        <option value="ss03">ss03</option>
+        <option value="ss04">ss04</option>
+        <option value="ss05">ss05</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="axis">
+    <label for="hist">HIST</label>
+    <input id="hist" data-axis="HIST" type="range" min="0" max="33" value="33">
+    <output>33</output>
+  </div>
+  <div class="axis">
+    <label for="step">STEP</label>
+    <input id="step" data-axis="STEP" type="range" min="0" max="65" value="65">
+    <output>65</output>
+  </div>
+  <div class="axis">
+    <label for="curx">CURX</label>
+    <input id="curx" data-axis="CURX" type="range" min="0" max="255" value="128">
+    <output>128</output>
+  </div>
+  <div class="axis">
+    <label for="cury">CURY</label>
+    <input id="cury" data-axis="CURY" type="range" min="0" max="255" value="128">
+    <output>128</output>
+  </div>
+  <div class="axis">
+    <label for="time">TIME</label>
+    <input id="time" data-axis="TIME" type="range" min="0" max="1000" value="0">
+    <output>0</output>
+  </div>
+
+  <div>Monochrome</div>
+  <pre id="mono" class="display"></pre>
+  <div>Color</div>
+  <pre id="color" class="display"></pre>
+
+  <script>
+    const input = document.querySelector("#input");
+    const feature = document.querySelector("#feature");
+    const axes = [...document.querySelectorAll("[data-axis]")];
+    const displays = [...document.querySelectorAll(".display")];
+
+    function update() {
+      const variations = axes.map(axis => {
+        axis.nextElementSibling.value = axis.value;
+        return `"${axis.dataset.axis}" ${axis.value}`;
+      }).join(", ");
+      const features = feature.value ? `"${feature.value}" 1` : "normal";
+
+      for (const display of displays) {
+        display.textContent = input.value;
+        display.style.fontVariationSettings = variations;
+        display.style.fontFeatureSettings = features;
+      }
+    }
+
+    input.addEventListener("input", update);
+    feature.addEventListener("change", update);
+    axes.forEach(axis => axis.addEventListener("input", update));
+    update();
+  </script>
+</body>
+
+</html>
