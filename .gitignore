@@ -1,8 +1,12 @@
 .DS_Store
 .env.local
+.astro/
 .venv/
 .vercel/
 .vscode/
 __pycache__/
 build/
+dist/
+public/
+node_modules/
 temp/
