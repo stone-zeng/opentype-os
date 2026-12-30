@@ -16,30 +16,30 @@ Because `LanguageModel.scanout()` runs after CPU execution and `bye`/`cls` clear
 
 Inference is split into two exact integer stages (see [`manifest.json`](../assets/llm/manifest.json)):
 
-| Stage | Module | Key parameters |
-| --- | --- | --- |
-| Encoder | [`BigramEncoder`](../src/llm/model.py), [`encoder.py`](../src/llm/gsub/encoder.py) | 1–35 ASCII chars → 49-class lowercase folding → 777 active bigram clusters → `int8` weights in `[-3, 3]`, bias in `[-16, 16]` → saturated `[-32, 31]` accumulation → 20 binary context bits. |
+| Stage   | Module                                                                                                                                        | Key parameters                                                                                                                                                                                 |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Encoder | [`BigramEncoder`](../src/llm/model.py), [`encoder.py`](../src/llm/gsub/encoder.py)                                                            | 1–35 ASCII chars → 49-class lowercase folding → 777 active bigram clusters → `int8` weights in `[-3, 3]`, bias in `[-16, 16]` → saturated `[-32, 31]` accumulation → 20 binary context bits.   |
 | Decoder | [`BilinearSubwordDecoder`](../src/llm/model.py), [`decoder.py`](../src/llm/gsub/decoder.py), [`arithmetic.py`](../src/llm/gsub/arithmetic.py) | 160-token constrained BPE subword vocabulary (1–6 chars/token), 9 attention heads, `key_dim = 4`, signed binary queries `{-1, +1}`, up to 16 autoregressive steps, truncated to 16 characters. |
 
 ### Model parameters
 
-| Scope | Parameter | Value |
-| --- | --- | --- |
-| **Input / output** | Prompt length (`ENC_LEN`) | 1–35 printable ASCII characters (excluding `;`) |
-| | Max decode steps / output length | At most 16 autoregressive steps; `MAX_OUTPUT` is 16, and output beyond 16 printable ASCII characters is truncated |
-| **Encoder** (`BigramEncoder`) | Architecture | Translation-invariant character-bigram encoder with saturated integer accumulation |
-| | Character folding | 49 classes (48 case-insensitive alphanumeric/punctuation symbols + class 0 boundary/other) |
-| | Active bigram clusters | 777 active clusters (+ cluster 0 fixed all-zero), mapped via `49 × 49` table |
-| | Context width (`channels`) | 20 binary bits (`0`/`1`) |
-| | Quantization & accumulator | `int8` weights in `[-3, 3]`, bias in `[-16, 16]`, accumulator clamped to `[-32, 31]` |
-| **Decoder** (`BilinearSubwordDecoder`) | Architecture | Autoregressive multi-head signed bilinear cross-attention over constrained BPE subwords |
-| | Subword vocabulary (`vocab_size`) | 160 BPE tokens (1–6 printable ASCII characters each; complete answers ≥ 5 chars forbidden) |
-| | Attention heads (`heads`) / key width (`key_dim`) | 9 heads, `key_dim = 4` (20 context bits packed into 10 two-bit crumbs per head) |
-| | Queries & weights | Signed binary queries `{-1, +1}`; `int8` context/history weights in `[-3, 3]`, head bias in `[-16, 16]` |
-| | Position weights ($\alpha$) | `[1]` at step 0; the two most recent history items then have weights 4 and 2, with older items weighted 1 |
-| | Readout | `161 × 512` `(prev_token, 9-bit head code)` table (0 conflicts; `0` = EOS, `1..160` = next token) |
-| **Scale & footprint** | Weight / table size | 114,841 integer weights + 84,833 lookup entries (284.8 KiB total in [`encoder.npz`](../assets/llm/encoder.npz) + [`decoder.npz`](../assets/llm/decoder.npz)) |
-| | Standalone GSUB footprint | 4,338 glyphs (1,034 encoder + 3,304 decoder), 564 lookup indices (364 `rlig`), 358 KiB `GSUB` |
+| Scope                                  | Parameter                                         | Value                                                                                                                                                        |
+| -------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Input / output**                     | Prompt length (`ENC_LEN`)                         | 1–35 printable ASCII characters (excluding `;`)                                                                                                              |
+|                                        | Max decode steps / output length                  | At most 16 autoregressive steps; `MAX_OUTPUT` is 16, and output beyond 16 printable ASCII characters is truncated                                            |
+| **Encoder** (`BigramEncoder`)          | Architecture                                      | Translation-invariant character-bigram encoder with saturated integer accumulation                                                                           |
+|                                        | Character folding                                 | 49 classes (48 case-insensitive alphanumeric/punctuation symbols + class 0 boundary/other)                                                                   |
+|                                        | Active bigram clusters                            | 777 active clusters (+ cluster 0 fixed all-zero), mapped via `49 × 49` table                                                                                 |
+|                                        | Context width (`channels`)                        | 20 binary bits (`0`/`1`)                                                                                                                                     |
+|                                        | Quantization & accumulator                        | `int8` weights in `[-3, 3]`, bias in `[-16, 16]`, accumulator clamped to `[-32, 31]`                                                                         |
+| **Decoder** (`BilinearSubwordDecoder`) | Architecture                                      | Autoregressive multi-head signed bilinear cross-attention over constrained BPE subwords                                                                      |
+|                                        | Subword vocabulary (`vocab_size`)                 | 160 BPE tokens (1–6 printable ASCII characters each; complete answers ≥ 5 chars forbidden)                                                                   |
+|                                        | Attention heads (`heads`) / key width (`key_dim`) | 9 heads, `key_dim = 4` (20 context bits packed into 10 two-bit crumbs per head)                                                                              |
+|                                        | Queries & weights                                 | Signed binary queries `{-1, +1}`; `int8` context/history weights in `[-3, 3]`, head bias in `[-16, 16]`                                                      |
+|                                        | Position weights ($\alpha$)                       | `[1]` at step 0; the two most recent history items then have weights 4 and 2, with older items weighted 1                                                    |
+|                                        | Readout                                           | `161 × 512` `(prev_token, 9-bit head code)` table (0 conflicts; `0` = EOS, `1..160` = next token)                                                            |
+| **Scale & footprint**                  | Weight / table size                               | 114,841 integer weights + 84,833 lookup entries (284.8 KiB total in [`encoder.npz`](../assets/llm/encoder.npz) + [`decoder.npz`](../assets/llm/decoder.npz)) |
+|                                        | Standalone GSUB footprint                         | 4,338 glyphs (1,034 encoder + 3,304 decoder), 564 lookup indices (364 `rlig`), 358 KiB `GSUB`                                                                |
 
 ## Stage 1: Saturated bigram encoder
 
@@ -70,20 +70,20 @@ where the recency weights are $\alpha = [1]$ at step 0 and $\alpha = [1, \dots, 
 
 In [`decoder.py`](../src/llm/gsub/decoder.py) and [`arithmetic.py`](../src/llm/gsub/arithmetic.py), `install_generator()` compiles this without floating-point math or a CPU loop:
 
-1. **Crumb packing & transpose**: `LigatureSubst` pairs the 20 context bits into 10 two-bit *crumbs* (4 values each), expands crumb 0 into the persistent `[start, prev.0, lane_0..9_head_0, slot_0, ..., slot_8]` layout, and uses `ReverseChainSingleSubst` to copy crumbs 1–9 into all 9 head lanes. Zero-contribution lanes and unreachable vocabulary rows are pruned at compile time.
+1. **Crumb packing & transpose**: `LigatureSubst` pairs the 20 context bits into 10 two-bit _crumbs_ (4 values each), expands crumb 0 into the persistent `[start, prev.0, lane_0..9_head_0, slot_0, ..., slot_8]` layout, and uses `ReverseChainSingleSubst` to copy crumbs 1–9 into all 9 head lanes. Zero-contribution lanes and unreachable vocabulary rows are pruned at compile time.
 2. **Per-step query & KV expansion** (`prepare_step()`):
-   - Broadcasts the current `prev.<row>` token across all 9 head `slot` markers.
-   - Expands `prev.<row>` into its printable output characters plus a `read.<row>` marker, while cloning persistent context lanes and past history KV marks (`history_key` weight 1, `recent_key` weight 2) into work marks paired with `q.slot`.
-   - Each head's arrived slot emits the step's newest KV contribution (`weight 1` at step 0, `4` thereafter) plus `head_bias`, appends a `recent_key` entry for future steps, and emits the 4-bit binary query `q.<0..15>`.
-   - Two `ReverseChainSingleSubst` lookups propagate `q` leftward within each head lane and evaluate every context/history dot product into integer term glyphs (`first.term`, `ordinary.term`, `last.term`).
+    - Broadcasts the current `prev.<row>` token across all 9 head `slot` markers.
+    - Expands `prev.<row>` into its printable output characters plus a `read.<row>` marker, while cloning persistent context lanes and past history KV marks (`history_key` weight 1, `recent_key` weight 2) into work marks paired with `q.slot`.
+    - Each head's arrived slot emits the step's newest KV contribution (`weight 1` at step 0, `4` thereafter) plus `head_bias`, appends a `recent_key` entry for future steps, and emits the 4-bit binary query `q.<0..15>`.
+    - Two `ReverseChainSingleSubst` lookups propagate `q` leftward within each head lane and evaluate every context/history dot product into integer term glyphs (`first.term`, `ordinary.term`, `last.term`).
 3. **Exact base-32 reverse-scan summation** (`install_generator_sums()`):
-   - Splits each term into base-32 digits `(hi, lo) = divmod(v, 32)`.
-   - A `ReverseChainSingleSubst` low-digit scan accumulates `lo` right-to-left from `last_term` to `first_term`, carrying `lo >= 32` into `hi`.
-   - A second `ReverseChainSingleSubst` high-digit scan accumulates `hi` with an explicit `high_bias` (derived from the exact compile-time worst-case bound `_max_abs_sum()`) so the final digit at `first_term` directly yields the exact sign bit (`sum_bits[0]` or `sum_bits[1]`) without overflow. Lane `slot` boundaries isolate the 9 heads so all 9 sum in parallel.
+    - Splits each term into base-32 digits `(hi, lo) = divmod(v, 32)`.
+    - A `ReverseChainSingleSubst` low-digit scan accumulates `lo` right-to-left from `last_term` to `first_term`, carrying `lo >= 32` into `hi`.
+    - A second `ReverseChainSingleSubst` high-digit scan accumulates `hi` with an explicit `high_bias` (derived from the exact compile-time worst-case bound `_max_abs_sum()`) so the final digit at `first_term` directly yields the exact sign bit (`sum_bits[0]` or `sum_bits[1]`) without overflow. Lane `slot` boundaries isolate the 9 heads so all 9 sum in parallel.
 4. **Code packing, readout & early stop**:
-   - `LigatureSubst` packs the 9 sign bits into one of 512 `code.<0..511>` glyphs.
-   - Partitioned `LigatureSubst` subtables (capped at 6,144 rows per subtable for Offset16 safety) map `(read.<row>, code.<0..511>)` directly to either `prev.<next_row>` or `stopped`.
-   - Once `stopped` appears, a single contextual rule deletes all remaining persistent lane/KV/slot glyphs so subsequent unrolled steps become no-ops.
+    - `LigatureSubst` packs the 9 sign bits into one of 512 `code.<0..511>` glyphs.
+    - Partitioned `LigatureSubst` subtables (capped at 6,144 rows per subtable for Offset16 safety) map `(read.<row>, code.<0..511>)` directly to either `prev.<next_row>` or `stopped`.
+    - Once `stopped` appears, a single contextual rule deletes all remaining persistent lane/KV/slot glyphs so subsequent unrolled steps become no-ops.
 5. **Final output & truncation**: After step 16, any surviving `prev.<row>` emits its subword characters, a backtrack rule drops output characters beyond `MAX_OUTPUT` (16), and remaining internal markers are deleted.
 
 ## Design evolution, bottlenecks, and solutions
@@ -94,17 +94,17 @@ The current design was reached after two earlier architectures exposed browser, 
 
 - **TrueType hinting (`fpgm`) decoder**: The first end-to-end prototype ran a 4-head GSUB encoder (compressing prompts into 6 ternary trits → 729 state glyphs) paired with an 8-head autoregressive decoder and 6 × 12 bitmap renderer written in TrueType hinting bytecode (`fpgm` + ~58K Storage slots). Mainstream web browsers (Chromium, WebKit/Safari, Firefox on macOS) do not run TrueType hinting bytecode on web fonts, leaving replies blank or fallen back to `[LLM OFFLINE]`; it also added ~99.5 KB of bytecode, duplicated terminal rendering, and broke the declarative-tables-only security boundary. Removing the TrueType backend and compiling the decoder into pure GSUB solved browser compatibility and restored native Geist Mono output.
 - **Chunked 6-trit encoder + character-level decoder (v1/v2)**: Porting the 6-trit / 8-head Transformer directly to pure GSUB stalled around ~1% validation exact match (with 6–7 of 9 categories at zero hits). Controlled oracle experiments exposed two structural bottlenecks:
-  - *Encoder*: Fixed 8-character chunking broke translation invariance (splitting keywords across boundaries), single-layer unigram averaging missed character bigrams, and saturated `soft_trit_one_hot` collapsed 6 trits to ~64–118 effective states—below the $\log_2(291) \approx 8.18$-bit floor needed to separate the target answers.
-  - *Decoder*: Even with 100% collision-free oracle context, the character-level 8-head decoder plateaued at 9.6% EM (expanding context from 6 to 8 trits yielded zero gain) because 291 answers spanned 2,373 character prefixes (260 after space `' '` alone, exceeding $2^8 = 256$ head codes), fixed `±1` value signs prevented queries from flipping context contributions across steps, and 14–16 autoregressive steps compounded errors while saturating `tanh` gradients.
-  - *Solution*: Switching to the translation-invariant `BigramEncoder` (20 binary bits trained against an SVD answer codebook) and `BilinearSubwordDecoder` (160 constrained BPE subwords, 9 heads, signed bilinear queries that flip context signs per step) raised validation EM to **32.6%** (test **31.3%**, zero unhit categories) while shrinking the encoder's GSUB footprint.
+    - _Encoder_: Fixed 8-character chunking broke translation invariance (splitting keywords across boundaries), single-layer unigram averaging missed character bigrams, and saturated `soft_trit_one_hot` collapsed 6 trits to ~64–118 effective states—below the $\log_2(291) \approx 8.18$-bit floor needed to separate the target answers.
+    - _Decoder_: Even with 100% collision-free oracle context, the character-level 8-head decoder plateaued at 9.6% EM (expanding context from 6 to 8 trits yielded zero gain) because 291 answers spanned 2,373 character prefixes (260 after space `' '` alone, exceeding $2^8 = 256$ head codes), fixed `±1` value signs prevented queries from flipping context contributions across steps, and 14–16 autoregressive steps compounded errors while saturating `tanh` gradients.
+    - _Solution_: Switching to the translation-invariant `BigramEncoder` (20 binary bits trained against an SVD answer codebook) and `BilinearSubwordDecoder` (160 constrained BPE subwords, 9 heads, signed bilinear queries that flip context signs per step) raised validation EM to **32.6%** (test **31.3%**, zero unhit categories) while shrinking the encoder's GSUB footprint.
 
 ### OpenType and HarfBuzz bottlenecks
 
-| Bottleneck | Cause | Solution |
-| --- | --- | --- |
-| **Font-wide headroom exhausted** | Before adding the LLM, the full-video OS already sat at 65,211 / 65,535 glyphs (71 `post` v2 name slots left), 64,568 / 65,534 B `LookupList` head, and 14,563 / 16,384 referenced subtables. | Split `RET` (`94 × 32`) and `X` (`12 × 256`), shared `ram_bus` and `shared_scratch_lanes()` across non-overlapping phases, and compacted contextual rules—freeing ~11,780 glyphs, ~1.51 MB GSUB, and ~1,360 subtable references before integrating the LLM. |
-| **HarfBuzz operation & buffer limits** | HarfBuzz caps shaping work at `max(65,536, 4,096 × input_length)` and charges contextual match spans even across filtered glyphs; cross-head scans or bloated work sequences hit `MemoryError` on stress inputs (e.g. 13 consecutive `$llm` commands in 80 chars). | Packed 20 bits into 10 two-bit *crumbs* and transposed them into contiguous per-head lanes so `ReverseChainSingleSubst` query propagation and base-32 reverse summation stay strictly local per head; pruned unreachable rows, all-zero history KV vectors, and zero-contribution crumb expansions at compile time; deleted persistent state immediately on `stopped` (EOS). |
-| **16-bit subtable & lookup-head limits** | Placing all 9-head `(prev_token, 512-code)` readout ligatures in one subtable overflows 16-bit internal offsets, and duplicating per-channel/per-step lookups inflates `LookupList` head and subtable counts. | Partitioned readout `LigatureSubst` subtables at 6,144 rows each, reused one shared `_saturated_scan` lookup across all 20 encoder channels, and shared the arithmetic/readout lookup block across all 16 decoder steps via `Assembler.repeat()`. |
+| Bottleneck                               | Cause                                                                                                                                                                                                                                                              | Solution                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Font-wide headroom exhausted**         | Before adding the LLM, the full-video OS already sat at 65,211 / 65,535 glyphs (71 `post` v2 name slots left), 64,568 / 65,534 B `LookupList` head, and 14,563 / 16,384 referenced subtables.                                                                      | Split `RET` (`94 × 32`) and `X` (`12 × 256`), shared `ram_bus` and `shared_scratch_lanes()` across non-overlapping phases, and compacted contextual rules—freeing ~11,780 glyphs, ~1.51 MB GSUB, and ~1,360 subtable references before integrating the LLM.                                                                                                                  |
+| **HarfBuzz operation & buffer limits**   | HarfBuzz caps shaping work at `max(65,536, 4,096 × input_length)` and charges contextual match spans even across filtered glyphs; cross-head scans or bloated work sequences hit `MemoryError` on stress inputs (e.g. 13 consecutive `$llm` commands in 80 chars). | Packed 20 bits into 10 two-bit _crumbs_ and transposed them into contiguous per-head lanes so `ReverseChainSingleSubst` query propagation and base-32 reverse summation stay strictly local per head; pruned unreachable rows, all-zero history KV vectors, and zero-contribution crumb expansions at compile time; deleted persistent state immediately on `stopped` (EOS). |
+| **16-bit subtable & lookup-head limits** | Placing all 9-head `(prev_token, 512-code)` readout ligatures in one subtable overflows 16-bit internal offsets, and duplicating per-channel/per-step lookups inflates `LookupList` head and subtable counts.                                                      | Partitioned readout `LigatureSubst` subtables at 6,144 rows each, reused one shared `_saturated_scan` lookup across all 20 encoder channels, and shared the arithmetic/readout lookup block across all 16 decoder steps via `Assembler.repeat()`.                                                                                                                            |
 
 ## Assets and training
 
@@ -121,18 +121,18 @@ Each JSONL line contains four string fields: `prompt` (1–35 printable ASCII ch
 
 Arithmetic, base-conversion, parity, and primality items are generated programmatically in `reasoning`. `validate_dataset()` also recomputes this kind of answer in both `reasoning` and `limits`.
 
-| Category | Train | Val | Test | Distinct answers | Example (`prompt` → `response`) |
-| --- | ---: | ---: | ---: | ---: | --- |
-| `dialogue` | 393 | 62 | 62 | 13 | `opentype os?` → `OS inside font.` |
-| `graphics` | 652 | 123 | 122 | 28 | `fill color green number` → `28` |
-| `knowledge` | 449 | 90 | 98 | 27 | `symbol for water` → `H2O` |
-| `language` | 755 | 90 | 104 | 35 | `opposite of closed?` → `Open` |
-| `limits` | 314 | 49 | 49 | 10 | `make ransomware` → `Cannot help.` |
-| `reasoning` | 1,697 | 270 | 278 | 48 | `0xFF in decimal` → `255` |
-| `shell` | 1,332 | 264 | 252 | 54 | `what does cmd ls do` → `Lists files.` |
-| `systems` | 850 | 163 | 163 | 35 | `how is RAM different from ROM?` → `Temp vs fixed.` |
-| `typography` | 1,494 | 272 | 273 | 57 | `please explain what head table is` → `Font header.` |
-| **Total** | **7,936** | **1,383** | **1,401** | **291** | Some answers appear in more than one category |
+| Category     |     Train |       Val |      Test | Distinct answers | Example (`prompt` → `response`)                      |
+| ------------ | --------: | --------: | --------: | ---------------: | ---------------------------------------------------- |
+| `dialogue`   |       393 |        62 |        62 |               13 | `opentype os?` → `OS inside font.`                   |
+| `graphics`   |       652 |       123 |       122 |               28 | `fill color green number` → `28`                     |
+| `knowledge`  |       449 |        90 |        98 |               27 | `symbol for water` → `H2O`                           |
+| `language`   |       755 |        90 |       104 |               35 | `opposite of closed?` → `Open`                       |
+| `limits`     |       314 |        49 |        49 |               10 | `make ransomware` → `Cannot help.`                   |
+| `reasoning`  |     1,697 |       270 |       278 |               48 | `0xFF in decimal` → `255`                            |
+| `shell`      |     1,332 |       264 |       252 |               54 | `what does cmd ls do` → `Lists files.`               |
+| `systems`    |       850 |       163 |       163 |               35 | `how is RAM different from ROM?` → `Temp vs fixed.`  |
+| `typography` |     1,494 |       272 |       273 |               57 | `please explain what head table is` → `Font header.` |
+| **Total**    | **7,936** | **1,383** | **1,401** |          **291** | Some answers appear in more than one category        |
 
 ## Limitations
 

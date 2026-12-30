@@ -40,12 +40,12 @@ Complex GSUB chains, GDEF mark filtering sets, nested composite outlines, large 
 
 ## Summary and guidance
 
-| Risk area | Level | Notes |
-| --- | --- | --- |
-| Traditional malware (code execution, host I/O, persistence) | None | Declarative shaping tables only; no system calls, storage or network access. |
-| Visual spoofing (misleading code, addresses or UI) | High | Inherent to arbitrary GSUB/GPOS rewriting when an untrusted font is loaded. |
-| Denial of service (CPU spikes, freezes, high memory) | Medium–high | Large glyph counts, deep lookup schedules and high WOFF2 expansion ratios. |
-| Font parser vulnerabilities | Indirect | Depends on bugs in the host engine; mitigated by sanitizers and sandboxing. |
+| Risk area                                                   | Level       | Notes                                                                        |
+| ----------------------------------------------------------- | ----------- | ---------------------------------------------------------------------------- |
+| Traditional malware (code execution, host I/O, persistence) | None        | Declarative shaping tables only; no system calls, storage or network access. |
+| Visual spoofing (misleading code, addresses or UI)          | High        | Inherent to arbitrary GSUB/GPOS rewriting when an untrusted font is loaded.  |
+| Denial of service (CPU spikes, freezes, high memory)        | Medium–high | Large glyph counts, deep lookup schedules and high WOFF2 expansion ratios.   |
+| Font parser vulnerabilities                                 | Indirect    | Depends on bugs in the host engine; mitigated by sanitizers and sandboxing.  |
 
 - Treat OpenType OS as a technical demonstration, and inspect or rebuild the fonts from source with [`build.py`](../src/build.py) if you want verifiable artifacts.
 - Do not install untrusted or experimental fonts system-wide, especially in code editors, terminals, document signing tools or financial applications where rendered text must match the underlying characters.

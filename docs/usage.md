@@ -30,40 +30,40 @@ $
 
 Leave room for 16 rows at 1.3 em per row. The terminal uses 28.8 em of width, or 42.8 em with graphics. Disable `calt` for the compact single-line view. The table below shows just the results.
 
-| Input | Output |
-| --- | --- |
-| `$echo hello;` | `hello` |
-| `$ord ABC;` | `U+0041 U+0042 U+0043` |
-| `$chr 41 U+0042 43 20 4E2D;` | `ABC □` |
-| `$glyph H 0066FFFF7E3C1800;map 2665 H;chr 41 2665 42;` | `A♥B` with a custom heart |
-| `$calc 3 + 2;` | `5` |
-| `$calc 12 + 34;calc 3 - 8;calc 7 * 9;` | `46`<br>`-5`<br>`63` |
-| `$write f hi;cat f;` | `OK`<br>`hi` |
-| `$mkdir d;cd d;pwd;` | `OK`<br>`OK`<br>`/d` |
-| `$write p -OH;run p;` | `OK`<br>`FFFFFFFF` |
-| `$write p ++++++++[>++++++++<-]>+.;bf p;` | `OK`<br>`A` |
-| `$write f hello;cls;cat f;` | `hello` |
-| `$echo hello;bye;echo ignored;` | Only the typed input remains |
-| `$game radar 42;` | The signal bar fills as the crosshair approaches the treasure. |
-| `$game bow 42;` | Set `CURX=210` and `CURY=190` to hit the target through the ring. |
-| `$vga;` | `OK` and a 256 × 256 test chart |
-| `$qr https://github.com/stone-zeng/opentype-os;` | A scannable QR code for the project URL |
-| `$chrome about:help;` | `200 OK` and the [offline browser](#offline-browser) quick reference |
-| `$qc h0 c01 c12;` | A GHZ circuit with outcomes `000` and `111`, each with probability 1/2 and phase `+` |
-| `$vga 127 128 255;vga 127 128;` | `OK`<br>`255` and a white pixel near the center |
-| `$fill 0 0 255 255 3;` | A blue screen |
-| `$wall 3C42A581A599423C;` | A full-screen smiley |
-| `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;` | Two small hearts |
-| `$glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;` | `ABBA` in your own pixel lettering |
-| `$glyph R 001008FC08100000;liga -> R;salt r R;type a->b r \r;` | `a→b → r` with a custom arrow and an escaped `r` |
-| `$glyph A 3C42423C42423C00;ocr A;edit A;row 4 .#....#.;ocr;` | The saved glyph reads as `8` and the edited draft as `0`. |
-| `$glyph A 183C66667E666600;show A;` | A full-screen preview of `A` |
-| `$new +;row 4 .######.;set 4 3;set 4 5;` | A live preview of the draft |
-| `$new A;pal 224 252 28;row 3 .111111.;row 4 .222222.;row 5 .333333.;save;type A\A;show A;` | Red, yellow and green stripes beside an original A, plus a large preview |
-| `$glyph A 183C66667E666600;edit A;flip y;save;type A\A;` | An upside-down pixel `A` followed by the original Geist Mono `A` |
-| `$axis FLIP 0 100 0;glyph A 183C66667E666600;edit A;master 2;flip y;save;cls;type A;axis FLIP 50;type A;axis FLIP 100;type A;show A;` | The same glyph at three axis values, with the last one enlarged |
-| `$axis wght 0 100 50;new X;set 4 4;master 2;row 4 ..###...;set 4 3;set 4 5;save;cls;type X;show X;` | A cross growing from one pixel. Change `50` to adjust the length of its arms. |
-| `$llm what is opentype os;` | `OS inside font.` |
+| Input                                                                                                                                 | Output                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `$echo hello;`                                                                                                                        | `hello`                                                                              |
+| `$ord ABC;`                                                                                                                           | `U+0041 U+0042 U+0043`                                                               |
+| `$chr 41 U+0042 43 20 4E2D;`                                                                                                          | `ABC □`                                                                              |
+| `$glyph H 0066FFFF7E3C1800;map 2665 H;chr 41 2665 42;`                                                                                | `A♥B` with a custom heart                                                            |
+| `$calc 3 + 2;`                                                                                                                        | `5`                                                                                  |
+| `$calc 12 + 34;calc 3 - 8;calc 7 * 9;`                                                                                                | `46`<br>`-5`<br>`63`                                                                 |
+| `$write f hi;cat f;`                                                                                                                  | `OK`<br>`hi`                                                                         |
+| `$mkdir d;cd d;pwd;`                                                                                                                  | `OK`<br>`OK`<br>`/d`                                                                 |
+| `$write p -OH;run p;`                                                                                                                 | `OK`<br>`FFFFFFFF`                                                                   |
+| `$write p ++++++++[>++++++++<-]>+.;bf p;`                                                                                             | `OK`<br>`A`                                                                          |
+| `$write f hello;cls;cat f;`                                                                                                           | `hello`                                                                              |
+| `$echo hello;bye;echo ignored;`                                                                                                       | Only the typed input remains                                                         |
+| `$game radar 42;`                                                                                                                     | The signal bar fills as the crosshair approaches the treasure.                       |
+| `$game bow 42;`                                                                                                                       | Set `CURX=210` and `CURY=190` to hit the target through the ring.                    |
+| `$vga;`                                                                                                                               | `OK` and a 256 × 256 test chart                                                      |
+| `$qr https://github.com/stone-zeng/opentype-os;`                                                                                      | A scannable QR code for the project URL                                              |
+| `$chrome about:help;`                                                                                                                 | `200 OK` and the [offline browser](#offline-browser) quick reference                 |
+| `$qc h0 c01 c12;`                                                                                                                     | A GHZ circuit with outcomes `000` and `111`, each with probability 1/2 and phase `+` |
+| `$vga 127 128 255;vga 127 128;`                                                                                                       | `OK`<br>`255` and a white pixel near the center                                      |
+| `$fill 0 0 255 255 3;`                                                                                                                | A blue screen                                                                        |
+| `$wall 3C42A581A599423C;`                                                                                                             | A full-screen smiley                                                                 |
+| `$dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;`                                                                             | Two small hearts                                                                     |
+| `$glyph A 183C66667E666600;glyph B 7C66667C66667C00;type ABBA;`                                                                       | `ABBA` in your own pixel lettering                                                   |
+| `$glyph R 001008FC08100000;liga -> R;salt r R;type a->b r \r;`                                                                        | `a→b → r` with a custom arrow and an escaped `r`                                     |
+| `$glyph A 3C42423C42423C00;ocr A;edit A;row 4 .#....#.;ocr;`                                                                          | The saved glyph reads as `8` and the edited draft as `0`.                            |
+| `$glyph A 183C66667E666600;show A;`                                                                                                   | A full-screen preview of `A`                                                         |
+| `$new +;row 4 .######.;set 4 3;set 4 5;`                                                                                              | A live preview of the draft                                                          |
+| `$new A;pal 224 252 28;row 3 .111111.;row 4 .222222.;row 5 .333333.;save;type A\A;show A;`                                            | Red, yellow and green stripes beside an original A, plus a large preview             |
+| `$glyph A 183C66667E666600;edit A;flip y;save;type A\A;`                                                                              | An upside-down pixel `A` followed by the original Geist Mono `A`                     |
+| `$axis FLIP 0 100 0;glyph A 183C66667E666600;edit A;master 2;flip y;save;cls;type A;axis FLIP 50;type A;axis FLIP 100;type A;show A;` | The same glyph at three axis values, with the last one enlarged                      |
+| `$axis wght 0 100 50;new X;set 4 4;master 2;row 4 ..###...;set 4 3;set 4 5;save;cls;type X;show X;`                                   | A cross growing from one pixel. Change `50` to adjust the length of its arms.        |
+| `$llm what is opentype os;`                                                                                                           | `OS inside font.`                                                                    |
 
 ## Debugger views
 
@@ -75,30 +75,30 @@ Within that input, `STEP` pauses both processes before the first user bytecode f
 
 Try `$write p "A.S+!H;run p;write f hi;` with `ss04`. Set `HIST` to `1` to see the shell before launch, then `2` and move `STEP` from `0` to `6` to follow process B. Set `STEP` to `65` and `HIST` to `3` to finish the line. The views below describe the completed program.
 
-| Feature | View | What to look for |
-| --- | --- | --- |
-| `ss01` | CPU registers | Process B finishes with `00000042` in its accumulator. |
-| `ss02` | RAM in hex and ASCII | The first byte of process B's RAM is `41` (`A`). |
-| `ss03` | Virtual disk | Bank `01` contains file `p`. Each entry shows the name, parent bank, type (`F` or `D`) and first seven bytes. |
-| `ss04` | Disassembly | Process B halts at offset `0006` on `48 HALT`. Try `$write p ++?H;run p;` to see it wait at `0002` on `3F RECV`. |
-| `ss05` | Processes and IPC | The shared word is `00000041` and the full mailbox holds `00000042`. |
+| Feature | View                 | What to look for                                                                                                 |
+| ------- | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `ss01`  | CPU registers        | Process B finishes with `00000042` in its accumulator.                                                           |
+| `ss02`  | RAM in hex and ASCII | The first byte of process B's RAM is `41` (`A`).                                                                 |
+| `ss03`  | Virtual disk         | Bank `01` contains file `p`. Each entry shows the name, parent bank, type (`F` or `D`) and first seven bytes.    |
+| `ss04`  | Disassembly          | Process B halts at offset `0006` on `48 HALT`. Try `$write p ++?H;run p;` to see it wait at `0002` on `3F RECV`. |
+| `ss05`  | Processes and IPC    | The shared word is `00000041` and the full mailbox holds `00000042`.                                             |
 
 `PC` is the hexadecimal offset in the code bank. `OP` decodes the bytes currently at that offset. `LAST` shows the last opcode fetched by a user program. Rewrite its file after it halts to see the difference with `$write p H;run p;write p JAB;`.
 
 ## System resources
 
-| Resource | Capacity |
-| --- | --- |
-| CPU | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 writable-bytecode fetch attempts per process, including blocked retries. |
-| Processes | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft. |
-| IPC | One shared 32-bit word and a single-message 32-bit mailbox. |
-| ROM | `sh` and `bf` share 2,991 bytes of usable ROM, including the separator between them. |
-| Filesystem | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry. |
-| Storage | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs). |
-| Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories. |
-| Terminal | Up to 39 printable ASCII characters per command (81 for `qr`, 72 for `qc`, 103 for `chrome`), including spaces and excluding the prompt and final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
-| Display | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white. |
-| Language model | Prompts of 1–35 printable ASCII characters; replies up to 16 printable ASCII characters generated entirely in GSUB. This is a small model trained on a fixed dataset, not a general-purpose assistant; see [Language model](llm.md). |
+| Resource       | Capacity                                                                                                                                                                                                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CPU            | 32-bit integer arithmetic with wraparound. Up to 16,384 scheduled steps per line and 64 writable-bytecode fetch attempts per process, including blocked retries.                                                                                                                                                                     |
+| Processes      | Two contexts share the CPU, filesystem, terminal and display. Each has private registers, 40 bytes of RAM and one glyph draft.                                                                                                                                                                                                       |
+| IPC            | One shared 32-bit word and a single-message 32-bit mailbox.                                                                                                                                                                                                                                                                          |
+| ROM            | `sh` and `bf` share 2,991 bytes of usable ROM, including the separator between them.                                                                                                                                                                                                                                                 |
+| Filesystem     | 31 writable entries across all directories. Files, programs, saved glyphs and directories each use one entry.                                                                                                                                                                                                                        |
+| Storage        | A shared pool of 256 bytes. An empty file or directory uses no payload bytes. Static monochrome glyphs use 16 bytes each, color or two-master glyphs 29 (up to 16 or 8 glyphs).                                                                                                                                                      |
+| Names and data | A name is 1–8 characters. A file holds up to 31 bytes. The root can contain one level of directories.                                                                                                                                                                                                                                |
+| Terminal       | Up to 39 printable ASCII characters per command (81 for `qr`, 72 for `qc`, 103 for `chrome`), including spaces and excluding the prompt and final `;`. The output buffer has 224 cells, including one separator per result. The 48 × 16 view shows up to 7 recent commands and a live prompt. Long results wrap after 46 characters. |
+| Display        | 256 × 256 pixels, 8-bit RGB332 color. The monochrome font maps the same 256 colors to black and white.                                                                                                                                                                                                                               |
+| Language model | Prompts of 1–35 printable ASCII characters; replies up to 16 printable ASCII characters generated entirely in GSUB. This is a small model trained on a fixed dataset, not a general-purpose assistant; see [Language model](llm.md).                                                                                                 |
 
 For example, 8 files of 31 bytes each leave 8 bytes for other files. A shorter rewrite or `rm` frees space immediately. If a write returns `FULL`, the previous file stays intact. Long sessions or loops may hit the shaping engine's processing limit.
 
@@ -116,28 +116,28 @@ Brackets mark optional arguments. Names are case-sensitive and cannot contain sp
 
 ### Shell and files
 
-| Command | Action |
-| --- | --- |
-| `help` | Show examples for files, arithmetic, graphics and glyph editing. |
-| `echo [text]` | Print text. |
-| `llm prompt` | Generate a reply (up to 16 characters) from a 1–35 character prompt using the [built-in GSUB language model](llm.md). |
-| `ord text` | Print the code points of the original ASCII text, including spaces. The command ends at `;`. |
-| `chr hex ...` | Print Unicode scalars (1–6 hex digits, optional `U+`). Local mappings take precedence over built-in ASCII glyphs. Missing glyphs appear as `.notdef` boxes. An invalid token rejects the whole batch. |
-| `ls` | List the current directory. A trailing `/` marks a directory. |
-| `pwd` | Print the current path. |
-| `mkdir name` | Create a directory in the root. |
-| `cd [name]` | Enter a directory. Use `cd`, `cd /` or `cd ..` to return to the root. |
-| `write name [text]` | Create or replace a file. Omit the text to empty it. |
-| `cc name source` | Compile source into a VM bytecode file in the current directory. |
-| `cat name` | Print a file. |
-| `rm name` | Delete a file. |
-| `run name` | Start a bytecode file in the second process. See the [bytecode example](machine.md#a-writable-bytecode-program). |
-| `exec name` | Replace the current process with a bytecode file. |
-| `bf name [input]` | Run Brainfuck on 16 wrapping 8-bit cells. Keep the command within 23 characters. `,` reads input or zero at EOF. |
-| `exit` | Stop the current shell. |
-| `cls` | Clear the terminal and display, then continue in the same directory with files, drafts and processes intact. |
-| `bye` | Shut down both processes, clear the screen and ignore later commands. A complete `bye;` command anywhere in the input disables both replay axes for that line. The original text stays visible. |
-| `calc a op b` | Calculate with two signed decimal integers and one operator (`+`, `-`, `*` or `/`). Separate each part with one space. Division truncates toward zero; division by zero returns `ERR`. Results wrap around at 32 bits. |
+| Command             | Action                                                                                                                                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `help`              | Show examples for files, arithmetic, graphics and glyph editing.                                                                                                                                                       |
+| `echo [text]`       | Print text.                                                                                                                                                                                                            |
+| `llm prompt`        | Generate a reply (up to 16 characters) from a 1–35 character prompt using the [built-in GSUB language model](llm.md).                                                                                                  |
+| `ord text`          | Print the code points of the original ASCII text, including spaces. The command ends at `;`.                                                                                                                           |
+| `chr hex ...`       | Print Unicode scalars (1–6 hex digits, optional `U+`). Local mappings take precedence over built-in ASCII glyphs. Missing glyphs appear as `.notdef` boxes. An invalid token rejects the whole batch.                  |
+| `ls`                | List the current directory. A trailing `/` marks a directory.                                                                                                                                                          |
+| `pwd`               | Print the current path.                                                                                                                                                                                                |
+| `mkdir name`        | Create a directory in the root.                                                                                                                                                                                        |
+| `cd [name]`         | Enter a directory. Use `cd`, `cd /` or `cd ..` to return to the root.                                                                                                                                                  |
+| `write name [text]` | Create or replace a file. Omit the text to empty it.                                                                                                                                                                   |
+| `cc name source`    | Compile source into a VM bytecode file in the current directory.                                                                                                                                                       |
+| `cat name`          | Print a file.                                                                                                                                                                                                          |
+| `rm name`           | Delete a file.                                                                                                                                                                                                         |
+| `run name`          | Start a bytecode file in the second process. See the [bytecode example](machine.md#a-writable-bytecode-program).                                                                                                       |
+| `exec name`         | Replace the current process with a bytecode file.                                                                                                                                                                      |
+| `bf name [input]`   | Run Brainfuck on 16 wrapping 8-bit cells. Keep the command within 23 characters. `,` reads input or zero at EOF.                                                                                                       |
+| `exit`              | Stop the current shell.                                                                                                                                                                                                |
+| `cls`               | Clear the terminal and display, then continue in the same directory with files, drafts and processes intact.                                                                                                           |
+| `bye`               | Shut down both processes, clear the screen and ignore later commands. A complete `bye;` command anywhere in the input disables both replay axes for that line. The original text stays visible.                        |
+| `calc a op b`       | Calculate with two signed decimal integers and one operator (`+`, `-`, `*` or `/`). Separate each part with one space. Division truncates toward zero; division by zero returns `ERR`. Results wrap around at 32 bits. |
 
 ### Compiling a program
 
@@ -160,23 +160,23 @@ For example, draw an 8 × 8 heart and copy it to another position:
 $dma 100 120 0066FFFF7E3C1800;blit 100 120 148 120 8 8;
 ```
 
-| Command | Action |
-| --- | --- |
-| `vga` | Show the test chart. |
-| `vga x y [color]` | Write one pixel or omit the color to read it. |
-| `fill x0 y0 x1 y1 color` | Fill a rectangle, including both corners. |
-| `dma x y hex` | Draw an 8 × 8 bitmap. |
-| `wall hex` | Scale an 8 × 8 bitmap to fill the screen. |
-| `blit sx sy dx dy w h` | Copy a rectangle from source to destination. Width and height are each 1–16 pixels. |
-| `play pixel` | Show the default pixel display. |
-| `play vector` | Show the default vector display. |
-| `play bad-apple` | Play *Bad Apple!!* in black and white pixels. |
-| `play naiwa` | Play *Laughing Naiwa* as vector outlines. |
-| `game radar [seed]` | Move the crosshair with `CURX` and `CURY` to find the treasure. |
-| `game bow [seed]` | Adjust range with `CURX` and arc height with `CURY` to shoot through the ring and hit the bullseye. |
-| `qr text` | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command. |
-| `chrome target` | Open a built-in page, inline HTML, or a local file in the [offline browser](#offline-browser). |
-| `qc gate ...` | Display a standalone three-qubit Clifford circuit and its exact outcomes. See [Quantum circuits](#quantum-circuits). |
+| Command                  | Action                                                                                                               |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `vga`                    | Show the test chart.                                                                                                 |
+| `vga x y [color]`        | Write one pixel or omit the color to read it.                                                                        |
+| `fill x0 y0 x1 y1 color` | Fill a rectangle, including both corners.                                                                            |
+| `dma x y hex`            | Draw an 8 × 8 bitmap.                                                                                                |
+| `wall hex`               | Scale an 8 × 8 bitmap to fill the screen.                                                                            |
+| `blit sx sy dx dy w h`   | Copy a rectangle from source to destination. Width and height are each 1–16 pixels.                                  |
+| `play pixel`             | Show the default pixel display.                                                                                      |
+| `play vector`            | Show the default vector display.                                                                                     |
+| `play bad-apple`         | Play _Bad Apple!!_ in black and white pixels.                                                                        |
+| `play naiwa`             | Play _Laughing Naiwa_ as vector outlines.                                                                            |
+| `game radar [seed]`      | Move the crosshair with `CURX` and `CURY` to find the treasure.                                                      |
+| `game bow [seed]`        | Adjust range with `CURX` and arc height with `CURY` to shoot through the ring and hit the bullseye.                  |
+| `qr text`                | Display a QR code for 1–78 printable ASCII characters. Spaces count and `;` ends the command.                        |
+| `chrome target`          | Open a built-in page, inline HTML, or a local file in the [offline browser](#offline-browser).                       |
+| `qc gate ...`            | Display a standalone three-qubit Clifford circuit and its exact outcomes. See [Quantum circuits](#quantum-circuits). |
 
 Both games accept a nonnegative decimal seed (default `0`). Radar layouts repeat every 64 seeds and archery layouts every 65,536.
 
@@ -200,15 +200,15 @@ Type `$chrome x.com;` to see the first sentence of the [original post](https://x
 
 Both `$chrome thetype.com;` and `$chrome https://www.thetype.com/typechat/;` open The Type’s TypeChat page. The title, duration and play button for episode 297 are static.
 
-| Response | Targets |
-| --- | --- |
-| `200 OK` | `google.com`, `github.com`, `github.com/stone-zeng/opentype-os`, `wikipedia.org` (`wiki.org`), `example.com`, `deepseek.com` (`chat.deepseek.com`), `youtube.com` (`youtu.be`), `x.com`, `chatgpt.com`, `anyway.fm`, `thetype.com` and `thetype.com/typechat/`. Also the three system pages, inline HTML and existing files. |
-| `301 Moved Permanently` | `twitter.com` points to `https://x.com`. |
-| `302 Found` | `http://` on a preset site points to HTTPS. `openai.com` and `chat.openai.com` point to `https://chatgpt.com`. The card shows the destination without following it. |
-| `400 Bad Request` | Empty or overlong target, or an unsupported scheme such as `ftp://`. |
-| `403 Forbidden` | `admin`, `github.com/admin` or a directory. |
-| `404 Not Found` | Unknown domain, path or missing file. |
-| `418 I'm a teapot` | `teapot` or `google.com/teapot`. |
+| Response                | Targets                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200 OK`                | `google.com`, `github.com`, `github.com/stone-zeng/opentype-os`, `wikipedia.org` (`wiki.org`), `example.com`, `deepseek.com` (`chat.deepseek.com`), `youtube.com` (`youtu.be`), `x.com`, `chatgpt.com`, `anyway.fm`, `thetype.com` and `thetype.com/typechat/`. Also the three system pages, inline HTML and existing files. |
+| `301 Moved Permanently` | `twitter.com` points to `https://x.com`.                                                                                                                                                                                                                                                                                     |
+| `302 Found`             | `http://` on a preset site points to HTTPS. `openai.com` and `chat.openai.com` point to `https://chatgpt.com`. The card shows the destination without following it.                                                                                                                                                          |
+| `400 Bad Request`       | Empty or overlong target, or an unsupported scheme such as `ftp://`.                                                                                                                                                                                                                                                         |
+| `403 Forbidden`         | `admin`, `github.com/admin` or a directory.                                                                                                                                                                                                                                                                                  |
+| `404 Not Found`         | Unknown domain, path or missing file.                                                                                                                                                                                                                                                                                        |
+| `418 I'm a teapot`      | `teapot` or `google.com/teapot`.                                                                                                                                                                                                                                                                                             |
 
 Try these examples on separate lines.
 
@@ -253,27 +253,27 @@ When one master contains the other, strokes thicken from adjacent pixels shared 
 
 `ocr` always chooses a digit for a valid bitmap, even a blank one. With two masters, it scores both at the current axis level (0–16) and interpolates the scores; at either endpoint, only one master contributes. Long runs of these requests can exhaust the shaper's operation budget, so keep fewer on one line.
 
-| Command | Action |
-| --- | --- |
-| `glyph A hex` | Save a bitmap directly to file `A`. |
-| `type text` | Mix saved glyphs in the current directory with Geist Mono. Use `\A` to force the original A. |
-| `liga fi F` | Map 2–7 characters to a saved glyph or ordinary character. The sequence excludes spaces, `/` and `\`. |
-| `salt a A` | Map a single character to an alternate using the same rules. |
-| `map hex H` | Assign a code point to glyph `H` using the same hex notation as `chr`. Filenames use `U+` followed by 4–6 uppercase hex digits. |
-| `new A` | Start a blank draft named A. |
-| `edit A` | Load a saved glyph into the draft. |
-| `axis wght 100 900 400` | Define the session's single axis with a four-character tag (case-sensitive letters and digits), minimum, maximum and default. Values are signed 24-bit integers. |
-| `axis wght 700`, `axis wght` | Set the value for subsequent `type`, `chr`, `show` and `ocr` commands, or reset to the default. Previous output keeps its value. |
-| `master 1`, `master 2` | Edit the minimum or maximum drawing. The first switch copies the monochrome draft into both masters. Edits preview the selected master. |
-| `pal c1 c2 c3` | Set or replace three RGB332 colors (0–255). The monochrome font draws all three as solid ink. |
-| `row n pattern` | Replace eight pixels. Use `.` for transparent, `#` for ink, or `1`, `2`, `3` after `pal`. |
-| `set x y`, `clear x y` | Paint with the first color (`#`) or erase a pixel. |
-| `flip x`, `flip y` | Mirror left to right or top to bottom. |
-| `shift dx dy` | Move by −7 to 7 pixels on each axis, clipping at the edges. Positive values move right or down. |
-| `show [A]` | Enlarge the draft or a saved glyph. |
-| `ocr [A]` | Read one digit from the draft or the single-character file `A` in the current directory. All colors count as ink. Two masters use the current axis value. A missing file returns `NOT FOUND`. A missing draft, invalid file or bad argument returns `ERR`. |
-| `dump [A]` | Print the encoded draft or saved glyph. |
-| `save [B]` | Write the draft back to its file or save a copy under another name. |
+| Command                      | Action                                                                                                                                                                                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `glyph A hex`                | Save a bitmap directly to file `A`.                                                                                                                                                                                                                        |
+| `type text`                  | Mix saved glyphs in the current directory with Geist Mono. Use `\A` to force the original A.                                                                                                                                                               |
+| `liga fi F`                  | Map 2–7 characters to a saved glyph or ordinary character. The sequence excludes spaces, `/` and `\`.                                                                                                                                                      |
+| `salt a A`                   | Map a single character to an alternate using the same rules.                                                                                                                                                                                               |
+| `map hex H`                  | Assign a code point to glyph `H` using the same hex notation as `chr`. Filenames use `U+` followed by 4–6 uppercase hex digits.                                                                                                                            |
+| `new A`                      | Start a blank draft named A.                                                                                                                                                                                                                               |
+| `edit A`                     | Load a saved glyph into the draft.                                                                                                                                                                                                                         |
+| `axis wght 100 900 400`      | Define the session's single axis with a four-character tag (case-sensitive letters and digits), minimum, maximum and default. Values are signed 24-bit integers.                                                                                           |
+| `axis wght 700`, `axis wght` | Set the value for subsequent `type`, `chr`, `show` and `ocr` commands, or reset to the default. Previous output keeps its value.                                                                                                                           |
+| `master 1`, `master 2`       | Edit the minimum or maximum drawing. The first switch copies the monochrome draft into both masters. Edits preview the selected master.                                                                                                                    |
+| `pal c1 c2 c3`               | Set or replace three RGB332 colors (0–255). The monochrome font draws all three as solid ink.                                                                                                                                                              |
+| `row n pattern`              | Replace eight pixels. Use `.` for transparent, `#` for ink, or `1`, `2`, `3` after `pal`.                                                                                                                                                                  |
+| `set x y`, `clear x y`       | Paint with the first color (`#`) or erase a pixel.                                                                                                                                                                                                         |
+| `flip x`, `flip y`           | Mirror left to right or top to bottom.                                                                                                                                                                                                                     |
+| `shift dx dy`                | Move by −7 to 7 pixels on each axis, clipping at the edges. Positive values move right or down.                                                                                                                                                            |
+| `show [A]`                   | Enlarge the draft or a saved glyph.                                                                                                                                                                                                                        |
+| `ocr [A]`                    | Read one digit from the draft or the single-character file `A` in the current directory. All colors count as ink. Two masters use the current axis value. A missing file returns `NOT FOUND`. A missing draft, invalid file or bad argument returns `ERR`. |
+| `dump [A]`                   | Print the encoded draft or saved glyph.                                                                                                                                                                                                                    |
+| `save [B]`                   | Write the draft back to its file or save a copy under another name.                                                                                                                                                                                        |
 
 ## Troubleshooting
 
