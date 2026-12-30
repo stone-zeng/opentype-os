@@ -132,6 +132,7 @@ class MachineBase:
         self.start = self.g("boot")
         self.lit = self.g("bar")
         self.raw = self.field("raw", range(32, 127))
+        self.caret = self.g("tty.caret")
         self.inp = self.field("key", BYTES)
         self.used = self.field("used", BYTES)
         self.blank = self.g("blank")
@@ -526,7 +527,8 @@ class MachineBase:
         rhs.extend([video.dma.scratch, video.off])
         input_end = self.g("inputEnd")
         # Entity terminators in inline HTML are already printable FIFO keys.
-        incoming = self.vis(self.raw, self.inp[59])
+        # Keep the display-only caret inside the input stream before inputEnd.
+        incoming = self.vis(self.raw, self.inp[59], self.caret)
         keys = self.vis(self.lit, incoming)
         last = self.a.multi({v: [v, input_end] for v in keys}, tag=None)
         self.a.add([self.chain([keys], [], ahead=[incoming]), self.apply(keys, [last])], keys)

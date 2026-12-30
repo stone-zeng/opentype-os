@@ -105,7 +105,7 @@ def select_input(cpu: NativeMachine) -> None:
         ],
         cpu.vis(counts, separator),
     )
-    keys = cpu.vis(raw, cpu.inp[59])
+    keys = cpu.vis(raw, cpu.inp[59], cpu.caret)
     drop = cpu.a.multi({key: [] for key in keys}, tag=None)
     cpu.a.add([cpu.a.rule(keys, drop, back=[remaining[0]])], cpu.vis(keys, remaining[0]))
 

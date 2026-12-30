@@ -18,6 +18,7 @@ class Color(IntEnum):
     TEXT = 4
     SUCCESS = 5
     ERROR = 6
+    CURSOR = 7
 
 
 type RGBA = tuple[float, float, float, float]
@@ -100,8 +101,14 @@ def gradient(stops: tuple[str, ...], count: int) -> list[RGBA]:
 # The palettes are based on the GitHub Light and Dark VS Code themes.
 # Applications choose the palette, and uncolored text uses the foreground.
 PALETTES: list[list[RGBA]] = [
-    [rgba(c) for c in ("6E7781", "6F42C1", "005CC5", "E36209", "032F62", "22863A", "D73A49")],
-    [rgba(c) for c in ("8B949E", "B392F0", "79B8FF", "FFAB70", "9ECBFF", "85E89D", "F97583")],
+    [
+        rgba(c)
+        for c in ("6E7781", "6F42C1", "005CC5", "E36209", "032F62", "22863A", "D73A49", "22863A")
+    ],
+    [
+        rgba(c)
+        for c in ("8B949E", "B392F0", "79B8FF", "FFAB70", "9ECBFF", "85E89D", "F97583", "85E89D")
+    ],
 ]
 
 

@@ -83,6 +83,7 @@ class Framebuffer:
         self.layer_ids = iter(cpu.vis(*self.transfer))
         self.colors: list[color.Fill] = [*map(rgb, self.mem), *self.games.colors]
         self.outlines = {}
+        self.terminal.install_outlines(self.outlines)
         self.glyphs = ColorGlyphs(cpu, self.dma.colored)
         self.editor = editor.instructions(cpu) | self.axis.instructions()
         self.base = cpu.g("vbase")
@@ -937,6 +938,8 @@ class Framebuffer:
                     else component_name(char)
                 )
                 self.palette_layers[ink] = [(plain, role)]
+        for cursor in (self.terminal.cursor, self.terminal.cursor_after):
+            self.palette_layers[cursor] = [(component(cursor), color.Color.CURSOR)]
 
     def install_color(self, builder: FontBuilder) -> None:
         semantic = self.cpu.input_colors | self.cpu.output_colors

@@ -5,6 +5,7 @@ from typing import Protocol, cast
 
 from fontTools.ttLib import TTFont
 
+from src.font.color import PALETTES
 from tests.support.fonts import GlyphRecord, HBFont, Machine, color_layers, glyph_run
 
 
@@ -20,7 +21,7 @@ class GlyphTable(Protocol):
 
 WIDTH = HEIGHT = 256
 PITCH = 50
-PALETTE_START = 7
+PALETTE_START = len(PALETTES[0])
 COLORS = 256
 TILE = 16
 BITMAP = bytes.fromhex("81c02418a5064f01")

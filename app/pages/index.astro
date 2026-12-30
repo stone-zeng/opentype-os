@@ -143,8 +143,21 @@
         user-select: none;
       }
 
+      @font-palette-values --cursor-on {
+        font-family: OSColor;
+        base-palette: light;
+        override-colors: 7 rgba(34, 134, 58, 1);
+      }
+
+      @font-palette-values --cursor-off {
+        font-family: OSColor;
+        base-palette: light;
+        override-colors: 7 rgba(34, 134, 58, 0);
+      }
+
       #color {
         font-family: OSColor, monospace;
+        font-palette: --cursor-on;
       }
     </style>
 
@@ -152,11 +165,57 @@
       const input = document.querySelector<HTMLInputElement>('#input')
       const feature = document.querySelector<HTMLSelectElement>('#feature')
       const axes = [...document.querySelectorAll<HTMLInputElement>('[data-axis]')]
-      const displays = [...document.querySelectorAll<HTMLPreElement>('.display')]
+      const mono = document.querySelector<HTMLPreElement>('#mono')
+      const color = document.querySelector<HTMLPreElement>('#color')
 
-      if (input && feature) {
+      if (input && feature && mono && color) {
         const inputEl = input
         const featureEl = feature
+        const monoEl = mono
+        const colorEl = color
+        const BLINK_HALF_PERIOD_MS = 530
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+        let cursorHidden = false
+        let blinkTimer: number | undefined
+
+        function renderedText() {
+          const value = inputEl.value
+          if (document.activeElement !== inputEl) {
+            return value
+          }
+          const pos = inputEl.selectionStart ?? value.length
+          return value.slice(0, pos) + '\uE000' + value.slice(pos)
+        }
+
+        function applyCursor() {
+          const selected = featureEl.value ? [`"${featureEl.value}" 1`] : []
+          colorEl.style.fontFeatureSettings = selected.length ? selected.join(', ') : 'normal'
+          colorEl.style.fontPalette = cursorHidden ? '--cursor-off' : '--cursor-on'
+          const monoFeatures = cursorHidden ? [...selected, '"cv01" 1'] : selected
+          monoEl.style.fontFeatureSettings = monoFeatures.length
+            ? monoFeatures.join(', ')
+            : 'normal'
+        }
+
+        function stopBlink() {
+          if (blinkTimer !== undefined) {
+            window.clearInterval(blinkTimer)
+            blinkTimer = undefined
+          }
+          cursorHidden = false
+          applyCursor()
+        }
+
+        function startBlink() {
+          stopBlink()
+          if (reducedMotion.matches || document.hidden) {
+            return
+          }
+          blinkTimer = window.setInterval(() => {
+            cursorHidden = !cursorHidden
+            applyCursor()
+          }, BLINK_HALF_PERIOD_MS)
+        }
 
         function update() {
           const variations = axes
@@ -168,21 +227,55 @@
               return `"${axis.dataset.axis ?? ''}" ${axis.value}`
             })
             .join(', ')
-          const features = featureEl.value ? `"${featureEl.value}" 1` : 'normal'
+          const text = renderedText()
 
-          for (const display of displays) {
-            display.textContent = inputEl.value
+          for (const display of [monoEl, colorEl]) {
+            display.textContent = text
             display.style.fontVariationSettings = variations
-            display.style.fontFeatureSettings = features
           }
+          applyCursor()
         }
 
-        inputEl.addEventListener('input', update)
+        function handleActivity() {
+          update()
+          startBlink()
+        }
+
+        for (const event of ['input', 'focus', 'keyup', 'mouseup', 'select']) {
+          inputEl.addEventListener(event, handleActivity)
+        }
+        inputEl.addEventListener('blur', update)
+        document.addEventListener('selectionchange', () => {
+          if (document.activeElement === inputEl) {
+            handleActivity()
+          }
+        })
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) {
+            stopBlink()
+          } else {
+            startBlink()
+          }
+        })
+        reducedMotion.addEventListener('change', () => {
+          startBlink()
+        })
+        document.addEventListener('copy', (event) => {
+          if (event.target === inputEl || document.activeElement === inputEl) {
+            return
+          }
+          const selection = document.getSelection()?.toString() ?? ''
+          if (selection.includes('\uE000') && event.clipboardData) {
+            event.clipboardData.setData('text/plain', selection.replaceAll('\uE000', ''))
+            event.preventDefault()
+          }
+        })
         featureEl.addEventListener('change', update)
         for (const axis of axes) {
           axis.addEventListener('input', update)
         }
         update()
+        startBlink()
       }
     </script>
   </body>

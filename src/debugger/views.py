@@ -390,6 +390,7 @@ def hide_display(video: Framebuffer, modes: dict[str, str]) -> None:
         video.cpu.inp,
         video.cpu.used,
         video.cpu.raw,
+        video.cpu.caret,
         video.cpu.outmark,
         video.cpu.terminal_output(video.dma),
         video.cpu.record_start,

@@ -47,7 +47,7 @@ def setup_glyphs(font: FontBuilder, cpu: NativeMachine, video: Framebuffer) -> N
     if len(cpu.a.glyphs) > 65535 or len(names) + len(standardGlyphOrder) > 65536:
         raise ValueError("Glyph or post name limit exceeded. Reduce the video frame rate.")
     font.setupGlyphOrder(list(cpu.a.glyphs))
-    font.setupCharacterMap(cpu.cmap)
+    font.setupCharacterMap({**cpu.cmap, 0xE000: cpu.caret})
     glyphs: dict[str, Glyph] = dict(components)
     metrics: dict[str, tuple[int, int]] = {
         name: (outlines.ADVANCE, getattr(glyph, "xMin", 0)) for name, glyph in components.items()

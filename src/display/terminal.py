@@ -7,11 +7,13 @@ if TYPE_CHECKING:
     from src.machine.native import NativeMachine
 
 from fontTools.otlLib.builder import buildAnchor, buildLookup, buildMarkBasePosSubtable
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables.otBase import BaseTable
 
 from src.font.color import Color
-from src.font.outlines import ADVANCE
+from src.font.outlines import ADVANCE, rectangle
 
 COLUMNS = 48
 ROWS = 16
@@ -34,6 +36,15 @@ class Terminal:
         self.padding = cpu.g("tty.pad", width=ADVANCE, internal=False)
         self.clipped = cpu.g("tty.clipped")
         self.width = cpu.g("tty.width", width=COLUMNS * ADVANCE, internal=False)
+        self.cursor = cpu.g("tty.cursor")
+        self.cursor_after = cpu.g("tty.cursor_after")
+
+    def install_outlines(self, outlines: dict[str, Glyph]) -> None:
+        """Install the CMD-style underline cursor marks cleanly below descenders."""
+        for name, dx in ((self.cursor, 0), (self.cursor_after, ADVANCE)):
+            pen = TTGlyphPen(None)
+            rectangle(pen, 40 + dx, -325, 560 + dx, -165)
+            outlines[name] = pen.glyph()
 
     def ink(self, original: str) -> str:
         """Allocate a zero-advance mark sharing the original glyph's outline."""
@@ -184,8 +195,44 @@ class Terminal:
             self.cpu.vis(self.divider, self.live, self.cpu.limit),
             tag="calt",
         )
+        self.place_cursor(starts, slot, hidden)
         columns = self.columns(slot, wrap)
         self.pair_rows(columns, wrap, self.ink(dollar), self.ink(greater))
+        # Allow monochrome clients to blink the positioned cursor without COLR/CPAL.
+        self.cpu.sub({self.cursor: hidden, self.cursor_after: hidden}, tag="cv01")
+
+    def place_cursor(self, starts: list[str], slot: str, hidden: str) -> None:
+        """Place a CMD-style underline cursor for explicit U+E000 or the live end."""
+        caret = self.cpu.caret
+        # Layer 1: synthesize a live-end caret only when no explicit caret is present.
+        insert_caret = self.cpu.multi({self.divider: [caret, self.divider]}, tag=None)
+        self.cpu.a.add(
+            [
+                self.cpu.chain([self.divider], [], back=[caret]),
+                self.cpu.chain([self.divider], [], back=[self.live, caret]),
+                self.cpu.a.rule(self.divider, insert_caret, back=[self.live]),
+            ],
+            self.cpu.vis(caret, self.live, self.divider),
+            tag="calt",
+        )
+        # Layer 2: move caret into the slot it precedes, draw after the final slot
+        # without adding a wrap, or allocate col 2 for an empty command.
+        drop_caret = self.cpu.multi({caret: []}, tag=None)
+        mark_slot = self.cpu.multi({slot: [slot, self.cursor]}, tag=None)
+        cursor_after = self.cpu.const(caret, self.cursor_after)
+        empty_cursor = self.cpu.multi({caret: [slot, self.cursor]}, tag=None)
+        self.cpu.a.add(
+            [
+                self.cpu.chain(
+                    [caret, slot], [(1, mark_slot), (0, drop_caret)], back=[[*starts, slot]]
+                ),
+                self.cpu.a.rule(caret, cursor_after, back=[slot], ahead=[[hidden, self.divider]]),
+                self.cpu.a.rule(caret, empty_cursor, back=[starts], ahead=[[hidden, self.divider]]),
+                self.cpu.a.rule(caret, drop_caret),
+            ],
+            self.cpu.vis(caret, slot, starts, hidden, self.divider),
+            tag="calt",
+        )
 
     def columns(self, slot: str, wrap: str) -> dict[int, str]:
         """Leave two columns for the prompt, then wrap long replies."""
@@ -393,7 +440,7 @@ class Terminal:
             self.cpu.vis(markers, self.divider),
             tag="calt",
         )
-        payload = self.cpu.vis(col, self.inks)
+        payload = self.cpu.vis(col, self.inks, self.cursor, self.cursor_after)
         self.cpu.a.add(
             [self.cpu.a.rule(payload, self.cpu.const(payload, self.clipped), back=[self.clipped])],
             self.cpu.vis(payload, self.clipped, line, self.divider),
@@ -433,7 +480,7 @@ class Terminal:
     def position(self, font: TTFont) -> BaseTable:
         """Attach terminal ink to cell coordinates with a GPOS mark-to-base lookup."""
         origin = buildAnchor(0, 0)
-        marks = dict.fromkeys(self.inks.values(), (0, origin))
+        marks = dict.fromkeys((*self.inks.values(), self.cursor, self.cursor_after), (0, origin))
         bases = {
             glyph: {0: buildAnchor(column * ADVANCE, -row * LEADING)}
             for (row, column), glyph in self.cells.items()

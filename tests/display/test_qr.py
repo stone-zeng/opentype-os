@@ -7,6 +7,7 @@ import pytest
 from fontTools.ttLib import TTFont
 
 from tests.support.fonts import Machine, color_layers
+from tests.support.framebuffer import PALETTE_START
 from tests.support.terminal import screen, shape
 
 # Generated with qrcodegen's QrCode.encode_segments([QrSegment.make_bytes(
@@ -60,8 +61,8 @@ def modules(machine: Machine, text: str, features: dict[str, bool] | None = None
         if name not in layers:
             continue
         (layer,) = layers[name]
-        assert layer.colorID in (7, 7 + 255)
-        black = layer.colorID == 7
+        assert layer.colorID in (PALETTE_START, PALETTE_START + 255)
+        black = layer.colorID == PALETTE_START
         cells = list(squares(color, layer.name))
         assert cells
         assert list(squares(mono, name)) == (cells if black else [])
@@ -88,8 +89,8 @@ def test_qr_color_background_and_advance(machine: Machine):
     assert names.count("qr.background") == names.count("qr.fixed") == 1
     assert sum(advance for name, _, _, advance, _ in shaped if name.startswith("qr.")) == 12800
     assert color_layers(color)["qr.background"][0].name == "qr.white"
-    assert color_layers(color)["qr.background"][0].colorID == 7 + 255
-    assert color_layers(color)["qr.fixed"][0].colorID == 7
+    assert color_layers(color)["qr.background"][0].colorID == PALETTE_START + 255
+    assert color_layers(color)["qr.fixed"][0].colorID == PALETTE_START
     assert machine[0]["glyf"]["qr.background"].numberOfContours == 0
 
 

@@ -1,9 +1,32 @@
 """Check virtual terminal positions with a real OpenType shaper."""
 
-from src.font.color import Color
+from src.font.color import PALETTES, Color
 from tests.support.fonts import Machine, color_layers
-from tests.support.terminal import INK, LEADING, PITCH, screen, shape
+from tests.support.terminal import INK, LEADING, PITCH, replay, screen, shape
 from tests.support.terminal import A as BITMAP_A
+
+
+def cursors(
+    machine: Machine,
+    text: str,
+    features: dict[str, bool] | None = None,
+    *,
+    allow_caret: bool = False,
+) -> list[tuple[int, int]]:
+    """Return normalized (row, col) positions of visible underline cursor marks."""
+    result = []
+    for name, x, y, advance, y_advance in shape(machine, text, features):
+        if not allow_caret:
+            assert name != "tty.caret"
+        if name == "tty.cursor":
+            assert advance == y_advance == 0
+            assert x % PITCH == y % LEADING == 0
+            result.append((-y // LEADING, x // PITCH))
+        elif name == "tty.cursor_after":
+            assert advance == y_advance == 0
+            assert x % PITCH == y % LEADING == 0
+            result.append((-y // LEADING, x // PITCH + 1))
+    return result
 
 
 def test_interleaved_input_and_output(machine: Machine):
@@ -173,3 +196,120 @@ def test_multi_page_last_rows_visible(machine: Machine):
     program = "$write p " + "O" * 18 + "H;run p;pwd;"
     rows, _ = screen(machine, program)
     assert rows == ["> 00000000"] * 13 + ["$ pwd", "> /", "$"]
+
+
+def test_layer1_live_end_cursor(machine: Machine):
+    assert cursors(machine, "$") == [(0, 2)]
+    assert cursors(machine, "$echo hi;") == [(2, 2)]
+    assert cursors(machine, "$echo hi;calc 3") == [(2, 8)]
+    assert cursors(machine, "$qr " + "a" * 44) == [(1, 3)]
+    assert cursors(machine, "$chrome " + "a" * 40) == [(1, 3)]
+    assert cursors(machine, "$exit;") == []
+    assert cursors(machine, "$vga 300 2 5;") == []
+    assert cursors(machine, "$echo before;exit;echo ignored;") == []
+    assert cursors(machine, "$vga;echo $~;bye;ls;") == []
+    assert cursors(machine, "ordinary text;") == []
+    assert cursors(machine, "$echo hi;", {"ss01": True}) == []
+    assert cursors(machine, "$echo hi;", {"calt": False}) == []
+    # A STEP-paused user program has no live prompt, so Layer 1 stays hidden.
+    paused = replay(machine, "$write p H;run p;", position=33, step=1)
+    assert not any(name in ("tty.cursor", "tty.cursor_after") for name, *_ in paused)
+
+
+def test_cursor_outline_and_color_palettes(machine: Machine):
+    tt, color_tt, _, _ = machine
+    glyf = tt["glyf"]
+    for name, dx in (("tty.cursor", 0), ("tty.cursor_after", PITCH)):
+        glyph = glyf[name]
+        assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == (40 + dx, -325, 560 + dx, -165)
+        assert tt["hmtx"][name][0] == 0
+        all_layers = color_layers(color_tt)
+        layers = all_layers[name]
+        assert len(layers) == 1
+        # Use a plain non-COLR component layer so Firefox macOS respects dark palettes.
+        assert layers[0].name != name and layers[0].name not in all_layers
+        assert layers[0].colorID == Color.CURSOR
+    assert color_layers(color_tt)[INK + "dollar"][0].colorID == Color.SUCCESS
+    palettes = color_tt["CPAL"].palettes
+    assert len(palettes) == 2
+    for index, expected in enumerate(PALETTES):
+        r, g, b, a = expected[Color.CURSOR]
+        entry = palettes[index][Color.CURSOR]
+        assert (entry.red, entry.green, entry.blue, entry.alpha) == (
+            round(r * 255),
+            round(g * 255),
+            round(b * 255),
+            round(a * 255),
+        )
+
+
+def test_cv01_blinks_cursor_without_altering_text(machine: Machine):
+    assert cursors(machine, "$", {"cv01": True}) == []
+    assert cursors(machine, "$echo hi;calc 3", {"cv01": True}) == []
+    assert cursors(machine, "$echo he\ue000llo;pwd;", {"cv01": True}) == []
+    assert cursors(machine, "$echo hi\ue000;pwd;", {"cv01": True}) == []
+    assert cursors(machine, "$echo hi;", {"calt": False, "cv01": True}) == []
+    assert cursors(machine, "$echo hi;", {"ss01": True, "cv01": True}) == []
+    # Screen text and cell layout stay identical when cv01 hides the cursor.
+    mono_tt, _, mono_hb, _ = machine
+    from tests.support.fonts import glyph_run
+
+    program = "$echo he\ue000llo;pwd;"
+    shown = [
+        (mono_tt.getGlyphName(gid), x_adv, dx, dy)
+        for gid, _, x_adv, _, dx, dy in glyph_run(mono_hb, program)
+        if mono_tt.getGlyphName(gid).startswith(INK)
+    ]
+    hidden = [
+        (mono_tt.getGlyphName(gid), x_adv, dx, dy)
+        for gid, _, x_adv, _, dx, dy in glyph_run(mono_hb, program, {"cv01": True})
+        if mono_tt.getGlyphName(gid).startswith(INK)
+    ]
+    assert hidden == shown
+
+
+def test_layer2_explicit_caret_positions(machine: Machine):
+    program = "$echo he\ue000llo;pwd;"
+    assert screen(machine, program) == screen(machine, "$echo hello;pwd;")
+    assert cursors(machine, program) == [(0, 9)]
+
+    assert cursors(machine, "$\ue000echo hi;") == [(0, 2)]
+    assert cursors(machine, "$echo hi;\ue000pwd;") == [(2, 2)]
+    assert screen(machine, "$echo hi;\ue000pwd;") == screen(machine, "$echo hi;pwd;")
+    assert cursors(machine, "$echo hi\ue000;pwd;") == [(0, 9)]
+    assert cursors(machine, "$echo hi\ue000") == [(0, 9)]
+    assert cursors(machine, "$echo hi;\ue000") == [(2, 2)]
+    assert cursors(machine, "$\ue000") == [(0, 2)]
+
+    # Mid-wrap on a streamed command places the cursor directly under the wrapped char.
+    wrapped = "$qr " + "a" * 43 + "\ue000bc"
+    assert cursors(machine, wrapped) == [(1, 2)]
+    assert screen(machine, wrapped) == screen(machine, "$qr " + "a" * 43 + "bc")
+
+    # A completed 46-character command keeps its row layout without spuriously wrapping.
+    full = "$echo " + "x" * 41
+    assert screen(machine, full + "\ue000;pwd;") == screen(machine, full + ";pwd;")
+    assert cursors(machine, full + "\ue000;pwd;") == [(0, 48)]
+
+
+def test_layer2_caret_hidden_and_disabled_contexts(machine: Machine):
+    # Scrolled-out history and ignored commands after exit show no cursor.
+    assert cursors(machine, "$write f sav\ue000ed;" + "pwd;" * 7 + "cat f;") == []
+    assert cursors(machine, "$echo before;exit;echo ign\ue000ored;") == []
+    assert cursors(machine, "$echo he\ue000llo;", {"ss01": True}, allow_caret=True) == []
+    assert cursors(machine, "$echo he\ue000llo;", {"calt": False}, allow_caret=True) == []
+
+    # Plain text and shutdown keep original advance width and emit no visible cursor.
+    plain = shape(machine, "hel\ue000lo")
+    assert not any(name in ("tty.cursor", "tty.cursor_after") for name, *_ in plain)
+    assert sum(advance for _, _, _, advance, _ in plain) == 5 * PITCH
+
+    shutdown = "$vga;echo $\ue000~;bye;ls;"
+    stopped = shape(machine, shutdown)
+    assert not any(name in ("tty.cursor", "tty.cursor_after") for name, *_ in stopped)
+    assert sum(advance for _, _, _, advance, _ in stopped) == (len(shutdown) - 1) * PITCH
+
+    # HIST truncation drops a caret in the truncated suffix.
+    truncated = replay(machine, "$echo one;echo t\ue000wo;", position=1)
+    assert not any(name == "tty.caret" for name, *_ in truncated)
+    assert len([name for name, *_ in truncated if name in ("tty.cursor", "tty.cursor_after")]) == 1

@@ -5,6 +5,7 @@ from fontTools.ttLib import TTFont
 
 from tests.support.bitmap import encoded, rows
 from tests.support.fonts import Machine, color_layers
+from tests.support.framebuffer import PALETTE_START
 from tests.support.terminal import screen, shape, terminal
 
 
@@ -169,7 +170,7 @@ def test_paint_palette_and_fallback(fonts: tuple[TTFont, TTFont]):
         for n in range(256):
             name = f"{prefix}{n}"
             assert mono["glyf"][name].numberOfContours == 1
-            assert layers[name][0].colorID == 7 + n
+            assert layers[name][0].colorID == PALETTE_START + n
             assert color["glyf"][layers[name][0].name].numberOfContours == 1
         assert mono["glyf"][f"{prefix}256"].numberOfContours == 0
         assert f"{prefix}256" not in layers
