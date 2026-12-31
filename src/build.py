@@ -47,7 +47,7 @@ def setup_glyphs(font: FontBuilder, cpu: NativeMachine, video: Framebuffer) -> N
     if len(cpu.a.glyphs) > 65535 or len(names) + len(standardGlyphOrder) > 65536:
         raise ValueError("Glyph or post name limit exceeded. Reduce the video frame rate.")
     font.setupGlyphOrder(list(cpu.a.glyphs))
-    font.setupCharacterMap({**cpu.cmap, 0xE000: cpu.caret})
+    font.setupCharacterMap({**cpu.cmap, 0x034F: cpu.caret})
     glyphs: dict[str, Glyph] = dict(components)
     metrics: dict[str, tuple[int, int]] = {
         name: (outlines.ADVANCE, getattr(glyph, "xMin", 0)) for name, glyph in components.items()
@@ -96,6 +96,9 @@ def setup_glyphs(font: FontBuilder, cpu: NativeMachine, video: Framebuffer) -> N
         # Share outlines with the one-line display but never advance the pen.
         glyphs[name] = glyphs[source]
         metrics[name] = (0, metrics[source][1])
+    for name in (video.terminal.semi, video.terminal.semi_empty):
+        glyphs[name] = glyphs["input_separator"]
+        metrics[name] = (0, metrics["input_separator"][1])
     video.setup_palette_layers(glyphs, metrics)
     font.setupGlyf(glyphs)
     font.setupHorizontalMetrics(metrics)

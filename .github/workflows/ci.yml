@@ -27,11 +27,12 @@ jobs:
             build/opentype-os-colr.ttf
             build/opentype-os.woff2
             build/opentype-os-colr.woff2
-          key: fonts-${{ runner.os }}-${{ hashFiles('src/**', 'assets/**', 'pyproject.toml', 'uv.lock', '.github/workflows/ci.yml') }}
+          key: fonts-${{ runner.os }}-${{ hashFiles('src/**', 'assets/**', 'tests/**', 'pyproject.toml', 'uv.lock', '.github/workflows/ci.yml') }}
       - name: Build
         if: steps.fonts.outputs.cache-hit != 'true'
         run: uv run python -m src.build --woff2-quality 11
       - name: Test
+        if: steps.fonts.outputs.cache-hit != 'true'
         run: uv run python -m pytest
       - name: Upload artifact
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -55,10 +56,10 @@ jobs:
         with:
           name: web-fonts
           path: build
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm

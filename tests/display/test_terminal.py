@@ -135,9 +135,9 @@ def test_shutdown_wraps_at_32_columns(machine: Machine):
 
     # Layer 2 caret works inside wrapped bye; text without affecting calt: False.
     # Debugger views (ss01) stay inactive on powered-off bye; lines.
-    edited = "$echo " + "d" * 30 + "\ue000ef;bye;"
+    edited = "$echo " + "d" * 30 + "\u034fef;bye;"
     assert cursors(machine, edited) == [(1, 4)]
-    assert screen(machine, edited) == screen(machine, edited.replace("\ue000", ""))
+    assert screen(machine, edited) == screen(machine, edited.replace("\u034f", ""))
     assert cursors(machine, edited, {"calt": False}, allow_caret=True) == []
     assert cursors(machine, edited, {"ss01": True}) == [(1, 4)]
 
@@ -312,15 +312,15 @@ def test_cursor_outline_and_color_palettes(machine: Machine):
 def test_cv01_blinks_cursor_without_altering_text(machine: Machine):
     assert cursors(machine, "$", {"cv01": True}) == []
     assert cursors(machine, "$echo hi;calc 3", {"cv01": True}) == []
-    assert cursors(machine, "$echo he\ue000llo;pwd;", {"cv01": True}) == []
-    assert cursors(machine, "$echo hi\ue000;pwd;", {"cv01": True}) == []
+    assert cursors(machine, "$echo he\u034fllo;pwd;", {"cv01": True}) == []
+    assert cursors(machine, "$echo hi\u034f;pwd;", {"cv01": True}) == []
     assert cursors(machine, "$echo hi;", {"calt": False, "cv01": True}) == []
     assert cursors(machine, "$echo hi;", {"ss01": True, "cv01": True}) == []
     # Screen text and cell layout stay identical when cv01 hides the cursor.
     mono_tt, _, mono_hb, _ = machine
     from tests.support.fonts import glyph_run
 
-    program = "$echo he\ue000llo;pwd;"
+    program = "$echo he\u034fllo;pwd;"
     shown = [
         (mono_tt.getGlyphName(gid), x_adv, dx, dy)
         for gid, _, x_adv, _, dx, dy in glyph_run(mono_hb, program)
@@ -335,43 +335,43 @@ def test_cv01_blinks_cursor_without_altering_text(machine: Machine):
 
 
 def test_layer2_explicit_caret_positions(machine: Machine):
-    program = "$echo he\ue000llo;pwd;"
+    program = "$echo he\u034fllo;pwd;"
     assert screen(machine, program) == screen(machine, "$echo hello;pwd;")
     assert cursors(machine, program) == [(0, 9)]
 
-    assert cursors(machine, "$\ue000echo hi;") == [(0, 2)]
-    assert cursors(machine, "$echo hi;\ue000pwd;") == [(2, 2)]
-    assert screen(machine, "$echo hi;\ue000pwd;") == screen(machine, "$echo hi;pwd;")
-    assert cursors(machine, "$echo hi\ue000;pwd;") == [(0, 9)]
-    assert cursors(machine, "$echo hi\ue000") == [(0, 9)]
-    assert cursors(machine, "$echo hi;\ue000") == [(2, 2)]
-    assert cursors(machine, "$\ue000") == [(0, 2)]
+    assert cursors(machine, "$\u034fecho hi;") == [(0, 2)]
+    assert cursors(machine, "$echo hi;\u034fpwd;") == [(2, 2)]
+    assert screen(machine, "$echo hi;\u034fpwd;") == screen(machine, "$echo hi;pwd;")
+    assert cursors(machine, "$echo hi\u034f;pwd;") == [(0, 9)]
+    assert cursors(machine, "$echo hi\u034f") == [(0, 9)]
+    assert cursors(machine, "$echo hi;\u034f") == [(2, 2)]
+    assert cursors(machine, "$\u034f") == [(0, 2)]
 
     # Mid-wrap on any wrapped command places the cursor directly under the wrapped char.
-    wrapped = "$qr " + "a" * 27 + "\ue000bc"
+    wrapped = "$qr " + "a" * 27 + "\u034fbc"
     assert cursors(machine, wrapped) == [(1, 2)]
     assert screen(machine, wrapped) == screen(machine, "$qr " + "a" * 27 + "bc")
 
     # A completed 30-character command keeps its row layout without spuriously wrapping.
     full = "$echo " + "x" * 25
-    assert screen(machine, full + "\ue000;pwd;") == screen(machine, full + ";pwd;")
-    assert cursors(machine, full + "\ue000;pwd;") == [(0, 32)]
+    assert screen(machine, full + "\u034f;pwd;") == screen(machine, full + ";pwd;")
+    assert cursors(machine, full + "\u034f;pwd;") == [(0, 32)]
 
 
 def test_layer2_caret_hidden_and_disabled_contexts(machine: Machine):
     # Scrolled-out history and ignored commands after exit show no cursor.
-    assert cursors(machine, "$write f sav\ue000ed;" + "pwd;" * 15 + "cat f;") == []
-    assert cursors(machine, "$echo before;exit;echo ign\ue000ored;") == []
-    assert cursors(machine, "$echo he\ue000llo;", {"ss01": True}, allow_caret=True) == []
-    assert cursors(machine, "$echo he\ue000llo;", {"calt": False}, allow_caret=True) == []
+    assert cursors(machine, "$write f sav\u034fed;" + "pwd;" * 15 + "cat f;") == []
+    assert cursors(machine, "$echo before;exit;echo ign\u034fored;") == []
+    assert cursors(machine, "$echo he\u034fllo;", {"ss01": True}, allow_caret=True) == []
+    assert cursors(machine, "$echo he\u034fllo;", {"calt": False}, allow_caret=True) == []
 
     # Plain text keeps original advance width and emits no visible cursor.
-    plain = shape(machine, "hel\ue000lo")
+    plain = shape(machine, "hel\u034flo")
     assert not any(name in ("tty.cursor", "tty.cursor_after") for name, *_ in plain)
     assert sum(advance for _, _, _, advance, _ in plain) == 5 * PITCH
 
     # HIST truncation drops a caret in the truncated suffix.
-    truncated = replay(machine, "$echo one;echo t\ue000wo;", position=1)
+    truncated = replay(machine, "$echo one;echo t\u034fwo;", position=1)
     assert not any(name == "tty.caret" for name, *_ in truncated)
     assert len([name for name, *_ in truncated if name in ("tty.cursor", "tty.cursor_after")]) == 1
 
@@ -513,6 +513,58 @@ def test_mixed_multiline_scrolling_past_24_rows(machine: Machine):
     assert rows[-3:] == ["$ cat missing", "> NOT FOUND", "$"]
     assert "$ pwd" in rows
     assert "> 404 Not Found" in rows
+
+
+def semicolons(machine: Machine, text: str, features: dict[str, bool] | None = None) -> list[tuple[int, int]]:
+    """Return normalized (row, col) positions of visible semicolon markers."""
+    result = []
+    for name, x, y, advance, y_advance in shape(machine, text, features):
+        if name in ("tty.semi", "tty.semi_empty"):
+            assert advance == y_advance == 0
+            assert x % PITCH == y % LEADING == 0
+            result.append((-y // LEADING, x // PITCH))
+    return result
+
+
+def test_semicolon_end_markers(machine: Machine):
+    # Non-empty submitted commands place ';' right after the last char; live prompt has none.
+    program = "$help;llm hi;pwd;"
+    rows, _ = screen(machine, program)
+    assert semicolons(machine, program) == [
+        (0, len(rows[0])),
+        (5, len(rows[5])),
+        (7, len(rows[7])),
+    ]
+
+    # Full 30-character command places ';' at column 32 without wrapping.
+    full = "$echo " + "x" * 25
+    assert screen(machine, full + ";pwd;") == screen(machine, full + "\u034f;pwd;")
+    assert semicolons(machine, full + ";pwd;") == [(0, 32), (2, 5)]
+    assert cursors(machine, full + "\u034f;pwd;") == [(0, 32)]
+
+    # Empty submitted command renders ';' at col 2 under the cursor.
+    empty = "$echo hi;;pwd;"
+    assert semicolons(machine, empty) == [(0, 9), (2, 2), (3, 5)]
+    assert cursors(machine, "$echo hi;\u034f;pwd;") == [(2, 2)]
+    assert semicolons(machine, "$echo hi;\u034f;pwd;") == [(0, 9), (2, 2), (3, 5)]
+
+    # Ignored commands after exit and scrolled-out history show no ';' marker.
+    assert semicolons(machine, "$echo before;exit;echo ignored;") == [(0, 13), (2, 6)]
+    assert semicolons(machine, "$exit;;pwd;") == [(0, 6)]
+
+    # Plain text and calt: False keep original shaping; cv01 only blinks the cursor.
+    assert semicolons(machine, "ordinary text;") == []
+    assert semicolons(machine, "$echo hi;", {"calt": False}) == []
+    assert semicolons(machine, "$echo hi;", {"cv01": True}) == [(0, 9)]
+
+    # Both semicolon markers use a plain non-COLR component layer in Color.SEPARATOR.
+    _, color_tt, _, _ = machine
+    all_layers = color_layers(color_tt)
+    for name in ("tty.semi", "tty.semi_empty"):
+        layers = all_layers[name]
+        assert len(layers) == 1
+        assert layers[0].name != name and layers[0].name not in all_layers
+        assert layers[0].colorID == Color.SEPARATOR
 
 
 def test_debugger_views_keep_48_column_width(machine: Machine):

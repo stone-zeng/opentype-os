@@ -941,6 +941,8 @@ class Framebuffer:
                 self.palette_layers[ink] = [(plain, role)]
         for cursor in (self.terminal.cursor, self.terminal.cursor_after):
             self.palette_layers[cursor] = [(component(cursor), color.Color.CURSOR)]
+        for semi in (self.terminal.semi, self.terminal.semi_empty):
+            self.palette_layers[semi] = [(component_name(";"), color.Color.SEPARATOR)]
 
     def install_color(self, builder: FontBuilder) -> None:
         semantic = self.cpu.input_colors | self.cpu.output_colors

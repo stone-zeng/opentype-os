@@ -47,6 +47,8 @@ class Terminal:
         self.debug_width = cpu.g("tty.debug_width", width=DEBUG_COLUMNS * ADVANCE, internal=False)
         self.cursor = cpu.g("tty.cursor")
         self.cursor_after = cpu.g("tty.cursor_after")
+        self.semi = cpu.g("tty.semi")
+        self.semi_empty = cpu.g("tty.semi_empty")
         # Reuse a free transfer lane for calt-only temporaries to conserve glyph IDs.
         alloc = iter(cpu.shared_scratch_lanes()[10].values())
         self.col = {i: next(alloc) for i in range(2, COLUMNS)}
@@ -200,6 +202,8 @@ class Terminal:
         active = self.cpu.vis(starts, slot, wrap)
         context = self.cpu.vis(active, hidden, self.divider, self.cpu.term, self.raw_slot)
         newline = self.cpu.multi({"separator": [wrap, self.ink(greater)]}, tag=None)
+        end_semi = self.cpu.multi({separator: [self.semi, hidden]}, tag=None)
+        empty_semi = self.cpu.multi({separator: [slot, self.semi_empty]}, tag=None)
         self.cpu.a.add(
             [
                 self.cpu.a.rule(raw_data, self.cpu.multi(raw_data, tag=None), back=[self.raw_slot]),
@@ -213,6 +217,10 @@ class Terminal:
                     self.cpu.const("separator", self.cpu.term),
                     back=[self.cpu.vals(self.outputs)],
                 ),
+                # Keep trailing ';' zero-slot so 30-char commands never wrap;
+                # give empty commands a single slot at col 2 under the cursor.
+                self.cpu.a.rule(separator, end_semi, back=[slot]),
+                self.cpu.a.rule(separator, empty_semi, back=[self.cpu.vals(self.inputs)]),
                 self.cpu.a.rule(delimiters, self.cpu.const(delimiters, hidden), back=[context]),
                 self.cpu.a.rule(data, self.cpu.multi(data, tag=None), back=[active]),
                 self.cpu.a.rule(
@@ -248,7 +256,7 @@ class Terminal:
         self.cpu.sub({self.cursor: hidden, self.cursor_after: hidden}, tag="cv01")
 
     def place_cursor(self, starts: list[str], slot: str, hidden: str) -> None:
-        """Place a CMD-style underline cursor for explicit U+E000 or the live end."""
+        """Place a CMD-style underline cursor for explicit U+034F or the live end."""
         caret = self.cpu.caret
         # Layer 1: synthesize a live-end caret only when no explicit caret is present.
         insert_caret = self.cpu.multi({self.divider: [caret, self.divider]}, tag=None)
@@ -547,7 +555,9 @@ class Terminal:
             self.cpu.vis(markers, self.divider),
             tag="calt",
         )
-        payload = self.cpu.vis(col, raw_col, self.inks, self.cursor, self.cursor_after)
+        payload = self.cpu.vis(
+            col, raw_col, self.inks, self.cursor, self.cursor_after, self.semi, self.semi_empty
+        )
         self.cpu.a.add(
             [self.cpu.a.rule(payload, self.cpu.const(payload, self.clipped), back=[self.clipped])],
             self.cpu.vis(payload, self.clipped, line, self.divider),
@@ -591,7 +601,10 @@ class Terminal:
     def position(self, font: TTFont) -> BaseTable:
         """Attach terminal ink to cell coordinates with a GPOS mark-to-base lookup."""
         origin = buildAnchor(0, 0)
-        marks = dict.fromkeys((*self.inks.values(), self.cursor, self.cursor_after), (0, origin))
+        marks = dict.fromkeys(
+            (*self.inks.values(), self.cursor, self.cursor_after, self.semi_empty), (0, origin)
+        )
+        marks[self.semi] = (0, buildAnchor(-ADVANCE, 0))
         bases = {
             glyph: {0: buildAnchor(column * ADVANCE, -row * LEADING)}
             for (row, column), glyph in self.cells.items()
