@@ -1,0 +1,32 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'OpenType OS Color';
+  src: url('/opentype-os-colr.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-palette-values --cursor-on {
+  font-family: 'OpenType OS Color';
+  base-palette: light;
+  override-colors: 7 rgba(34, 134, 58, 1);
+}
+
+@font-palette-values --cursor-off {
+  font-family: 'OpenType OS Color';
+  base-palette: light;
+  override-colors: 7 rgba(34, 134, 58, 0);
+}
+
+@theme inline {
+  --font-os-color: 'OpenType OS Color', monospace;
+}
+
+/* Font layout metrics (unitsPerEm = 1000, so 1000 units = 1em) */
+:root {
+  --term-w: 19.2em; /* 32 cols × 600 */
+  --term-h: 31.23em; /* ascender 1005 + 23 rows × 1300 + cursor bottom 325 */
+  --vga-gap: 1.2em; /* videoMargin 1200 */
+  --vga-size: 12.8em; /* 256 × 50 */
+  --screen-w: calc(var(--term-w) + var(--vga-gap) + var(--vga-size));
+}

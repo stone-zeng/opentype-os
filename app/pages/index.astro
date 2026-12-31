@@ -1,4 +1,5 @@
 ---
+import '../styles/main.css'
 ---
 
 <!doctype html>
@@ -10,191 +11,42 @@
     <title>OpenType OS</title>
   </head>
 
-  <body>
-    <div class="top">
-      <label>
-        Input
-        <input
+  <body class="bg-white text-neutral-900">
+    <main class="flex h-dvh w-full overflow-auto p-6">
+      <div class="relative m-auto min-h-(--term-h) min-w-(--screen-w) text-xs md:text-base lg:text-xl xl:text-2xl">
+        <pre
+          id="display"
+          class="font-os-color leading-none whitespace-pre select-none [font-palette:--cursor-on]"
+          aria-hidden="true"
+        ></pre>
+        <textarea
           id="input"
-          type="text"
-          value="$help;llm what is opentype os;chrome about:help;"
+          class="absolute inset-0 h-full w-full resize-none text-transparent caret-transparent outline-none selection:bg-transparent"
+          aria-label="OpenType OS input"
           spellcheck="false"
+          autocomplete="off"
           autocorrect="off"
           autocapitalize="off"
-        />
-      </label>
-
-      <label>
-        Feature
-        <select id="feature">
-          <option value="">Default</option>
-          <option value="ss01">ss01</option>
-          <option value="ss02">ss02</option>
-          <option value="ss03">ss03</option>
-          <option value="ss04">ss04</option>
-          <option value="ss05">ss05</option>
-        </select>
-      </label>
-    </div>
-
-    <div class="axis">
-      <label for="hist">HIST</label>
-      <input id="hist" data-axis="HIST" type="range" min="0" max="33" value="33" />
-      <output>33</output>
-    </div>
-    <div class="axis">
-      <label for="step">STEP</label>
-      <input id="step" data-axis="STEP" type="range" min="0" max="65" value="65" />
-      <output>65</output>
-    </div>
-    <div class="axis">
-      <label for="curx">CURX</label>
-      <input id="curx" data-axis="CURX" type="range" min="0" max="255" value="128" />
-      <output>128</output>
-    </div>
-    <div class="axis">
-      <label for="cury">CURY</label>
-      <input id="cury" data-axis="CURY" type="range" min="0" max="255" value="128" />
-      <output>128</output>
-    </div>
-    <div class="axis">
-      <label for="time">TIME</label>
-      <input id="time" data-axis="TIME" type="range" min="0" max="1000" value="0" />
-      <output>0</output>
-    </div>
-
-    <div>Monochrome</div>
-    <pre id="mono" class="display"></pre>
-    <div>Color</div>
-    <pre id="color" class="display"></pre>
-
-    <style>
-      @font-face {
-        font-family: OS;
-        src: url('/opentype-os.woff2') format('woff2');
-      }
-
-      @font-face {
-        font-family: OSColor;
-        src: url('/opentype-os-colr.woff2') format('woff2');
-      }
-
-      body {
-        width: calc(100% - 2rem);
-        max-width: 52rem;
-        margin: 1rem auto;
-        font:
-          14px system-ui,
-          sans-serif;
-      }
-
-      label {
-        display: block;
-      }
-
-      .top {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 10rem;
-        gap: 0.5rem;
-      }
-
-      .top input,
-      .top select {
-        box-sizing: border-box;
-        width: 100%;
-        margin-top: 0.25rem;
-        padding: 0.4rem;
-        font: inherit;
-      }
-
-      #input {
-        font:
-          16px ui-monospace,
-          monospace;
-      }
-
-      .axis {
-        display: grid;
-        grid-template-columns: 4rem minmax(0, 1fr) 3rem;
-        gap: 0.5rem;
-        align-items: center;
-        margin-top: 0.5rem;
-      }
-
-      .axis input {
-        min-width: 0;
-      }
-
-      .axis output {
-        text-align: right;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .display {
-        overflow: auto;
-        padding: 1rem;
-        min-height: 22rem;
-        white-space: pre;
-        font:
-          16px/1.3 OS,
-          monospace;
-        border: 1px solid #ccc;
-        -webkit-user-select: none;
-        user-select: none;
-      }
-
-      @font-palette-values --cursor-on {
-        font-family: OSColor;
-        base-palette: light;
-        override-colors: 7 rgba(34, 134, 58, 1);
-      }
-
-      @font-palette-values --cursor-off {
-        font-family: OSColor;
-        base-palette: light;
-        override-colors: 7 rgba(34, 134, 58, 0);
-      }
-
-      #color {
-        font-family: OSColor, monospace;
-        font-palette: --cursor-on;
-      }
-    </style>
+          autofocus
+        >
+$help;llm what is opentype os;chrome about:help;</textarea>
+      </div>
+    </main>
 
     <script>
-      const input = document.querySelector<HTMLInputElement>('#input')
-      const feature = document.querySelector<HTMLSelectElement>('#feature')
-      const axes = [...document.querySelectorAll<HTMLInputElement>('[data-axis]')]
-      const mono = document.querySelector<HTMLPreElement>('#mono')
-      const color = document.querySelector<HTMLPreElement>('#color')
+      const input = document.querySelector<HTMLTextAreaElement>('#input')
+      const display = document.querySelector<HTMLPreElement>('#display')
 
-      if (input && feature && mono && color) {
+      if (input && display) {
         const inputEl = input
-        const featureEl = feature
-        const monoEl = mono
-        const colorEl = color
+        const displayEl = display
         const BLINK_HALF_PERIOD_MS = 530
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
         let cursorHidden = false
         let blinkTimer: number | undefined
 
-        function renderedText() {
-          const value = inputEl.value
-          if (document.activeElement !== inputEl) {
-            return value
-          }
-          const pos = inputEl.selectionStart ?? value.length
-          return value.slice(0, pos) + '\uE000' + value.slice(pos)
-        }
-
         function applyCursor() {
-          const selected = featureEl.value ? [`"${featureEl.value}" 1`] : []
-          colorEl.style.fontFeatureSettings = selected.length ? selected.join(', ') : 'normal'
-          colorEl.style.fontPalette = cursorHidden ? '--cursor-off' : '--cursor-on'
-          const monoFeatures = cursorHidden ? [...selected, '"cv01" 1'] : selected
-          monoEl.style.fontFeatureSettings = monoFeatures.length
-            ? monoFeatures.join(', ')
-            : 'normal'
+          displayEl.style.fontPalette = cursorHidden ? '--cursor-off' : '--cursor-on'
         }
 
         function stopBlink() {
@@ -217,23 +69,52 @@
           }, BLINK_HALF_PERIOD_MS)
         }
 
-        function update() {
-          const variations = axes
-            .map((axis) => {
-              const output = axis.nextElementSibling
-              if (output instanceof HTMLOutputElement) {
-                output.value = axis.value
-              }
-              return `"${axis.dataset.axis ?? ''}" ${axis.value}`
-            })
-            .join(', ')
-          const text = renderedText()
+        function ensurePrompt() {
+          let value = inputEl.value
+          let start = inputEl.selectionStart
+          let end = inputEl.selectionEnd
+          let changed = false
 
-          for (const display of [monoEl, colorEl]) {
-            display.textContent = text
-            display.style.fontVariationSettings = variations
+          if (/[\r\n]/.test(value)) {
+            if (start !== null) {
+              start -= (value.slice(0, start).match(/[\r\n]/g) ?? []).length
+            }
+            if (end !== null) {
+              end -= (value.slice(0, end).match(/[\r\n]/g) ?? []).length
+            }
+            value = value.replace(/[\r\n]+/g, '')
+            changed = true
           }
-          applyCursor()
+
+          if (!value.startsWith('$')) {
+            value = '$' + value
+            if (start !== null) start += 1
+            if (end !== null) end += 1
+            changed = true
+          }
+
+          if (changed) {
+            inputEl.value = value
+            if (start !== null && end !== null) {
+              inputEl.setSelectionRange(start, end)
+            }
+          }
+        }
+
+        function renderedText() {
+          const value = inputEl.value
+          if (document.activeElement !== inputEl) {
+            return value
+          }
+          const pos = inputEl.selectionStart ?? value.length
+          if (pos === 0) {
+            return value
+          }
+          return value.slice(0, pos) + '\uE000' + value.slice(pos)
+        }
+
+        function update() {
+          displayEl.textContent = renderedText()
         }
 
         function handleActivity() {
@@ -241,7 +122,40 @@
           startBlink()
         }
 
-        for (const event of ['input', 'focus', 'keyup', 'mouseup', 'select']) {
+        inputEl.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && !event.isComposing) {
+            event.preventDefault()
+            const start = inputEl.selectionStart ?? inputEl.value.length
+            const end = inputEl.selectionEnd ?? start
+            inputEl.setRangeText(';', start, end, 'end')
+            ensurePrompt()
+            handleActivity()
+          } else if (
+            event.key === 'Backspace' &&
+            inputEl.selectionStart === 1 &&
+            inputEl.selectionEnd === 1
+          ) {
+            event.preventDefault()
+          } else if (
+            event.key === 'Delete' &&
+            inputEl.selectionStart === 0 &&
+            inputEl.selectionEnd === 0
+          ) {
+            event.preventDefault()
+            inputEl.setSelectionRange(1, 1)
+          }
+        })
+        inputEl.addEventListener('input', (event) => {
+          if (!(event instanceof InputEvent && event.isComposing)) {
+            ensurePrompt()
+          }
+          handleActivity()
+        })
+        inputEl.addEventListener('compositionend', () => {
+          ensurePrompt()
+          handleActivity()
+        })
+        for (const event of ['focus', 'keyup', 'mouseup', 'select']) {
           inputEl.addEventListener(event, handleActivity)
         }
         inputEl.addEventListener('blur', update)
@@ -249,16 +163,6 @@
           if (document.activeElement === inputEl) {
             handleActivity()
           }
-        })
-        document.addEventListener('visibilitychange', () => {
-          if (document.hidden) {
-            stopBlink()
-          } else {
-            startBlink()
-          }
-        })
-        reducedMotion.addEventListener('change', () => {
-          startBlink()
         })
         document.addEventListener('copy', (event) => {
           if (event.target === inputEl || document.activeElement === inputEl) {
@@ -270,10 +174,15 @@
             event.preventDefault()
           }
         })
-        featureEl.addEventListener('change', update)
-        for (const axis of axes) {
-          axis.addEventListener('input', update)
-        }
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) {
+            stopBlink()
+          } else {
+            startBlink()
+          }
+        })
+        reducedMotion.addEventListener('change', startBlink)
+
         update()
         startBlink()
       }
