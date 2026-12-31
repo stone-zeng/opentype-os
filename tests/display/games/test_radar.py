@@ -52,8 +52,8 @@ def test_cursor_translation(machine: Machine, x: float, y: float):
     # Only the outline moves. The layout origin and total width stay fixed.
     instance = at(machine, x, y)
     result = shape(instance, "$game radar;")
-    assert sum(item[3] for item in result) == 42800
-    assert ("radar.cursor0", 30000, -6100, 0, 0) in result
+    assert sum(item[3] for item in result) == 33200
+    assert ("radar.cursor0", 20400, -6100, 0, 0) in result
     gid = machine[0].getGlyphID("radar.cursor0")
     for font in instance[2:]:
         box = font.get_glyph_extents(gid)

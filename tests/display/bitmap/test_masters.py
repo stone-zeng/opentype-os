@@ -69,7 +69,7 @@ def test_preview_master_pixel_identities(machine: Machine, view: str):
     ]
     pixels = [272, 272, 256] + [256] * 61
     assert tiles == [
-        (f"paint.tile{color}", 30000 + 1600 * (i % 8), -950 - 1600 * (i // 8), 0, 0)
+        (f"paint.tile{color}", 20400 + 1600 * (i % 8), -950 - 1600 * (i // 8), 0, 0)
         for i, color in enumerate(pixels)
     ]
 

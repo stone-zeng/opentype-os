@@ -441,12 +441,3 @@ def lookup(sh: ShellImage) -> None:
     emit(r")}\v")
     jump("T", "ok")
     jump("J", "copy_data")
-
-
-def help_text(sh: ShellImage) -> None:
-    """Emit the glyph command help line."""
-    label, jump = sh.mark, sh.branch
-
-    label("help_glyph")
-    sh.puts("Glyph   new A;row 4 .######.;show;")
-    jump("J", "input")

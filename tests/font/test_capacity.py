@@ -33,8 +33,8 @@ def test_source_rom_linker_boundary():
 
 def test_gsub_region_glyph_groups():
     report = inspect(MONO_FONT)
-    # The browser shares transfer lanes and adds < 1,200 glyphs to 58,526.
-    assert report.glyphs < 58_526 + 1_200
+    # The 32×24 terminal grid (with 48-column debugger cells) uses ~59,912 glyphs.
+    assert report.glyphs < 60_000
     # Keep the browser within 60 physical records of the repacked VM.
     assert report.lookup_records < 3_804 + 60
     assert report.gsub_bytes <= 9 * 1024**2

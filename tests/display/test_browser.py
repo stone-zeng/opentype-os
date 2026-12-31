@@ -17,9 +17,9 @@ from tests.support.terminal import screen, shape
 def viewport(machine: Machine, command: str) -> list[tuple[str, int, int, int, int]]:
     """Include every glyph in the shared display slot, even invisible leftovers."""
     run = shape(machine, command)
-    margin = ("videoMargin", 28_800, 0, 1200, 0)
+    margin = ("videoMargin", 19_200, 0, 1200, 0)
     assert run.count(margin) == 1
-    assert sum(item[3] for item in run) == 42_800
+    assert sum(item[3] for item in run) == 33_200
     return run[run.index(margin) + 1 :]
 
 
@@ -87,7 +87,7 @@ def test_current_directory(machine: Machine, name: str):
 @pytest.mark.parametrize("size, status", [(96, "404 Not Found"), (97, "400 Bad Request")])
 def test_stream_limit_and_following_command(machine: Machine, size: int, status: str):
     command = "chrome " + "a" * size
-    rows = ["$ " + command[:46], "  " + command[46:92], "  " + command[92:]]
+    rows = ["$ " + command[:30], "  " + command[30:60], "  " + command[60:90], "  " + command[90:]]
     assert screen(machine, "$" + command)[0] == rows
     assert screen(machine, f"${command};pwd;")[0] == [*rows, "> " + status, "$ pwd", "> /", "$"]
 
@@ -177,15 +177,15 @@ def test_sites(machine: Machine, path: str, title: str):
         assert document(machine, command) == (target[:30], {})
         run = viewport(machine, command)
         check_tabs(run, title)
-        assert ("web.chrome", 30_000, -6100, 0, 0) in run
-        assert run[-1] == ("web.end", 30_000, 0, 12_800, 0)
+        assert ("web.chrome", 20_400, -6100, 0, 0) in run
+        assert run[-1] == ("web.end", 20_400, 0, 12_800, 0)
         names = [name for name, *_ in run]
         assert {"web.mode.https", "web.tab." + title, "web.page." + title.lower()} <= set(names)
         assert names.count("web.more") == int(len(target) > 30)
 
     redirect = viewport(machine, f"$chrome http://www.{path}/;")
-    assert ("web.status.302", 30_000, -6100, 0, 0) in redirect
-    assert ("web.location." + path.replace("/", "."), 30_000, -6100, 0, 0) in redirect
+    assert ("web.status.302", 20_400, -6100, 0, 0) in redirect
+    assert ("web.location." + path.replace("/", "."), 20_400, -6100, 0, 0) in redirect
     assert not any(name.startswith("web.page." + title.lower()) for name, *_ in redirect)
 
 
@@ -482,7 +482,7 @@ def document(machine: Machine, command: str) -> tuple[str, dict[tuple[int, int],
     data = {}
     cell = None
     run = shape(machine, command)
-    assert sum(a for _, _, _, a, _ in run) == 42_800
+    assert sum(a for _, _, _, a, _ in run) == 33_200
     for name, x, y, advance, vertical in run:
         assert not name.startswith(
             (
@@ -498,7 +498,7 @@ def document(machine: Machine, command: str) -> tuple[str, dict[tuple[int, int],
             )
         )
         if name.startswith("web.address_"):
-            assert (x, y, advance, vertical) == (32_530 + len(address) * 276, -1110, 0, 0)
+            assert (x, y, advance, vertical) == (22_930 + len(address) * 276, -1110, 0, 0)
             address += chr(int(name.split("_")[1]))
         elif name.startswith("web.cell."):
             cell = tuple(map(int, name.split(".")[2:]))
@@ -507,7 +507,7 @@ def document(machine: Machine, command: str) -> tuple[str, dict[tuple[int, int],
             data[cell] = []
         elif cell and name.startswith("web.") and name != "web.end":
             r, col = cell
-            assert (x, y, advance, vertical) == (30_400 + col * 375, -2350 - r * 950, 0, 0)
+            assert (x, y, advance, vertical) == (20_800 + col * 375, -2350 - r * 950, 0, 0)
             data[cell].append(name.removeprefix("web."))
     assert len(address) <= 30
     return address, data

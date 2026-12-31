@@ -78,7 +78,6 @@ def assemble() -> ShellImage:
     arithmetic(sh)
     draw.play(sh)
     number_parser(sh)
-    glyphs.help_text(sh)
     whitespace(sh)
     files.cd(sh)
     draw.video_and_characters(sh)
@@ -117,9 +116,11 @@ def command_loop(sh: ShellImage) -> None:
     )
     jump("J", "input")
     label("help")
-    sh.puts("Files   ls;write f hi;cat f;")
-    sh.puts("Math    calc 13 * 12;")
-    jump("J", "help_video")
+    sh.puts("FS   ls;write f hi;cat f;")
+    sh.puts("Run  calc 3 + 2;llm hi;qr hi;")
+    sh.puts("View vga;qc h0;chrome x.com;")
+    sh.puts("Font new A;show;ocr;game bow;")
+    jump("J", "input")
 
     # Read one whole line. NUL separates the filename and payload, so keep a
     # second NUL after short lines, including an argument-less "write name".
@@ -201,10 +202,6 @@ def command_loop(sh: ShellImage) -> None:
     dispatch("")
     label("exit")
     emit("H")
-
-    label("help_video")
-    sh.puts("Video   vga;")
-    jump("J", "help_glyph")
 
     # LS already tested the second letter. Route other L commands to LIGA.
     # Four command bytes leave at most 35 prompt bytes and a NUL in RAM.

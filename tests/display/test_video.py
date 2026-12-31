@@ -46,8 +46,8 @@ def movies(
 def test_playback(machine: Machine, mode: str):
     command = f"$play {mode};"
     expected = [
-        (f"video.{mode}.ui", 30000, -6100, 0, 0),
-        (f"video.{mode}.frame0", 30000, -6100, 12800, 0),
+        (f"video.{mode}.ui", 20400, -6100, 0, 0),
+        (f"video.{mode}.frame0", 20400, -6100, 12800, 0),
     ]
     assert movies(machine, command) == expected
     assert movies(machine, f"$  play   {mode}  ;") == expected

@@ -82,9 +82,17 @@ def test_repeated_file_reads_80_chars(machine: Machine):
     program = f"$write f {payload};" + "cat f;" * 6 + "ls;"
     assert len(program) == 80
     assert terminal(machine, program) == "OK" + f" | {payload}" * 6 + " | sh bf f "
-    # The write has scrolled off the screen. Each cat still owns one reply.
+    # All 24 rows fit within the 32 x 24 terminal.
     rows, _ = screen(machine, program)
-    assert rows == ["$ cat f", f"> {payload}"] * 6 + ["$ ls", "> sh bf f ", "$"]
+    assert rows == [
+        f"$ write f {payload[:22]}",
+        f"  {payload[22:]}",
+        "> OK",
+        *(["$ cat f", f"> {payload[:30]}", f"  {payload[30:]}"] * 6),
+        "$ ls",
+        "> sh bf f ",
+        "$",
+    ]
 
 
 @pytest.mark.parametrize(("prefix", "reads"), [("mkdir a;", 5), ("mkdir a;mkdir b;", 3)])

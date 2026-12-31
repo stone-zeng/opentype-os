@@ -66,7 +66,13 @@ def circuit(machine: Machine, text: str, features: dict[str, bool] | None = None
 )
 def test_rendered_circuits(machine: Machine, gates: str, outcomes: dict[int, str]):
     text = f"$qc {gates};"
-    assert screen(machine, text)[0] == [f"$ qc {gates}", "> OK", "$"]
+    prompt = f"$ qc {gates}"
+    expected_rows = (
+        [prompt[:32], "  " + prompt[32:], "> OK", "$"]
+        if len(prompt) > 32
+        else [prompt, "> OK", "$"]
+    )
+    assert screen(machine, text)[0] == expected_rows
     ink = circuit(machine, text)
     count = len(outcomes)
     assert ink[:2] == ["qc.panel", f"qc.probability.{count}"]
@@ -117,7 +123,7 @@ def test_invalid_circuit_is_atomic(machine: Machine, bad: str):
 
 def test_stream_and_replay(machine: Machine):
     command = "qc" + " swap01" * 10
-    rows = ["$ " + command[:46], "  " + command[46:]]
+    rows = ["$ " + command[:30], "  " + command[30:60], "  " + command[60:]]
     assert screen(machine, "$" + command)[0] == rows
     assert not circuit(machine, "$" + command)
     text = f"${command};pwd;"
@@ -141,7 +147,7 @@ def test_screen_and_scratch_lifetime(machine: Machine):
     ):
         text = f"${prefix}qc h0;"
         assert circuit(machine, text) == reference
-        assert sum(width for _, _, _, width, _ in shape(machine, text)) == 42800
+        assert sum(width for _, _, _, width, _ in shape(machine, text)) == 33200
     for suffix in ("cls;", "bye;", "vga;", "vga 1 1 9;", "qr Hi;", "game bow;", "play vector;"):
         assert not circuit(machine, "$qc h0;" + suffix)
     assert circuit(machine, "$qc h0;qc x1") == reference

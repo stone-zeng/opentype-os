@@ -8,7 +8,7 @@ Both faces share the same virtual machine, layout tables (`GDEF`, `GSUB` v1.1 wi
 
 The [assembler](../src/font/ot.py) represents each field as a set of glyphs. `single()` updates a value, `multi()` expands or removes glyphs, `chain()` invokes substitutions in context, and `add()` also accepts raw subtables such as `LigatureSubst` and `ReverseChainSingleSubst` (used by the [language model](llm.md)).
 
-GDEF classifies internal state glyphs as marks (`GlyphClassDef = 3`) and assigns `MarkGlyphSetsDef` filters so each lookup sees only the fields it needs. Lookups in `rlig` define the main [execution schedule](machine.md), `rvrn` and `rclt` carry `FeatureVariations` for replay and video playback, `ss01`–`ss05` implement debugger views, and `calt` builds the 48 × 16 terminal grid. Repeated passes have distinct lookup indices (`replay()` / `repeat()`) even when they share physical lookup records.
+GDEF classifies internal state glyphs as marks (`GlyphClassDef = 3`) and assigns `MarkGlyphSetsDef` filters so each lookup sees only the fields it needs. Lookups in `rlig` define the main [execution schedule](machine.md), `rvrn` and `rclt` carry `FeatureVariations` for replay and video playback, `ss01`–`ss05` implement debugger views, and `calt` builds the 32 × 24 terminal grid. Repeated passes have distinct lookup indices (`replay()` / `repeat()`) even when they share physical lookup records.
 
 ### Optimization passes and offset constraints
 

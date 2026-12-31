@@ -99,7 +99,7 @@ def test_preview_pixels_positions(machine: Machine, view: str):
         if name.startswith("paint.tile")
     ]
     assert tiles == [
-        (f"paint.tile{COLORS[PATTERN[y][x]]}", 30000 + 1600 * x, -950 - 1600 * y, 0, 0)
+        (f"paint.tile{COLORS[PATTERN[y][x]]}", 20400 + 1600 * x, -950 - 1600 * y, 0, 0)
         for y in range(8)
         for x in range(8)
     ]

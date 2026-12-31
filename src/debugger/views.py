@@ -187,7 +187,9 @@ def install(video: Framebuffer, stops: disasm.StopAddresses) -> None:
         [
             video.cpu.a.rule(
                 video.dma.scratch,
-                video.cpu.multi({video.dma.scratch: [video.dma.scratch, tty.width]}, tag=None),
+                video.cpu.multi(
+                    {video.dma.scratch: [video.dma.scratch, tty.debug_width]}, tag=None
+                ),
                 back=[list(modes.values())],
             )
         ],

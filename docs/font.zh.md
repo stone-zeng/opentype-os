@@ -8,7 +8,7 @@
 
 [汇编器](../src/font/ot.py)用一个字符形集合表示一个字段。`single()` 更新值，`multi()` 展开或删除字符形，`chain()` 按上下文调用替换规则，`add()` 还接受 `LigatureSubst`、`ReverseChainSingleSubst` 等原始子表（[语言模型](llm.zh.md)用了不少这类子表）。
 
-GDEF 把内部状态字符形归为标记（`GlyphClassDef = 3`），并用 `MarkGlyphSetsDef` 过滤集限定每个查找表能看到哪些状态字段。`rlig` 中的查找表定义主[执行流程](machine.zh.md)，`rvrn` 和 `rclt` 通过 `FeatureVariations` 承担重放与视频帧选择，`ss01`–`ss05` 实现调试视图，`calt` 构建 48 × 16 终端网格。重复执行的轮次（`replay()`、`repeat()`）即使共用物理查找表记录，也各有独立的查找表索引。
+GDEF 把内部状态字符形归为标记（`GlyphClassDef = 3`），并用 `MarkGlyphSetsDef` 过滤集限定每个查找表能看到哪些状态字段。`rlig` 中的查找表定义主[执行流程](machine.zh.md)，`rvrn` 和 `rclt` 通过 `FeatureVariations` 承担重放与视频帧选择，`ss01`–`ss05` 实现调试视图，`calt` 构建 32 × 24 终端网格。重复执行的轮次（`replay()`、`repeat()`）即使共用物理查找表记录，也各有独立的查找表索引。
 
 ### 优化阶段与偏移限制
 

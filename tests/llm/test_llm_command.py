@@ -31,12 +31,13 @@ def test_reply_placement_advance(machine: Machine, answer: Callable[[str], str],
     expected = answer(prompt)
     program = f"$echo yo;llm {prompt};calc 3 + 4;"
     run = shape(machine, program)
+    row = -(3 + (len(f"$ llm {prompt}") > 32))
     assert reply_ink(run) == [
-        (f"{INK}dout{ord(c)}.text", (i + 2) * PITCH, -3 * LEADING, 0, 0)
+        (f"{INK}dout{ord(c)}.text", (i + 2) * PITCH, row * LEADING, 0, 0)
         for i, c in enumerate(expected)
     ]
-    assert (INK + "greater", 0, -3 * LEADING, 0, 0) in run
-    assert sum(dx for _, _, _, dx, _ in run) == 48 * PITCH
+    assert (INK + "greater", 0, row * LEADING, 0, 0) in run
+    assert sum(dx for _, _, _, dx, _ in run) == 32 * PITCH
     compact = shape(machine, program, {"calt": False})
     reply = [(g, dx) for g, _, _, dx, _ in compact if g.endswith(".text") and g.startswith("dout")]
     assert reply == [(f"dout{ord(c)}.text", PITCH) for c in expected]
@@ -53,7 +54,7 @@ def test_prompt_boundaries_and_isolation(machine: Machine, answer: Callable[[str
         prefix = INK + role
         assert [g for g, *_ in run if g.startswith(prefix)] == [prefix + str(ord(c)) for c in text]
     for command in ("llm", "llm   ", "llmx foo", "llm " + "a" * 36):
-        assert screen(machine, "$" + command + ";")[0][1:] == ["> ERR", "$"]
+        assert screen(machine, "$" + command + ";")[0][-2:] == ["> ERR", "$"]
     assert screen(machine, "$llm hello")[0] == ["$ llm hello"]
     assert screen(machine, "$echo llm hello;")[0] == ["$ echo llm hello", "> llm hello", "$"]
     assert screen(machine, "llm hello;")[0] == []
@@ -88,8 +89,8 @@ def test_many_requests_without_padding(
     full = "$" + f"llm {prompt};" * 13 + suffix
     assert len(full) == length
     lines = screen(machine, full)[0]
-    assert [line for line in lines if line.startswith("> ")] == ["> " + answer(prompt)] * 7
-    assert sum(dx for _, _, _, dx, _ in shape(machine, full)) == 48 * PITCH
+    assert [line for line in lines if line.startswith("> ")] == ["> " + answer(prompt)] * 12
+    assert sum(dx for _, _, _, dx, _ in shape(machine, full)) == 32 * PITCH
     compact = shape(machine, full, {"calt": False})
     assert [g for g, *_ in compact if g.startswith("dout") and g.endswith(".text")] == [
         f"dout{ord(c)}.text" for _ in range(13) for c in answer(prompt)

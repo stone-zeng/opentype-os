@@ -18,8 +18,8 @@ def boards(
 
 def test_bow_commands_and_screen_lifetime(machine: Machine):
     expected = [
-        ("bow.offset210", 30000, 0, 6500, 0),
-        ("bow.board210_190", 36500, -6100, 6300, 0),
+        ("bow.offset210", 20400, 0, 6500, 0),
+        ("bow.board210_190", 26900, -6100, 6300, 0),
     ]
     assert boards(machine, "$game bow;") == boards(machine, "$game bow 0;")
     assert boards(machine, "$game bow 42;") == boards(machine, "$  game  bow  0042  ;") == expected
@@ -65,8 +65,8 @@ def test_seeded_double_hits(machine: Machine):
         origin = 4400 + 10 * x
         board = f"bow.board{x}_{y}"
         assert boards(machine, program) == [
-            (f"bow.offset{x}", 30000, 0, origin, 0),
-            (board, 30000 + origin, -6100, 12800 - origin, 0),
+            (f"bow.offset{x}", 20400, 0, origin, 0),
+            (board, 20400 + origin, -6100, 12800 - origin, 0),
         ]
         gid = machine[0].getGlyphID(f"bow.hit{x}_{y}")
         for a, b, hit in (

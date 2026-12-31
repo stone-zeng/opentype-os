@@ -96,7 +96,7 @@ def test_qr_color_background_and_advance(machine: Machine):
 
 def test_streamed_argument_next_prompt(machine: Machine):
     command = "$qr " + "x" * 78
-    rows = ["$ qr " + "x" * 43, "  " + "x" * 35]
+    rows = ["$ qr " + "x" * 27, "  " + "x" * 30, "  " + "x" * 21]
     assert screen(machine, command)[0] == rows
     assert screen(machine, command + ";pwd;")[0] == [*rows, "> OK", "$ pwd", "> /", "$"]
 

@@ -8,7 +8,7 @@ The 256 × 256 framebuffer, QR codes, quantum circuits, offline browser, enlarge
 
 ## Terminal
 
-[`terminal.py`](../src/display/terminal.py) turns the input history and output records into a 48-column, 16-row view when `calt` is enabled. It indexes surviving input and output records from the end of each stream, pairs commands with their replies, and reserves rows for wrapped output and diagnostics. Rows outside the last screenful are clipped. The terminal leaves two columns for the prompt, so a reply wraps after 46 characters. Streamed `qr` and `qc` commands can occupy two input rows, and `chrome` can occupy three.
+[`terminal.py`](../src/display/terminal.py) turns the input history and output records into a 32-column, 24-row view when `calt` is enabled. It indexes surviving input and output records from the end of each stream, pairs commands with their replies orthogonally, and reserves rows for wrapped input, wrapped output, and diagnostics. Rows outside the last screenful are clipped. The terminal leaves two columns for the prompt, so commands and replies wrap after 30 characters. Any command can occupy up to four input rows (120 characters). After `bye;`, `calt` wraps the raw typed input at 32 columns without adding prompts or output, while disabling `calt` keeps the original single-line view.
 
 The resulting text is not arranged by inserting actual line breaks. Each visible character becomes a zero-advance ink glyph associated with a cell base. A GPOS mark-to-base lookup attaches the ink at the cell's column and row offset; row spacing is 1,300 font units. One width glyph reserves the terminal's horizontal extent. This also lets debugger views reuse the same cell grid. Without `calt`, the compact display remains on one line.
 

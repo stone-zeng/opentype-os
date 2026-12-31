@@ -47,7 +47,7 @@ Other examples to try on separate lines:
 
 The [video players](docs/display.md#video-players) use `bad-apple.mp4` and `naiwa.mp4` from `assets/` at build time.
 
-Each edit replays the line from the initial state; the caret and copied text still follow the original input. Leave room for 16 rows at 1.3 em per row and 28.8 em of width, or 42.8 em with graphics. Disable the `calt` font feature for a compact single-line view.
+Each edit replays the line from the initial state; the caret and copied text still follow the original input. Leave room for 24 rows at 1.3 em per row and 19.2 em of width, or 33.2 em with graphics. Disable the `calt` font feature for a compact single-line view.
 
 ## Documentation
 

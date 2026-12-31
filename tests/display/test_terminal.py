@@ -83,7 +83,7 @@ def test_video_panel_overlap_terminal(machine: Machine):
     result = shape(machine, "$vga;")
     columns = [(x, y) for name, x, y, *_ in result if name.startswith("chart")]
     assert len(columns) == 256
-    assert columns[0] == (30000, -6100)
+    assert columns[0] == (20400, -6100)
     rows, _ = screen(machine, "$vga;")
     assert rows == ["$ vga", "> OK", "$"]
 
@@ -106,9 +106,40 @@ def test_startup_and_repeated_clear(machine: Machine):
 
 def test_shutdown_keeps_typed_input(machine: Machine):
     text = "$vga;echo $~;bye;ls;"
-    result = shape(machine, text)
-    assert not any(name.startswith("tty.") for name, *_ in result)
-    assert sum(advance for _, _, _, advance, _ in result) == len(text) * PITCH
+    calt_rows, _ = screen(machine, text)
+    assert calt_rows == [text]
+    compact = shape(machine, text, {"calt": False})
+    assert not any(name.startswith("tty.") for name, *_ in compact)
+    assert sum(advance for _, _, _, advance, _ in compact) == len(text) * PITCH
+
+
+def test_shutdown_wraps_at_32_columns(machine: Machine):
+    text = "$echo " + "a" * 50 + ";bye;"
+    rows, _ = screen(machine, text)
+    assert rows == [text[:32], text[32:]]
+    assert cursors(machine, text) == []
+    assert cursors(machine, text, {"calt": False}) == []
+    compact = shape(machine, text, {"calt": False})
+    assert sum(advance for _, _, _, advance, _ in compact) == len(text) * PITCH
+
+    # 4 lines (100 chars) and clipping beyond 24 lines (768 chars).
+    four = "$echo " + "b" * 89 + ";bye;"
+    assert len(four) == 100
+    assert screen(machine, four)[0] == [four[i : i + 32] for i in range(0, len(four), 32)]
+
+    huge = "$" + "c" * 794 + ";bye;"
+    assert len(huge) == 800
+    huge_rows, _ = screen(machine, huge)
+    assert len(huge_rows) == 24
+    assert huge_rows[-1] == huge[-32:]
+
+    # Layer 2 caret works inside wrapped bye; text without affecting calt: False.
+    # Debugger views (ss01) stay inactive on powered-off bye; lines.
+    edited = "$echo " + "d" * 30 + "\ue000ef;bye;"
+    assert cursors(machine, edited) == [(1, 4)]
+    assert screen(machine, edited) == screen(machine, edited.replace("\ue000", ""))
+    assert cursors(machine, edited, {"calt": False}, allow_caret=True) == []
+    assert cursors(machine, edited, {"ss01": True}) == [(1, 4)]
 
 
 def test_empty_output_silent_proc(machine: Machine):
@@ -142,11 +173,12 @@ def test_program_emit_more_than_line(machine: Machine):
 def test_help_examples_repeat_and_clear(machine: Machine):
     help_rows = [
         "$ help",
-        "> Files   ls;write f hi;cat f;",
-        "> Math    calc 13 * 12;",
-        "> Video   vga;",
-        "> Glyph   new A;row 4 .######.;show;",
+        "> FS   ls;write f hi;cat f;",
+        "> Run  calc 3 + 2;llm hi;qr hi;",
+        "> View vga;qc h0;chrome x.com;",
+        "> Font new A;show;ocr;game bow;",
     ]
+    assert all(len(row) <= 32 for row in help_rows)
     assert screen(machine, "$help;")[0] == [*help_rows, "$"]
     assert screen(machine, "$help;help;")[0] == [*help_rows, *help_rows, "$"]
     assert screen(machine, "$help;cls;help;pwd;")[0] == [*help_rows, "$ pwd", "> /", "$"]
@@ -157,24 +189,49 @@ def test_long_result_short_results(machine: Machine):
     setup = "".join(f"write {name} A;" for name in names)
     rows, _ = screen(machine, f"${setup}cls;pwd;ls;pwd;")
     assert rows[:3] == ["$ pwd", "> /", "$ ls"]
-    assert len(rows[3]) == 48
-    assert rows[3] + rows[4].removeprefix("  ") == "> sh bf " + " ".join(names) + " "
+    full_reply = "> sh bf " + " ".join(names) + " "
+    assert rows[3] == full_reply[:32]
+    assert rows[4] == "  " + full_reply[32:]
     assert rows[5:] == ["$ pwd", "> /", "$"]
 
 
 def test_history_scrolls_clearing_files(machine: Machine):
     rows, _ = screen(machine, "$write f saved;" + "pwd;" * 7 + "cat f;")
-    assert rows == ["$ pwd", "> /"] * 6 + ["$ cat f", "> saved", "$"]
+    assert rows == [
+        "$ write f saved",
+        "> OK",
+        *(["$ pwd", "> /"] * 7),
+        "$ cat f",
+        "> saved",
+        "$",
+    ]
+    overflow, _ = screen(machine, "$write f saved;" + "pwd;" * 11 + "cat f;")
+    assert len(overflow) == 24
+    assert overflow == ["> /", *(["$ pwd", "> /"] * 10), "$ cat f", "> saved", "$"]
 
 
 def test_history_many_keeps_live_prompt(machine: Machine):
     rows, _ = screen(machine, "$write p OOOOOOOH;run p;" + "pwd;" * 5)
-    assert rows == ["> 00000000"] * 5 + ["$ pwd", "> /"] * 5 + ["$"]
+    assert rows == [
+        "$ write p OOOOOOOH",
+        "> OK",
+        "$ run p",
+        *(["> 00000000"] * 7),
+        *(["$ pwd", "> /"] * 5),
+        "$",
+    ]
 
 
 def test_excess_input_diagnostic(machine: Machine):
     rows, _ = screen(machine, "$echo " + "x" * 50 + ";pwd;")
-    assert rows == ["$ echo " + "x" * 41, "> ERR", "$ pwd", "> /", "$"]
+    assert rows == [
+        "$ echo " + "x" * 25,
+        "  " + "x" * 25,
+        "> ERR",
+        "$ pwd",
+        "> /",
+        "$",
+    ]
 
 
 def test_range_fault_follows_failed_cmd(machine: Machine):
@@ -188,22 +245,31 @@ def test_range_fault_follows_failed_cmd(machine: Machine):
 def test_open_pixel_use_origin_chart(machine: Machine):
     result = shape(machine, "$vga 5 5 255;")
     assert [(x, y) for name, x, y, *_ in result if name == "pixel_255"] == [
-        (30000 + 5 * 50, 650 - 6 * 50)
+        (20400 + 5 * 50, 650 - 6 * 50)
     ]
 
 
 def test_multi_page_last_rows_visible(machine: Machine):
     program = "$write p " + "O" * 18 + "H;run p;pwd;"
     rows, _ = screen(machine, program)
-    assert rows == ["> 00000000"] * 13 + ["$ pwd", "> /", "$"]
+    assert rows == [
+        "$ write p " + "O" * 18 + "H",
+        "> OK",
+        "$ run p",
+        *(["> 00000000"] * 18),
+        "$ pwd",
+        "> /",
+        "$",
+    ]
 
 
 def test_layer1_live_end_cursor(machine: Machine):
     assert cursors(machine, "$") == [(0, 2)]
     assert cursors(machine, "$echo hi;") == [(2, 2)]
     assert cursors(machine, "$echo hi;calc 3") == [(2, 8)]
-    assert cursors(machine, "$qr " + "a" * 44) == [(1, 3)]
-    assert cursors(machine, "$chrome " + "a" * 40) == [(1, 3)]
+    assert cursors(machine, "$echo " + "a" * 28) == [(1, 5)]
+    assert cursors(machine, "$qr " + "a" * 60) == [(2, 5)]
+    assert cursors(machine, "$chrome " + "a" * 86) == [(3, 5)]
     assert cursors(machine, "$exit;") == []
     assert cursors(machine, "$vga 300 2 5;") == []
     assert cursors(machine, "$echo before;exit;echo ignored;") == []
@@ -281,35 +347,175 @@ def test_layer2_explicit_caret_positions(machine: Machine):
     assert cursors(machine, "$echo hi;\ue000") == [(2, 2)]
     assert cursors(machine, "$\ue000") == [(0, 2)]
 
-    # Mid-wrap on a streamed command places the cursor directly under the wrapped char.
-    wrapped = "$qr " + "a" * 43 + "\ue000bc"
+    # Mid-wrap on any wrapped command places the cursor directly under the wrapped char.
+    wrapped = "$qr " + "a" * 27 + "\ue000bc"
     assert cursors(machine, wrapped) == [(1, 2)]
-    assert screen(machine, wrapped) == screen(machine, "$qr " + "a" * 43 + "bc")
+    assert screen(machine, wrapped) == screen(machine, "$qr " + "a" * 27 + "bc")
 
-    # A completed 46-character command keeps its row layout without spuriously wrapping.
-    full = "$echo " + "x" * 41
+    # A completed 30-character command keeps its row layout without spuriously wrapping.
+    full = "$echo " + "x" * 25
     assert screen(machine, full + "\ue000;pwd;") == screen(machine, full + ";pwd;")
-    assert cursors(machine, full + "\ue000;pwd;") == [(0, 48)]
+    assert cursors(machine, full + "\ue000;pwd;") == [(0, 32)]
 
 
 def test_layer2_caret_hidden_and_disabled_contexts(machine: Machine):
     # Scrolled-out history and ignored commands after exit show no cursor.
-    assert cursors(machine, "$write f sav\ue000ed;" + "pwd;" * 7 + "cat f;") == []
+    assert cursors(machine, "$write f sav\ue000ed;" + "pwd;" * 15 + "cat f;") == []
     assert cursors(machine, "$echo before;exit;echo ign\ue000ored;") == []
     assert cursors(machine, "$echo he\ue000llo;", {"ss01": True}, allow_caret=True) == []
     assert cursors(machine, "$echo he\ue000llo;", {"calt": False}, allow_caret=True) == []
 
-    # Plain text and shutdown keep original advance width and emit no visible cursor.
+    # Plain text keeps original advance width and emits no visible cursor.
     plain = shape(machine, "hel\ue000lo")
     assert not any(name in ("tty.cursor", "tty.cursor_after") for name, *_ in plain)
     assert sum(advance for _, _, _, advance, _ in plain) == 5 * PITCH
-
-    shutdown = "$vga;echo $\ue000~;bye;ls;"
-    stopped = shape(machine, shutdown)
-    assert not any(name in ("tty.cursor", "tty.cursor_after") for name, *_ in stopped)
-    assert sum(advance for _, _, _, advance, _ in stopped) == (len(shutdown) - 1) * PITCH
 
     # HIST truncation drops a caret in the truncated suffix.
     truncated = replay(machine, "$echo one;echo t\ue000wo;", position=1)
     assert not any(name == "tty.caret" for name, *_ in truncated)
     assert len([name for name, *_ in truncated if name in ("tty.cursor", "tty.cursor_after")]) == 1
+
+
+def test_consecutive_semicolons_fill_without_shrinking(machine: Machine):
+    base = "$help;llm what is opentype os;chrome about:help;"
+    initial, _ = screen(machine, base)
+    assert len(initial) == 10
+    previous = initial
+    for count in range(1, 18):
+        rows, _ = screen(machine, base + ";" * count)
+        expected_len = min(24, len(initial) + count)
+        assert len(rows) == expected_len
+        assert len(rows) >= len(previous)
+        if len(previous) < 24:
+            assert rows == [*previous, "$"]
+        else:
+            assert rows == [*previous[1:], "$"]
+        previous = rows
+
+
+def test_empty_and_silent_commands_fill_24_rows(machine: Machine):
+    for count in (8, 16, 20, 22, 24):
+        rows, _ = screen(machine, "$echo hi;" + ";" * count)
+        expected = [*(["$ echo hi", "> hi"] + ["$"] * count)[-23:], "$"]
+        assert rows == expected
+        assert len(rows) == min(24, 3 + count)
+
+    assert screen(machine, "$" + ";" * 24)[0] == ["$"] * 24
+    assert screen(machine, "$" + ";" * 23 + "exit;")[0] == ["$"] * 23 + ["$ exit"]
+    assert screen(machine, "$write p H;" + "run p;" * 10)[0] == [
+        "$ write p H",
+        "> OK",
+        *(["$ run p"] * 10),
+        "$",
+    ]
+    assert screen(machine, "$help;cls;" + ";" * 24)[0] == ["$"] * 24
+
+
+def test_orthogonal_input_output_line_pairing(machine: Machine):
+    # (2 input, 0 output): empty wrapped command followed by pwd.
+    assert screen(machine, "$" + " " * 35 + ";pwd;")[0] == [
+        "$" + " " * 31,
+        " " * 7,
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+
+    # (2 input, 1 output): wrapped echo.
+    text2 = "a" * 30
+    assert screen(machine, f"$echo {text2};pwd;")[0] == [
+        f"$ echo {text2[:25]}",
+        f"  {text2[25:]}",
+        "> ERR" if len(f"echo {text2}") > 39 else f"> {text2}",
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+
+    # (2 input, 2 output): echo of 34 chars yields 2-line input and 2-line output.
+    text34 = "b" * 34
+    assert screen(machine, f"$echo {text34};pwd;")[0] == [
+        f"$ echo {text34[:25]}",
+        f"  {text34[25:]}",
+        f"> {text34[:30]}",
+        f"  {text34[30:]}",
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+
+    # (3 input, 1 output): streamed 3-line qr command.
+    qr70 = "q" * 70
+    assert screen(machine, f"$qr {qr70};pwd;")[0] == [
+        f"$ qr {qr70[:27]}",
+        f"  {qr70[27:57]}",
+        f"  {qr70[57:]}",
+        "> OK",
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+
+    # (4 input, 1 output): streamed 4-line chrome command.
+    url88 = "c" * 88
+    assert screen(machine, f"$chrome {url88};pwd;")[0] == [
+        f"$ chrome {url88[:23]}",
+        f"  {url88[23:53]}",
+        f"  {url88[53:83]}",
+        f"  {url88[83:]}",
+        "> 404 Not Found",
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+
+    # (2 input, 5 output): long ord produces multi-line output after a 2-line input.
+    ord_in = "x" * 28
+    ord_rows, _ = screen(machine, f"$ord {ord_in};pwd;")
+    expected_ord = " ".join(["U+0078"] * len(ord_in))
+    chunks = [expected_ord[i : i + 30] for i in range(0, len(expected_ord), 30)]
+    assert ord_rows == [
+        f"$ ord {ord_in[:26]}",
+        f"  {ord_in[26:]}",
+        f"> {chunks[0]}",
+        *["  " + chunk for chunk in chunks[1:]],
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+
+    # (5+ input clipped to 4 lines): extra input beyond 120 chars does not overrun output.
+    huge = "z" * 130
+    assert screen(machine, f"$echo {huge};pwd;")[0] == [
+        f"$ echo {huge[:25]}",
+        f"  {huge[25:55]}",
+        f"  {huge[55:85]}",
+        f"  {huge[85:115]}",
+        "> ERR",
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+
+
+def test_mixed_multiline_scrolling_past_24_rows(machine: Machine):
+    # Mix 2-line echo, 3-line qr, 4-line chrome, and short commands past 24 rows.
+    prog = (
+        "$help;"
+        + f"echo {'a' * 34};"
+        + f"qr {'b' * 70};"
+        + f"chrome {'c' * 88};"
+        + "pwd;" * 6
+        + "cat missing;"
+    )
+    rows, _ = screen(machine, prog)
+    assert len(rows) == 24
+    assert rows[-3:] == ["$ cat missing", "> NOT FOUND", "$"]
+    assert "$ pwd" in rows
+    assert "> 404 Not Found" in rows
+
+
+def test_debugger_views_keep_48_column_width(machine: Machine):
+    for view in ("ss01", "ss02", "ss03", "ss04", "ss05"):
+        result = shape(machine, "$echo hi;", {view: True})
+        assert sum(advance for _, _, _, advance, _ in result) == 48 * PITCH

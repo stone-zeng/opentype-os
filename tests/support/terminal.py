@@ -54,14 +54,16 @@ def screen(
         assert advance == y_advance == 0
         assert x % PITCH == y % LEADING == 0
         col, row = x // PITCH, -y // LEADING
-        assert 0 <= col < 48 and 0 <= row < 16
+        assert 0 <= col < 32 and 0 <= row < 24
         if source.startswith("bitmap"):
             index, value = map(int, source.removeprefix("bitmap").split("_"))
             bitmaps[row, col].append((index, value))
             rows[row][col] = "▣"
             continue
-        if source == "dollar":
+        if source in ("dollar", "prompt"):
             char = "$"
+        elif source == "input_separator":
+            char = ";"
         elif source == "greater":
             char = ">"
         elif source == "missingGlyph":
