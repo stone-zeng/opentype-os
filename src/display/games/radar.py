@@ -159,5 +159,13 @@ class Radar:
                 self.variations[glyph] = ink_variations(deltas, target, HIT_RADIUS)
                 video.layers[glyph] = [(glyph, color)]
                 row.append(glyph)
-            screens[self.starts[index]] = [video.margin, panel, cursor, *row, signal, end]
+            screens[self.starts[index]] = [
+                video.margin,
+                panel,
+                cursor,
+                *row,
+                signal,
+                end,
+                video.tail,
+            ]
         self.cpu.multi(screens)

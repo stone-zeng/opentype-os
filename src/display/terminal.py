@@ -1,5 +1,6 @@
 """Position terminal glyphs in a fixed two-dimensional grid."""
 
+from itertools import chain
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
@@ -18,7 +19,9 @@ from src.font.outlines import ADVANCE, rectangle
 COLUMNS = 32
 DEBUG_COLUMNS = 48
 ROWS = 24
+COMPACT_ROWS = 16
 LEADING = 1300
+VGA_TOP_SHIFT = -(256 * 50 + 2 * LEADING)
 
 
 class Terminal:
@@ -29,30 +32,30 @@ class Terminal:
         self.cells = {
             (row, column): cpu.g(f"tty.cell.{row}.{column}", internal=False)
             for row in range(ROWS)
-            for column in range(COLUMNS)
+            for column in range(DEBUG_COLUMNS)
         }
-        self.cells.update(
-            {
-                (row, column): cpu.g(f"tty.cell.{row}.{column}", internal=False)
-                for row in range(16)
-                for column in range(COLUMNS, DEBUG_COLUMNS)
-            }
-        )
+        self.vcells = {
+            (row, column): cpu.g(f"tty.vcell.{row}.{column}", internal=False)
+            for row in range(ROWS)
+            for column in range(DEBUG_COLUMNS)
+        }
         self.inks: dict[str, str] = {}
         self.divider = cpu.g("tty.divide")
         self.skip = cpu.g("tty.skip")
         self.padding = cpu.g("tty.pad", width=ADVANCE, internal=False)
         self.clipped = cpu.g("tty.clipped")
         self.width = cpu.g("tty.width", width=COLUMNS * ADVANCE, internal=False)
+        self.width_48 = cpu.g("tty.width.48", width=DEBUG_COLUMNS * ADVANCE, internal=False)
         self.debug_width = cpu.g("tty.debug_width", width=DEBUG_COLUMNS * ADVANCE, internal=False)
         self.cursor = cpu.g("tty.cursor")
         self.cursor_after = cpu.g("tty.cursor_after")
         self.semi = cpu.g("tty.semi")
         self.semi_empty = cpu.g("tty.semi_empty")
-        # Reuse a free transfer lane for calt-only temporaries to conserve glyph IDs.
-        alloc = iter(cpu.shared_scratch_lanes()[10].values())
-        self.col = {i: next(alloc) for i in range(2, COLUMNS)}
-        self.raw_col = {i: next(alloc) for i in range(COLUMNS)}
+        # Reuse free transfer lanes for calt-only temporaries to conserve glyph IDs.
+        lanes = cpu.shared_scratch_lanes()
+        alloc = iter(chain(lanes[10].values(), lanes[9].values()))
+        self.col = {i: next(alloc) for i in range(2, DEBUG_COLUMNS)}
+        self.raw_col = {i: next(alloc) for i in range(DEBUG_COLUMNS)}
         self.rows = {i: next(alloc) for i in range(ROWS)}
         self.spaces = {i: next(alloc) for i in range(ROWS)}
         self.tail1 = {i: next(alloc) for i in range(1, ROWS + 1)}
@@ -70,6 +73,8 @@ class Terminal:
         self.raw_start = next(alloc)
         self.raw_wrap = next(alloc)
         self.raw_slot = next(alloc)
+        self.vga_flag = next(alloc)
+        self.vga_active = next(alloc)
 
     def install_outlines(self, outlines: dict[str, Glyph]) -> None:
         """Install the CMD-style underline cursor marks cleanly below descenders."""
@@ -137,24 +142,34 @@ class Terminal:
             self.cpu.vis(boundary, self.cpu.limit),
         )
 
-    def layout(self, output: dict[str, str], separator: str, glyphs: ColorGlyphs) -> None:
+    def layout(
+        self,
+        output: dict[str, str],
+        separator: str,
+        glyphs: ColorGlyphs,
+        active_screens: list[str],
+    ) -> None:
         """Project the two logical streams onto one screen in the calt feature."""
         hidden, slot = self.cpu.g("tty.hidden"), self.cpu.g("tty.slot")
         dollar = self.cpu.g("dollar", self.cpu.PROMPT, ADVANCE, internal=False)
         greater = self.cpu.g("greater", ">", ADVANCE, internal=False)
         self.cpu.input_colors[dollar] = Color.SUCCESS
         self.cpu.input_colors[greater] = Color.SEPARATOR
-        # On power-off, keep the raw typed input wrapped at 32 columns in calt
+        # On power-off, keep the raw typed input wrapped at 32 (or 48) columns in calt
         # while leaving calt-off single-line text untouched.
         starts = self.cpu.vis(self.inputs, self.outputs, self.live)
         wrap = self.cpu.g("tty.wrap")
+        # Emit a mark flag at the start of the terminal so ss11 can detect active
+        # graphics ahead of tty.width without adding any base glyphs during calt.
         raw_prompt = self.cpu.multi(
-            {"prompt": [self.raw_start, self.raw_slot, self.ink("prompt")]}, tag=None
+            {"prompt": [self.vga_flag, self.raw_start, self.raw_slot, self.ink("prompt")]},
+            tag=None,
         )
+        normal_prompt = self.cpu.multi({"prompt": [self.vga_flag, hidden]}, tag=None)
         self.cpu.a.add(
             [
                 self.cpu.a.rule("prompt", raw_prompt, back=[self.cpu.powered_off]),
-                self.cpu.a.rule("prompt", self.cpu.const("prompt", hidden)),
+                self.cpu.a.rule("prompt", normal_prompt),
                 self.cpu.a.rule("divider", self.cpu.const("divider", self.divider)),
             ],
             [self.cpu.powered_off],
@@ -251,9 +266,18 @@ class Terminal:
         )
         self.place_cursor(starts, slot, hidden)
         self.columns(slot, wrap, hidden)
-        self.pair_rows(wrap, self.ink(dollar), self.ink(greater))
+        self.pair_rows(wrap, self.ink(dollar), self.ink(greater), active_screens)
         # Allow monochrome clients to blink the positioned cursor without COLR/CPAL.
         self.cpu.sub({self.cursor: hidden, self.cursor_after: hidden}, tag="cv01")
+
+    def finalize(self, video_tails: tuple[str, str, str]) -> None:
+        """Tag graphics tails and drop layout flags after display scanout completes."""
+        tail, tail_32, tail_48 = video_tails
+        self.cpu.multi(
+            {tail: [tail_32], self.vga_flag: [], self.vga_active: []},
+            tag="calt",
+        )
+        self.cpu.sub({self.width: self.width_48, tail_32: tail_48}, tag="ss13")
 
     def place_cursor(self, starts: list[str], slot: str, hidden: str) -> None:
         """Place a CMD-style underline cursor for explicit U+034F or the live end."""
@@ -308,30 +332,33 @@ class Terminal:
         col, raw_col = self.col, self.raw_col
         headers = self.cpu.vis(self.inputs, self.outputs, self.live, wrap)
         raw_headers = [self.raw_start, self.raw_wrap]
-        number = [
-            self.cpu.a.rule(slot, self.cpu.const(slot, col[i + 1]), back=[col[i]])
-            for i in range(2, COLUMNS - 1)
-        ] + [
-            self.cpu.a.rule(slot, self.cpu.const(slot, raw_col[i + 1]), back=[raw_col[i]])
-            for i in range(COLUMNS - 1)
-        ]
-        self.cpu.a.add(
-            [
-                *number,
-                self.cpu.a.rule(
-                    slot, self.cpu.multi({slot: [wrap, col[2]]}, tag=None), back=[col[COLUMNS - 1]]
-                ),
-                self.cpu.a.rule(
-                    slot,
-                    self.cpu.multi({slot: [self.raw_wrap, raw_col[0]]}, tag=None),
-                    back=[raw_col[COLUMNS - 1]],
-                ),
-                self.cpu.a.rule(slot, self.cpu.const(slot, col[2]), back=[headers]),
-                self.cpu.a.rule(slot, self.cpu.const(slot, raw_col[0]), back=[raw_headers]),
-            ],
-            self.cpu.vis(slot, col, raw_col, headers, raw_headers),
-            tag="calt",
-        )
+        for width, tag in ((DEBUG_COLUMNS, "ss13"), (COLUMNS, "calt")):
+            number = [
+                self.cpu.a.rule(slot, self.cpu.const(slot, col[i + 1]), back=[col[i]])
+                for i in range(2, width - 1)
+            ] + [
+                self.cpu.a.rule(slot, self.cpu.const(slot, raw_col[i + 1]), back=[raw_col[i]])
+                for i in range(width - 1)
+            ]
+            self.cpu.a.add(
+                [
+                    *number,
+                    self.cpu.a.rule(
+                        slot,
+                        self.cpu.multi({slot: [wrap, col[2]]}, tag=None),
+                        back=[col[width - 1]],
+                    ),
+                    self.cpu.a.rule(
+                        slot,
+                        self.cpu.multi({slot: [self.raw_wrap, raw_col[0]]}, tag=None),
+                        back=[raw_col[width - 1]],
+                    ),
+                    self.cpu.a.rule(slot, self.cpu.const(slot, col[2]), back=[headers]),
+                    self.cpu.a.rule(slot, self.cpu.const(slot, raw_col[0]), back=[raw_headers]),
+                ],
+                self.cpu.vis(slot, col, raw_col, headers, raw_headers),
+                tag=tag,
+            )
 
         # Wrap every input command across up to 4 lines (120 chars), clipping
         # any 5th+ line so input cannot overrun its reply area.
@@ -363,7 +390,7 @@ class Terminal:
             tag="calt",
         )
 
-    def pair_rows(self, wrap: str, dollar: str, greater: str) -> None:
+    def pair_rows(self, wrap: str, dollar: str, greater: str, active_screens: list[str]) -> None:
         """Reserve matching rows orthogonally across 1–4 input and 0–24 output lines."""
         line, skip = self.cpu.g("tty.line"), self.skip
         col, cont, live_cont = self.col, self.cont, self.live_cont
@@ -515,7 +542,7 @@ class Terminal:
             },
             tag="calt",
         )
-        self.place_rows(line)
+        self.place_rows(line, active_screens)
 
     def diagnostics(self, line: str, greater: str, column: str) -> str:
         """Display the CPU status just before the live prompt or end of input."""
@@ -541,11 +568,20 @@ class Terminal:
         self.cpu.sub(dict.fromkeys(statuses, status), tag="calt")
         return status
 
-    def place_rows(self, line: str) -> None:
+    def place_rows(self, line: str, active_screens: list[str]) -> None:
         """Number the two streams independently, keeping the last screenful."""
         skip = self.skip
         col, raw_col, rows, spaces = self.col, self.raw_col, self.rows, self.spaces
         markers = [skip, line]
+        self.cpu.a.add(
+            [
+                self.cpu.a.rule(
+                    markers, self.cpu.const(markers, self.clipped), ahead=[markers] * COMPACT_ROWS
+                )
+            ],
+            self.cpu.vis(markers, self.divider),
+            tag="ss12",
+        )
         self.cpu.a.add(
             [
                 self.cpu.a.rule(
@@ -576,6 +612,19 @@ class Terminal:
             self.cpu.vis(markers, rows, spaces, self.divider),
             tag="calt",
         )
+        # Under ss11, detect active graphics ahead of tty.width before cell bases
+        # exist so VGA-off sessions (voff/cls/bye) automatically stay at y = 0.
+        self.cpu.a.add(
+            [
+                self.cpu.a.rule(
+                    self.vga_flag,
+                    self.cpu.const(self.vga_flag, self.vga_active),
+                    ahead=[self.width, active_screens],
+                )
+            ],
+            self.cpu.vis(self.vga_flag, active_screens),
+            tag="ss11",
+        )
         # Promote column tokens into GPOS bases and delete retired scratch space marks.
         self.cpu.multi(
             {v: [self.cells[r, 0]] for r, v in rows.items()} | {v: [] for v in spaces.values()},
@@ -590,24 +639,48 @@ class Terminal:
                         {v: self.cells[r, i] for i, v in col.items()}
                         | {v: self.cells[r, i] for i, v in raw_col.items()}
                     ),
-                    back=[[self.cells[r, j] for j in range(COLUMNS)]],
+                    back=[[self.cells[r, j] for j in range(DEBUG_COLUMNS)]],
                 )
                 for r in range(ROWS)
             ],
             all_cols,
             tag="calt",
         )
+        # Under ss11 with active graphics, shift all terminal cell bases 1->1 to
+        # their vertically offset counterparts in one linear pass (zero growth).
+        all_cells = list(self.cells.values())
+        all_vcells = list(self.vcells.values())
+        self.cpu.a.add(
+            [
+                self.cpu.a.rule(
+                    all_cells,
+                    self.cpu.sub({self.cells[k]: self.vcells[k] for k in self.cells}),
+                    back=[[self.vga_active, *all_vcells]],
+                )
+            ],
+            [self.vga_active],
+            tag="ss11",
+        )
 
     def position(self, font: TTFont) -> BaseTable:
         """Attach terminal ink to cell coordinates with a GPOS mark-to-base lookup."""
-        origin = buildAnchor(0, 0)
+        # Bias both base and mark Y anchors by +16,000 so shifted vcell anchors
+        # down to y = -45,300 stay within signed 16-bit OpenType coordinates.
+        bias = 16000
+        origin = buildAnchor(0, bias)
         marks = dict.fromkeys(
             (*self.inks.values(), self.cursor, self.cursor_after, self.semi_empty), (0, origin)
         )
-        marks[self.semi] = (0, buildAnchor(-ADVANCE, 0))
+        marks[self.semi] = (0, buildAnchor(-ADVANCE, bias))
         bases = {
-            glyph: {0: buildAnchor(column * ADVANCE, -row * LEADING)}
+            glyph: {0: buildAnchor(column * ADVANCE, bias - row * LEADING)}
             for (row, column), glyph in self.cells.items()
         }
+        bases.update(
+            {
+                glyph: {0: buildAnchor(column * ADVANCE, bias + VGA_TOP_SHIFT - row * LEADING)}
+                for (row, column), glyph in self.vcells.items()
+            }
+        )
         subtable = buildMarkBasePosSubtable(marks, bases, font.getReverseGlyphMap())
         return cast(BaseTable, buildLookup([subtable], table="GPOS"))

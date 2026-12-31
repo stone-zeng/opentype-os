@@ -42,19 +42,25 @@ def replay(
 
 
 def screen(
-    machine: Machine, text: str
+    machine: Machine,
+    text: str,
+    features: dict[str, bool] | None = None,
+    *,
+    cols: int = 32,
+    rows_limit: int = 24,
+    y_offset: int = 0,
 ) -> tuple[list[str], dict[tuple[int, int], list[tuple[int, int]]]]:
     """Recover visible rows from the positioned text and bitmap marks."""
     rows = defaultdict(dict)
     bitmaps = defaultdict(list)
-    for name, x, y, advance, y_advance in shape(machine, text):
+    for name, x, y, advance, y_advance in shape(machine, text, features):
         if not name.startswith(INK):
             continue
         source = name.removeprefix(INK)
         assert advance == y_advance == 0
-        assert x % PITCH == y % LEADING == 0
-        col, row = x // PITCH, -y // LEADING
-        assert 0 <= col < 32 and 0 <= row < 24
+        assert x % PITCH == (y - y_offset) % LEADING == 0
+        col, row = x // PITCH, -(y - y_offset) // LEADING
+        assert 0 <= col < cols and 0 <= row < rows_limit
         if source.startswith("bitmap"):
             index, value = map(int, source.removeprefix("bitmap").split("_"))
             bitmaps[row, col].append((index, value))

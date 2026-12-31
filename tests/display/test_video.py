@@ -39,7 +39,11 @@ from tests.support.terminal import screen, shape
 def movies(
     machine: Machine, command: str, features: dict[str, bool] | None = None
 ) -> list[tuple[str, int, int, int, int]]:
-    return [p for p in shape(machine, command, features) if p[0].startswith("video.")]
+    return [
+        p
+        for p in shape(machine, command, features)
+        if p[0].startswith("video.") and not p[0].startswith("video.tail")
+    ]
 
 
 @pytest.mark.parametrize("mode", ["pixel", "vector", "bad-apple", "naiwa"])

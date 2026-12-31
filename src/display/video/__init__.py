@@ -114,7 +114,7 @@ class Player:
         for key, clip in CLIPS.items():
             ui = self._controls(video, clip)
             marker = video.cpu.g("video.select." + clip.mode)
-            screens[self.starts[ord(key)]] = [video.margin, ui, marker]
+            screens[self.starts[ord(key)]] = [video.margin, ui, marker, video.tail]
             timelines[clip.mode] = self._install(video, clip)
         video.cpu.multi(screens)
         self.selections = select_frames(video.cpu, timelines)

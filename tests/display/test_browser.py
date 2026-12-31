@@ -178,7 +178,8 @@ def test_sites(machine: Machine, path: str, title: str):
         run = viewport(machine, command)
         check_tabs(run, title)
         assert ("web.chrome", 20_400, -6100, 0, 0) in run
-        assert run[-1] == ("web.end", 20_400, 0, 12_800, 0)
+        assert run[-2] == ("web.end", 20_400, 0, 12_800, 0)
+        assert run[-1] == ("video.tail.32", 33_200, 0, 0, 0)
         names = [name for name, *_ in run]
         assert {"web.mode.https", "web.tab." + title, "web.page." + title.lower()} <= set(names)
         assert names.count("web.more") == int(len(target) > 30)
@@ -712,7 +713,8 @@ def test_compact_view(machine: Machine):
     assert ("web.chrome", left, 0, 0, 0) in run
     assert ("web.address_97", left + 2530, 4990, 0, 0) in run
     assert ("web.h1_72", left + 400, 3750, 0, 0) in run
-    assert run[-1] == ("web.end", left, 0, 12_800, 0)
+    assert run[-2] == ("web.end", left, 0, 12_800, 0)
+    assert run[-1] == ("video.tail", left + 12_800, 0, 0, 0)
 
 
 def test_missing_page_motion(machine: Machine):

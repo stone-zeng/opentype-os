@@ -47,7 +47,7 @@ Other examples to try on separate lines:
 
 The [video players](docs/display.md#video-players) use `bad-apple.mp4` and `naiwa.mp4` from `assets/` at build time.
 
-Each edit replays the line from the initial state; the caret and copied text still follow the original input. Leave room for 24 rows at 1.3 em per row and 19.2 em of width, or 33.2 em with graphics. Disable the `calt` font feature for a compact single-line view.
+Each edit replays the line from the initial state; the caret and copied text still follow the original input. Leave room for 24 rows at 1.3 em per row and 19.2 em of width, or 33.2 em with graphics. Optional layout features control responsive framing: `ss11` stacks active graphics above the terminal (centered with a 2-row gap, auto-collapsing when off), `ss12` limits the terminal to 16 rows, and `ss13` widens it to 48 columns (28.8 em, or 42.8 em with graphics). Disable the `calt` font feature for a compact single-line view.
 
 ## Documentation
 

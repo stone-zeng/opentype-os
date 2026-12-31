@@ -680,7 +680,8 @@ class MachineBase:
         )
         highlight_input(self.a, self.input_colors, glyph, separator)
         video.glyphs.scanout(video)
-        video.terminal.layout(output, separator, video.glyphs)
+        active_screens = [v for v in video.screen if v != video.off]
+        video.terminal.layout(output, separator, video.glyphs, active_screens)
 
 
 __all__ = [

@@ -33,10 +33,10 @@ def test_source_rom_linker_boundary():
 
 def test_gsub_region_glyph_groups():
     report = inspect(MONO_FONT)
-    # The 32×24 terminal grid (with 48-column debugger cells) uses ~59,912 glyphs.
-    assert report.glyphs < 60_000
-    # Keep the browser within 60 physical records of the repacked VM.
-    assert report.lookup_records < 3_804 + 60
+    # The 48×24 terminal grid (with ss11 shifted cell bases and ss11-ss13) uses ~61,200 glyphs.
+    assert report.glyphs < 61_500
+    # Keep the browser within 75 physical records of the repacked VM.
+    assert report.lookup_records < 3_804 + 75
     assert report.gsub_bytes <= 9 * 1024**2
     assert report.lookup_head_bytes <= 65_000
     assert report.max_extension_offset <= 65_000

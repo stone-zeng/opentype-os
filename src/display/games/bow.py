@@ -131,6 +131,14 @@ class Bow:
                 )
                 video.layers[board] = [layer for _, layers in parts for layer in layers]
                 boards[row] = board
-            select.append(video.cpu.a.rule(self.heights, video.cpu.sub(boards), back=[marker]))
+            select.append(
+                video.cpu.a.rule(
+                    self.heights,
+                    video.cpu.multi(
+                        {row: [board, video.tail] for row, board in boards.items()}, tag=None
+                    ),
+                    back=[marker],
+                )
+            )
         video.cpu.a.add(select, video.cpu.vis(self.starts, self.heights))
         video.cpu.multi(screens)

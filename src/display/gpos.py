@@ -2,13 +2,23 @@
 
 from typing import cast
 
-from fontTools.otlLib.builder import buildLookup, buildPairPosClassesSubtable, buildValue
+from fontTools.otlLib.builder import (
+    buildLookup,
+    buildPairPosClassesSubtable,
+    buildSinglePosSubtable,
+    buildValue,
+)
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables.G_P_O_S_ import table_G_P_O_S_
 from fontTools.ttLib.tables.otBase import BaseTable
 
-from src.display.framebuffer import TILE, Framebuffer
+from src.display.framebuffer import MARGIN, PITCH, SIDE, TILE, Framebuffer
+from src.display.terminal import COLUMNS, DEBUG_COLUMNS
 from src.font.ot import ot, record
+from src.font.outlines import ADVANCE
+
+VIDEO_EXTENT = SIDE * PITCH
+IGNORE_MARKS = 8
 
 
 def pixel_lookups(video: Framebuffer, font: TTFont) -> list[BaseTable]:
@@ -64,6 +74,8 @@ def pixel_lookups(video: Framebuffer, font: TTFont) -> list[BaseTable]:
 
 def install(video: Framebuffer, font: TTFont) -> None:
     """Install display, browser, terminal and inline bitmap positioning."""
+    reverse = font.getReverseGlyphMap()
+    tty = video.terminal
     lookup = pixel_lookups(video, font)
     # Align every pixel, bar and unopened column with the first prompt.
     # Keep the original centered scanout when calt is switched off.
@@ -84,11 +96,42 @@ def install(video: Framebuffer, font: TTFont) -> None:
         ValueFormat=2,
         Value=buildValue({"YPlacement": 650 - video.top(0)}),
     )
+    shift_pos = len(lookup)
     lookup.append(cast(BaseTable, buildLookup([shift], table="GPOS")))
-    lookup.append(video.terminal.position(font))
+    # ss11: center VGA horizontally above the active terminal width and pad
+    # the trailing width marker so total run advance stays equal to terminal width.
+    center_32 = (COLUMNS * ADVANCE - VIDEO_EXTENT) // 2
+    center_48 = (DEBUG_COLUMNS * ADVANCE - VIDEO_EXTENT) // 2
+    vga_center = buildPairPosClassesSubtable(
+        {
+            ((tty.width,), (video.space,)): (
+                buildValue({"XAdvance": -COLUMNS * ADVANCE}),
+                buildValue({"XAdvance": center_32 - MARGIN}),
+            ),
+            ((tty.width_48,), (video.space,)): (
+                buildValue({"XAdvance": -DEBUG_COLUMNS * ADVANCE}),
+                buildValue({"XAdvance": center_48 - MARGIN}),
+            ),
+        },
+        reverse,
+    )
+    vga_center_pos = len(lookup)
+    lookup.append(cast(BaseTable, buildLookup([vga_center], flags=IGNORE_MARKS, table="GPOS")))
+    vga_tail = buildSinglePosSubtable(
+        {
+            video.tail_32: buildValue({"XAdvance": center_32}),
+            video.tail_48: buildValue({"XAdvance": center_48}),
+        },
+        reverse,
+    )
+    vga_tail_pos = len(lookup)
+    lookup.append(cast(BaseTable, buildLookup([vga_tail], table="GPOS")))
+    tty_pos = len(lookup)
+    lookup.append(tty.position(font))
+    glyphs_pos = len(lookup)
     lookup.append(video.glyphs.position(font, video))
     gpos = cast(table_G_P_O_S_, newTable("GPOS"))
-    lang = record(ot.LangSys, LookupOrder=None, ReqFeatureIndex=65535, FeatureIndex=[0, 1])
+    lang = record(ot.LangSys, LookupOrder=None, ReqFeatureIndex=65535, FeatureIndex=[0, 1, 2])
     script = record(ot.Script, DefaultLangSys=lang, LangSysRecord=[])
     gpos.table = record(
         ot.GPOS,
@@ -108,11 +151,12 @@ def install(video: Framebuffer, font: TTFont) -> None:
                     Feature=record(ot.Feature, FeatureParams=None, LookupListIndex=indices),
                 )
                 for tag, indices in (
-                    ("calt", [len(lookup) - 3]),
+                    ("calt", [shift_pos]),
                     (
                         "mark",
-                        [0, 1, qr_position, browser_position, len(lookup) - 2, len(lookup) - 1],
+                        [0, 1, qr_position, browser_position, tty_pos, glyphs_pos],
                     ),
+                    ("ss11", [vga_center_pos, vga_tail_pos]),
                 )
             ],
         ),

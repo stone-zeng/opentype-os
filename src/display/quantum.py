@@ -166,7 +166,7 @@ class QuantumDisplay:
 
         left = cpu.g("qc.left", width=1300, internal=False)
         right = cpu.g("qc.right", width=500, internal=False)
-        ink = {self.slot: ["qc.gate.blank"], self.end: [right]}
+        ink = {self.slot: ["qc.gate.blank"], self.end: [right, video.tail]}
         for gate, token in self.gates.items():
             ink[self.selected[token]] = ["qc.gate." + gate]
         for glyph, state in zip(ids, states, strict=True):

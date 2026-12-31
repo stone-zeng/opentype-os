@@ -12,6 +12,7 @@ def cursors(
     features: dict[str, bool] | None = None,
     *,
     allow_caret: bool = False,
+    y_offset: int = 0,
 ) -> list[tuple[int, int]]:
     """Return normalized (row, col) positions of visible underline cursor marks."""
     result = []
@@ -20,12 +21,12 @@ def cursors(
             assert name != "tty.caret"
         if name == "tty.cursor":
             assert advance == y_advance == 0
-            assert x % PITCH == y % LEADING == 0
-            result.append((-y // LEADING, x // PITCH))
+            assert x % PITCH == (y - y_offset) % LEADING == 0
+            result.append((-(y - y_offset) // LEADING, x // PITCH))
         elif name == "tty.cursor_after":
             assert advance == y_advance == 0
-            assert x % PITCH == y % LEADING == 0
-            result.append((-y // LEADING, x // PITCH + 1))
+            assert x % PITCH == (y - y_offset) % LEADING == 0
+            result.append((-(y - y_offset) // LEADING, x // PITCH + 1))
     return result
 
 
@@ -515,14 +516,20 @@ def test_mixed_multiline_scrolling_past_24_rows(machine: Machine):
     assert "> 404 Not Found" in rows
 
 
-def semicolons(machine: Machine, text: str, features: dict[str, bool] | None = None) -> list[tuple[int, int]]:
+def semicolons(
+    machine: Machine,
+    text: str,
+    features: dict[str, bool] | None = None,
+    *,
+    y_offset: int = 0,
+) -> list[tuple[int, int]]:
     """Return normalized (row, col) positions of visible semicolon markers."""
     result = []
     for name, x, y, advance, y_advance in shape(machine, text, features):
         if name in ("tty.semi", "tty.semi_empty"):
             assert advance == y_advance == 0
-            assert x % PITCH == y % LEADING == 0
-            result.append((-y // LEADING, x // PITCH))
+            assert x % PITCH == (y - y_offset) % LEADING == 0
+            result.append((-(y - y_offset) // LEADING, x // PITCH))
     return result
 
 
@@ -571,3 +578,211 @@ def test_debugger_views_keep_48_column_width(machine: Machine):
     for view in ("ss01", "ss02", "ss03", "ss04", "ss05"):
         result = shape(machine, "$echo hi;", {view: True})
         assert sum(advance for _, _, _, advance, _ in result) == 48 * PITCH
+
+
+VGA_TOP_OFFSET = -(12800 + 2 * LEADING)
+
+
+def test_ss11_vga_on_top_and_auto_collapse(machine: Machine):
+    stacked = {"ss11": True}
+    result = shape(machine, "$vga;", stacked)
+    total_adv = sum(adv for _, _, _, adv, _ in result)
+    assert total_adv == 32 * PITCH
+    by_name = {
+        name: (x, y, adv)
+        for name, x, y, adv, _ in result
+        if name.startswith(("tty.width", "videoMargin", "video.tail"))
+    }
+    assert by_name["tty.width"] == (0, 0, 0)
+    assert by_name["videoMargin"] == (0, 0, 3200)
+    assert by_name["video.tail.32"] == (16000, 0, 3200)
+    assert any(name.startswith("tty.vcell.") for name, *_ in result)
+    assert not any(name.startswith("tty.cell.") for name, *_ in result)
+    columns = [(x, y) for name, x, y, *_ in result if name.startswith("chart")]
+    assert len(columns) == 256
+    assert columns[0] == (3200, -6100)
+    assert screen(machine, "$vga;", stacked, y_offset=VGA_TOP_OFFSET)[0] == ["$ vga", "> OK", "$"]
+    assert cursors(machine, "$vga;", stacked, y_offset=VGA_TOP_OFFSET) == [(2, 2)]
+    assert semicolons(machine, "$vga;", stacked, y_offset=VGA_TOP_OFFSET) == [(0, 5)]
+    # cv01 still blinks cursor cleanly with ss11 active.
+    assert cursors(machine, "$vga;", {"ss11": True, "cv01": True}, y_offset=VGA_TOP_OFFSET) == []
+
+    # Auto-collapse when VGA is off (no graphics, cls;, bye;).
+    for program in ("$echo hi;", "$vga;cls;", "$vga;bye;"):
+        collapsed = shape(machine, program, stacked)
+        assert sum(adv for _, _, _, adv, _ in collapsed) == 32 * PITCH
+        assert not any(name == "videoMargin" for name, *_ in collapsed)
+        assert not any(name.startswith("tty.vcell.") for name, *_ in collapsed)
+        assert screen(machine, program, stacked) == screen(machine, program)
+
+    # calt: False and ss01-ss05 ignore ss11.
+    plain = shape(machine, "$vga;", {"calt": False, "ss11": True})
+    assert not any(name.startswith(("tty.vcell.", "video.tail.32")) for name, *_ in plain)
+    for view in ("ss01", "ss02", "ss03", "ss04", "ss05"):
+        dbg = shape(machine, "$vga;", {view: True, "ss11": True})
+        assert sum(adv for _, _, _, adv, _ in dbg) == 48 * PITCH
+        assert not any(name.startswith("tty.vcell.") for name, *_ in dbg)
+
+
+def test_ss11_all_graphics_modes(machine: Machine):
+    modes = (
+        "$vga;",
+        "$wall 3C42A581A599423C;",
+        "$qr hi;",
+        "$qc h0 c01;",
+        "$chrome about:help;",
+        f"$glyph A {BITMAP_A};show A;",
+        "$new A;pal 224 252 28;row 3 .111111.;save;show A;",
+        "$game radar 42;",
+        "$game bow 42;",
+        "$play pixel;",
+        "$play vector;",
+    )
+    for cols, features, center, tail_name in (
+        (32, {"ss11": True}, 3200, "video.tail.32"),
+        (48, {"ss11": True, "ss13": True}, 8000, "video.tail.48"),
+    ):
+        width_name = "tty.width.48" if cols == 48 else "tty.width"
+        for program in modes:
+            run = shape(machine, program, features)
+            assert sum(adv for _, _, _, adv, _ in run) == cols * PITCH, (cols, program)
+            marks = {
+                name: (x, y, adv)
+                for name, x, y, adv, _ in run
+                if name in (width_name, "videoMargin", tail_name)
+            }
+            assert any(name.startswith("tty.vcell.") for name, *_ in run), (cols, program)
+            assert not any(name.startswith("tty.cell.") for name, *_ in run), (cols, program)
+            assert marks[width_name] == (0, 0, 0), (cols, program, marks)
+            assert marks["videoMargin"] == (0, 0, center), (cols, program, marks)
+            assert marks[tail_name] == (center + 12800, 0, center), (cols, program, marks)
+            # Every glyph net advance stays non-negative (CoreText safe).
+            assert all(adv >= 0 for _, _, _, adv, _ in run), (cols, program)
+            # First terminal row is shifted cleanly below the 12,800-unit screen.
+            row0_ys = {y for name, _, y, *_ in run if name == INK + "dollar"}
+            assert VGA_TOP_OFFSET in row0_ys, (cols, program, row0_ys)
+
+
+def test_ss11_inline_mono_and_color_glyphs(machine: Machine):
+    mono_prog = f"$glyph A {BITMAP_A};vga;type A;"
+    assert screen(machine, mono_prog, {"ss11": True}, y_offset=VGA_TOP_OFFSET) == screen(
+        machine, mono_prog
+    )
+    assert screen(
+        machine, mono_prog, {"ss11": True, "ss13": True}, cols=48, y_offset=VGA_TOP_OFFSET
+    ) == screen(machine, mono_prog)
+
+    color_prog = "$new A;pal 224 252 28;row 3 .111111.;save;vga;type A;"
+    base_dots = [
+        (name, x, y)
+        for name, x, y, *_ in shape(machine, color_prog)
+        if name.startswith(INK + "paint.")
+    ]
+    assert len(base_dots) > 0
+    for features in ({"ss11": True}, {"ss11": True, "ss13": True}):
+        shifted_dots = [
+            (name, x, y)
+            for name, x, y, *_ in shape(machine, color_prog, features)
+            if name.startswith(INK + "paint.")
+        ]
+        assert shifted_dots == [(name, x, y + VGA_TOP_OFFSET) for name, x, y in base_dots]
+
+
+def test_ss12_compact_16_rows(machine: Machine):
+    full_prog = "$help;" + "pwd;" * 10
+    full_rows, _ = screen(machine, full_prog)
+    assert len(full_rows) == 24
+    compact_rows, _ = screen(machine, full_prog, {"ss12": True}, rows_limit=16)
+    assert len(compact_rows) == 16
+    assert compact_rows == full_rows[-16:]
+
+    # Exactly 16 rows are preserved without clipping; 17 rows clip the oldest row.
+    exact16 = "$" + ";" * 15
+    assert len(screen(machine, exact16, {"ss12": True}, rows_limit=16)[0]) == 16
+    assert screen(machine, exact16, {"ss12": True}, rows_limit=16) == screen(machine, exact16)
+    over17 = "$echo first;" + ";" * 14
+    rows17, _ = screen(machine, over17, {"ss12": True}, rows_limit=16)
+    assert len(rows17) == 16
+    assert rows17[0] == "> first"
+
+    # calt: False and ss01-ss05 ignore ss12.
+    assert shape(machine, "$echo hi;", {"calt": False, "ss12": True}) == shape(
+        machine, "$echo hi;", {"calt": False}
+    )
+    for view in ("ss01", "ss02", "ss03", "ss04", "ss05"):
+        assert shape(machine, "$echo hi;", {view: True, "ss12": True}) == shape(
+            machine, "$echo hi;", {view: True}
+        )
+
+
+def test_ss13_wide_48_columns(machine: Machine):
+    wide = {"ss13": True}
+    # 34-char echo wraps to 2 rows at 32 cols, but stays on 1 row at 48 cols.
+    text34 = "b" * 34
+    rows, _ = screen(machine, f"$echo {text34};pwd;", wide, cols=48)
+    assert rows == [f"$ echo {text34}", f"> {text34}", "$ pwd", "> /", "$"]
+    assert (
+        sum(adv for _, _, _, adv, _ in shape(machine, f"$echo {text34};pwd;", wide)) == 48 * PITCH
+    )
+
+    # 3-line qr at 32 cols fits in 2 lines at 48 cols (46 payload chars per line).
+    qr70 = "q" * 70
+    assert screen(machine, f"$qr {qr70};pwd;", wide, cols=48)[0] == [
+        f"$ qr {qr70[:43]}",
+        f"  {qr70[43:]}",
+        "> OK",
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+
+    # Full 46-char payload places ';' and cursor_after at column 48 without wrapping.
+    full46 = "$echo " + "x" * 41
+    assert len(full46) == 47
+    assert screen(machine, full46 + ";pwd;", wide, cols=48)[0] == [
+        f"$ echo {'x' * 41}",
+        "> ERR",
+        "$ pwd",
+        "> /",
+        "$",
+    ]
+    assert semicolons(machine, full46 + ";pwd;", wide) == [(0, 48), (2, 5)]
+    assert cursors(machine, full46 + "\u034f;pwd;", wide) == [(0, 48)]
+
+    # bye; wraps raw typed input at 48 columns under ss13.
+    bye_text = "$echo " + "a" * 50 + ";bye;"
+    assert screen(machine, bye_text, wide, cols=48)[0] == [bye_text[:48], bye_text[48:]]
+    assert sum(adv for _, _, _, adv, _ in shape(machine, bye_text, wide)) == 48 * PITCH
+
+    # calt: False and ss01-ss05 ignore ss13.
+    assert shape(machine, "$echo hi;", {"calt": False, "ss13": True}) == shape(
+        machine, "$echo hi;", {"calt": False}
+    )
+    for view in ("ss01", "ss02", "ss03", "ss04", "ss05"):
+        assert shape(machine, "$echo hi;", {view: True, "ss13": True}) == shape(
+            machine, "$echo hi;", {view: True}
+        )
+
+
+def test_ss11_ss12_ss13_combinations_and_axes(machine: Machine):
+    prog = "$vga;" + f"echo {'a' * 34};" + "pwd;" * 9
+    all_rows, _ = screen(machine, prog, {"ss13": True}, cols=48)
+    assert len(all_rows) > 16
+    combo = {"ss11": True, "ss12": True, "ss13": True}
+    rows, _ = screen(machine, prog, combo, cols=48, rows_limit=16, y_offset=VGA_TOP_OFFSET)
+    assert rows == all_rows[-16:]
+    run = shape(machine, prog, combo)
+    assert sum(adv for _, _, _, adv, _ in run) == 48 * PITCH
+
+    # HIST/STEP replay and TIME playback coexist with ss11/ss12/ss13.
+    hist_run = replay(machine, "$vga;pwd;", position=1, features=combo)
+    assert sum(adv for _, _, _, adv, _ in hist_run) == 48 * PITCH
+    assert {y for name, _, y, *_ in hist_run if name == INK + "dollar"} == {
+        VGA_TOP_OFFSET,
+        VGA_TOP_OFFSET - 2 * LEADING,
+    }
+    from tests.support.fonts import instance
+
+    played = shape(instance(machine, TIME=0.5), "$play pixel;", {"ss11": True, "ss12": True})
+    assert sum(adv for _, _, _, adv, _ in played) == 32 * PITCH
+    assert VGA_TOP_OFFSET in {y for name, _, y, *_ in played if name == INK + "dollar"}

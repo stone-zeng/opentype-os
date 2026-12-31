@@ -296,7 +296,9 @@ class ColorGlyphs:
                     back=[video.cpu.vis(large, self.tiles)],
                 ),
                 video.cpu.a.rule(
-                    ends[10], video.cpu.const(ends[10], wide), back=[video.cpu.vals(self.tiles)]
+                    ends[10],
+                    video.cpu.multi({ends[10]: [wide, video.tail]}, tag=None),
+                    back=[video.cpu.vals(self.tiles)],
                 ),
             ],
             video.cpu.vis(markers, tint, ends[10]),

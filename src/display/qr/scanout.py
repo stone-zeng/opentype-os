@@ -118,6 +118,13 @@ def scanout(video: Framebuffer, data: GlyphMap, start: str) -> None:
             )
         )
     video.cpu.a.add(rules, video.cpu.vis(indices, *bits))
+    colors_all = [g for pair in colors for g in pair]
+    last_base = indices[DATA + ECC - 1]
+    append_tail = video.cpu.multi({g: [g, video.tail] for g in colors_all}, tag=None)
+    video.cpu.a.add(
+        [video.cpu.chain([last_base] + [colors_all] * 8, [(8, append_tail)])],
+        video.cpu.vis(last_base, colors_all),
+    )
     video.cpu.multi({seed: []})
 
 

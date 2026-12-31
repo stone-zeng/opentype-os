@@ -181,7 +181,7 @@ class Layout:
         self.c.multi(
             {g: [] for g in discard}
             | pages
-            | {self.web.stop: [self.c.g("web.end", width=12800, internal=False)]}
+            | {self.web.stop: [self.c.g("web.end", width=12800, internal=False), self.video.tail]}
         )
         self.tab_strip()
 

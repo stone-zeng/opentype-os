@@ -34,6 +34,7 @@ from src.machine.compiler import Compiler
 SIDE = 256
 TILE = 16
 PITCH = 50
+MARGIN = 1200
 COLORS = 1 << 8
 
 
@@ -88,6 +89,9 @@ class Framebuffer:
         self.editor = editor.instructions(cpu) | self.axis.instructions()
         self.base = cpu.g("vbase")
         self.off, self.margin = cpu.g("voff"), cpu.g("vmargin")
+        self.tail = cpu.g("video.tail", width=0, internal=False)
+        self.tail_32 = cpu.g("video.tail.32", width=0, internal=False)
+        self.tail_48 = cpu.g("video.tail.48", width=0, internal=False)
         self.screen = [
             self.off,
             self.margin,
@@ -141,12 +145,16 @@ class Framebuffer:
         self.screens = {}
         for i, flag in self.clear.items():
             group = column(f"solid{i}", [i] * len(self.block), solid=True)
-            self.screens[flag] = [self.margin] + [group] * (SIDE // TILE)
+            self.screens[flag] = [self.margin] + [group] * (SIDE // TILE) + [self.tail]
         self.screens[self.base] = self.screens[self.clear[0]]
-        self.screens[self.test] = [self.margin] + [
-            column(f"chart{x}", [self.sample(x, y) for y in self.block])
-            for x in range(SIDE // TILE)
-        ]
+        self.screens[self.test] = (
+            [self.margin]
+            + [
+                column(f"chart{x}", [self.sample(x, y) for y in self.block])
+                for x in range(SIDE // TILE)
+            ]
+            + [self.tail]
+        )
         # A transposed bitmap byte represents a column of eight 32 x 32 squares.
         self.wall = {
             byte: [column(f"wall{i}", [255 * ((i >> (7 - y // 2)) & 1) for y in self.block])] * 2
@@ -823,6 +831,7 @@ class Framebuffer:
             self.block,
             self.span,
             self.mem,
+            self.tail,
         )
 
     def flush(self) -> None:
@@ -863,9 +872,16 @@ class Framebuffer:
         )
         columns = self.cpu.vals(self.dma.columns)
         first = {k: [self.dma.scratch, self.margin, *v] for k, v in self.wall.items()}
+        last = {k: [*v, self.tail] for k, v in self.wall.items()}
         self.cpu.a.add(
             [
-                self.cpu.chain([columns] * 8, [(0, self.cpu.multi(first, tag=None))]),
+                self.cpu.chain(
+                    [columns] * 8,
+                    [
+                        (7, self.cpu.multi(last, tag=None)),
+                        (0, self.cpu.multi(first, tag=None)),
+                    ],
+                ),
             ],
             columns,
         )
@@ -880,8 +896,9 @@ class Framebuffer:
         self.games.scanout(self)
         self.player.scanout(self)
         self.browser.scanout(self)
-        space = self.cpu.g("videoMargin", width=1200, internal=False)
+        space = self.space = self.cpu.g("videoMargin", width=MARGIN, internal=False)
         self.cpu.sub({self.end: self.advance, **self.whole, self.margin: space}, tag="rlig")
+        self.terminal.finalize((self.tail, self.tail_32, self.tail_48))
 
     def outline(self, name: str) -> Glyph:
         """Use the same shapes for COLR layers and monochrome fallback ink."""

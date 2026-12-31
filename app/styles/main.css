@@ -24,9 +24,33 @@
 
 /* Font layout metrics (unitsPerEm = 1000, so 1000 units = 1em) */
 :root {
-  --term-w: 19.2em; /* 32 cols × 600 */
-  --term-h: 31.23em; /* ascender 1005 + 23 rows × 1300 + cursor bottom 325 */
   --vga-gap: 1.2em; /* videoMargin 1200 */
+  --vga-row-gap: 2.6em; /* 2 terminal rows gap for ss11 */
   --vga-size: 12.8em; /* 256 × 50 */
-  --screen-w: calc(var(--term-w) + var(--vga-gap) + var(--vga-size));
+
+  /* Mobile (< 640px): 32×16, VGA on top centered with 2-row gap (ss11 + ss12) */
+  --term-w: 19.2em; /* 32 cols × 600 */
+  --term-h: 20.83em; /* ascender 1005 + 15 rows × 1300 + cursor bottom 325 */
+  --screen-w: var(--term-w);
+  --screen-h: calc(var(--vga-size) + var(--vga-row-gap) + var(--term-h));
+}
+
+/* Normal (640px–1023px): 32×24, VGA on right */
+@media (width >= 640px) {
+  :root {
+    --term-w: 19.2em; /* 32 cols × 600 */
+    --term-h: 31.23em; /* ascender 1005 + 23 rows × 1300 + cursor bottom 325 */
+    --screen-w: calc(var(--term-w) + var(--vga-gap) + var(--vga-size));
+    --screen-h: var(--term-h);
+  }
+}
+
+/* Wide (>= 1024px): 48×24, VGA on right (ss13) */
+@media (width >= 1024px) {
+  :root {
+    --term-w: 28.8em; /* 48 cols × 600 */
+    --term-h: 31.23em;
+    --screen-w: calc(var(--term-w) + var(--vga-gap) + var(--vga-size));
+    --screen-h: var(--term-h);
+  }
 }
