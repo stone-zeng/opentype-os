@@ -123,7 +123,7 @@ def setup_names(
     font.setupNameTable(
         {
             "copyright": (
-                "Copyright 2026 Xiangdong Zeng; "
+                "Copyright 2026, 2027 Xiangdong Zeng; "
                 "Copyright 2026 The Geist Project Authors "
                 "(https://github.com/vercel/geist-font)"
             ),
