@@ -730,23 +730,37 @@ def test_missing_page_motion(machine: Machine):
     }
     assert motion.keys() <= {name for name, *_ in default}
     layers = color_layers(machine[1])
-    for tt in machine[:2]:
-        for name, (axis, *_) in motion.items():
-            assert any(axis in v.axes for v in tt["gvar"].variations[name])
+    gvar = machine[0]["gvar"].variations
+    for name, (axis, *_) in motion.items():
+        assert any(axis in v.axes for v in gvar[name])
+    for name in (
+        "radar.cursor0",
+        "radar.signal0",
+        "bow.trail90_220.1",
+        "bow.trail240_10.2",
+        "video.pixel.ui.mint",
+        "video.vector.ui.mint",
+        *motion,
+    ):
+        assert gvar[name]
+        assert all(
+            -1 <= start <= peak <= end <= 1
+            for variation in gvar[name]
+            for start, peak, end in variation.axes.values()
+        )
     for y, time in ((0, 0), (128, 1000), (191.5, 500), (255, 0), (255, 1000)):
         varied = instance(machine, CURY=y, TIME=time)
         assert viewport(varied, command) == default
         for name, (axis, dx, dy) in motion.items():
             fraction = max(0, y - 128) / 127 if axis == "CURY" else time / 1000
             gid = machine[0].getGlyphID(name)
-            for font, changed in zip(machine[2:], varied[2:], strict=True):
-                rest = font.get_glyph_extents(gid)
-                box = changed.get_glyph_extents(gid)
-                assert rest and box
-                assert box.x_bearing == rest.x_bearing + dx * fraction
-                assert box.y_bearing == rest.y_bearing + dy * fraction
-                assert (box.width, box.height) == (rest.width, rest.height)
-                assert 200 <= box.x_bearing < box.x_bearing + box.width <= 12_600
-                assert 2150 <= 6750 - box.y_bearing < 6750 - box.y_bearing - box.height <= 11_850
+            rest = machine[2].get_glyph_extents(gid)
+            box = varied[2].get_glyph_extents(gid)
+            assert rest and box
+            assert box.x_bearing == rest.x_bearing + dx * fraction
+            assert box.y_bearing == rest.y_bearing + dy * fraction
+            assert (box.width, box.height) == (rest.width, rest.height)
+            assert 200 <= box.x_bearing < box.x_bearing + box.width <= 12_600
+            assert 2150 <= 6750 - box.y_bearing < 6750 - box.y_bearing - box.height <= 11_850
             layer = machine[1].getGlyphID(layers[name][0].name)
-            assert varied[3].get_glyph_extents(layer) == varied[2].get_glyph_extents(gid)
+            assert varied[3].get_glyph_extents(layer) == box

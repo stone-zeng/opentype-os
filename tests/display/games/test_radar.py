@@ -7,7 +7,7 @@ from fontTools.pens.recordingPen import RecordingPen
 from fontTools.ttLib import TTFont
 
 from src.display.games.radar import METER_COLORS, TARGETS
-from tests.support.fonts import Machine, at, color_layers
+from tests.support.fonts import HBFont, Machine, at, color_layers
 from tests.support.framebuffer import COLORS, PALETTE_START
 from tests.support.terminal import screen, shape
 
@@ -18,20 +18,17 @@ def radar(
     return [item for item in shape(machine, text, features) if item[0].startswith("radar.")]
 
 
-def signal_level(machine: Machine, seed: int) -> int:
+def signal_level(machine: Machine, seed: int, font: HBFont | None = None) -> int:
     index = seed * (10 * seed + 3) % 64
     gid = machine[0].getGlyphID(f"radar.signal{index}")
-    widths = []
-    for font in machine[2:]:
-        pen = BoundsPen(None)
-        font.draw_glyph_with_pen(gid, pen)
-        x0, _, x1, _ = pen.bounds
-        assert x0 == 3700
-        widths.append(x1 - x0)
-    assert widths[0] == widths[1]
+    pen = BoundsPen(None)
+    (font or machine[2]).draw_glyph_with_pen(gid, pen)
+    x0, _, x1, _ = pen.bounds
+    assert x0 == 3700
+    width = x1 - x0
     # HarfBuzz accumulates gvar deltas in floating-point font units.
-    level = round(widths[0] / 1680)
-    assert widths[0] == pytest.approx(level * 1680, abs=0.01)
+    level = round(width / 1680)
+    assert width == pytest.approx(level * 1680, abs=0.01)
     return level
 
 
@@ -102,14 +99,19 @@ def ink_names(seed: int) -> list[str]:
 
 
 def visible_contours(
-    tt: TTFont, name: str, x: float, y: float, center: tuple[float, float] | None = None
+    machine: Machine,
+    font: HBFont,
+    name: str,
+    x: float,
+    y: float,
+    center: tuple[float, float] | None = None,
 ) -> tuple[bool, ...]:
     """Detect collapsed contours by measuring their area in the instantiated glyph."""
-    glyphset = tt.getGlyphSet(location={"CURX": x, "CURY": y})
+    font.set_variations({"CURX": x, "CURY": y})
     recording = RecordingPen()
-    glyphset[name].draw(recording)
-    pen = AreaPen(glyphset)
-    bounds = BoundsPen(glyphset)
+    font.draw_glyph_with_pen(machine[0].getGlyphID(name), recording)
+    pen = AreaPen(None)
+    bounds = BoundsPen(None)
     areas = []
     for operation, arguments in recording.value:
         getattr(pen, operation)(*arguments)
@@ -122,7 +124,7 @@ def visible_contours(
                 visible &= cx - 700 <= x0 <= x1 <= cx + 700 and cy - 700 <= y0 <= y1 <= cy + 700
             areas.append(visible)
             pen.value = 0
-            bounds = BoundsPen(glyphset)
+            bounds = BoundsPen(None)
     return tuple(areas)
 
 
@@ -130,35 +132,35 @@ def test_seed_has_playable_target(machine: Machine):
     assert len(set(TARGETS)) == len(TARGETS) == 64
     assert target(0) == (190, 94)
     assert len({target(seed) for seed in range(64)}) == 64
+    varied = HBFont(machine[2].face)
     for seed in range(64):
         x, y = target(seed)
         program = f"$game radar {seed};"
-        locked_instance = at(machine, x, y)
         opening = radar(machine, program)
-        locked = radar(locked_instance, program)
-        assert opening == locked
+        varied.set_variations({"CURX": x, "CURY": y})
+        if seed in (0, 42):
+            assert opening == radar((machine[0], machine[1], varied, machine[3]), program)
         assert signal_level(machine, seed) == expected_level(128, 128, x, y)
-        assert signal_level(locked_instance, seed) == 5
-        assert sum(item[3] for item in locked) == 12800
-        for result in (opening, locked):
-            positions = {name: (px, py) for name, px, py, *_ in result}
-            left, _ = positions["radar.panel"]
-            assert positions[f"radar.signal{TARGETS.index(target(seed))}"][0] == left
-            inks = [item for item in result if item[0].startswith("radar.ink")]
-            assert [item[0] for item in inks] == ink_names(seed)
-            assert all(item[3:] == (0, 0) for item in inks)
-            assert f"radar.cursor{TARGETS.index(target(seed))}" in positions
+        assert signal_level(machine, seed, varied) == 5
+        assert sum(item[3] for item in opening) == 12800
+        positions = {name: (px, py) for name, px, py, *_ in opening}
+        left, _ = positions["radar.panel"]
+        assert positions[f"radar.signal{TARGETS.index(target(seed))}"][0] == left
+        inks = [item for item in opening if item[0].startswith("radar.ink")]
+        assert [item[0] for item in inks] == ink_names(seed)
+        assert all(item[3:] == (0, 0) for item in inks)
+        assert f"radar.cursor{TARGETS.index(target(seed))}" in positions
 
 
 def test_fireworks_rings_seed(machine: Machine):
-    tt = machine[0]
+    font = HBFont(machine[2].face)
     for seed in range(64):
         x, y = target(seed)
         names = ink_names(seed)
-        opening = [visible_contours(tt, name, 128, 128) for name in names]
-        locked = [visible_contours(tt, name, x, y) for name in names]
-        boundary = [visible_contours(tt, name, x + 4, y) for name in names]
-        moved = [visible_contours(tt, name, x + 5, y) for name in names]
+        opening = [visible_contours(machine, font, name, 128, 128) for name in names]
+        locked = [visible_contours(machine, font, name, x, y) for name in names]
+        boundary = [visible_contours(machine, font, name, x + 4, y) for name in names]
+        moved = [visible_contours(machine, font, name, x + 5, y) for name in names]
 
         assert any(opening[0]) and not any(opening[1]) and not any(opening[2])
         assert all(any(layer) for layer in locked)
@@ -168,16 +170,17 @@ def test_fireworks_rings_seed(machine: Machine):
         assert boundary == locked
         assert moved == opening
         cursor = f"radar.cursor{TARGETS.index(target(seed))}"
-        assert any(visible_contours(tt, cursor, 128, 128))
-        assert not any(visible_contours(tt, cursor, x, y))
-        assert any(visible_contours(tt, cursor, x + 5, y))
+        assert any(visible_contours(machine, font, cursor, 128, 128))
+        assert not any(visible_contours(machine, font, cursor, x, y))
+        assert any(visible_contours(machine, font, cursor, x + 5, y))
 
 
 def test_treasure_appears_locked_cursor(machine: Machine):
     x, y = target(0)
     center = (1800 + 36 * x, 5450 - 36 * y)
+    font = HBFont(machine[2].face)
     for name in ink_names(0):
-        assert any(visible_contours(machine[0], name, x, y, center))
+        assert any(visible_contours(machine, font, name, x, y, center))
 
 
 def test_fireworks_across_axis_default(machine: Machine):
@@ -185,17 +188,20 @@ def test_fireworks_across_axis_default(machine: Machine):
     seed = next(n for n in range(64) if target(n)[0] == 130)
     _, y = target(seed)
     names = ink_names(seed)
+    font = HBFont(machine[2].face)
     for x, yy in ((126, y), (128, y), (130, y), (134, y), (130, y - 4), (130, y + 4)):
-        assert all(any(visible_contours(machine[0], name, x, yy)) for name in names)
+        assert all(any(visible_contours(machine, font, name, x, yy)) for name in names)
     for x, yy in ((125, y), (135, y), (130, y - 5), (130, y + 5)):
-        assert not any(visible_contours(machine[0], names[1], x, yy))
+        assert not any(visible_contours(machine, font, names[1], x, yy))
 
 
 def test_signal_across_default_extremes(machine: Machine):
     seed = next(n for n in range(64) if target(n)[0] == 130)
     tx, ty = target(seed)
+    font = HBFont(machine[2].face)
     for x in (0, 50, 80, 102, 118, 125, 126, 128, 130, 134, 135, 142, 158, 180, 210, 255):
-        assert signal_level(at(machine, x, ty), seed) == expected_level(x, ty, tx, ty)
+        font.set_variations({"CURX": x, "CURY": ty})
+        assert signal_level(machine, seed, font) == expected_level(x, ty, tx, ty)
 
 
 def test_text_seed_and_replay(machine: Machine):

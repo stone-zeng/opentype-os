@@ -38,9 +38,8 @@ def run(
     expected_frame: Callable[[int, int], int] | None = None,
 ) -> tuple[str, dict[tuple[int, int], int], list[str]]:
     """Compare all substitutions and positions before decoding the display."""
-    tt, _, mono, color = machine
+    tt, _, mono, _ = machine
     result = shape(mono, program)
-    assert result == shape(color, program)
     text = []
     pixels = {}
     cols = []
@@ -91,8 +90,15 @@ def foreground(code: int) -> bool:
     return 299 * r + 587 * g + 114 * b >= 500 * 21
 
 
-def ink_rows(glyf: GlyphTable, name: str) -> set[int]:
+_INK_ROWS_CACHE: dict[tuple[int, str], frozenset[int]] = {}
+
+
+def ink_rows(glyf: GlyphTable, name: str) -> frozenset[int]:
     """Recover painted rows from the rectangles, allowing adjacent runs to merge."""
+    key = (id(glyf), name)
+    cached = _INK_ROWS_CACHE.get(key)
+    if cached is not None:
+        return cached
     coords, ends, _ = glyf[name].getCoordinates(glyf)
     rows = set()
     start = 0
@@ -104,7 +110,9 @@ def ink_rows(glyf: GlyphTable, name: str) -> set[int]:
         assert lo % PITCH == hi % PITCH == 0 and lo < hi
         assert set(points) == {(x, y) for x in (0, PITCH) for y in (lo, hi)}
         rows.update(range(lo, hi, PITCH))
-    return rows
+    result = frozenset(rows)
+    _INK_ROWS_CACHE[key] = result
+    return result
 
 
 def check_frame(

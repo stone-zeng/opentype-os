@@ -12,8 +12,8 @@ from tests.support.fonts import COLOR_FONT, MONO_FONT, HBFace, HBFont, Machine, 
 @pytest.fixture(scope="session")
 def fonts() -> Generator[tuple[TTFont, TTFont]]:
     with (
-        TTFont(BytesIO(font_data(MONO_FONT))) as mono,
-        TTFont(BytesIO(font_data(COLOR_FONT))) as color,
+        TTFont(BytesIO(font_data(MONO_FONT)), lazy=True) as mono,
+        TTFont(BytesIO(font_data(COLOR_FONT)), lazy=True) as color,
     ):
         yield mono, color
 

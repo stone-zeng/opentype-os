@@ -16,11 +16,10 @@ def shape(
     text: str,
     features: dict[str, bool] | None = None,
 ) -> list[tuple[str, int, int, int, int]]:
-    """Check both faces and keep absolute positions after advancing the pen."""
-    tt, _, mono, color = machine
+    """Shape through the shared monochrome face and track absolute positions."""
+    tt, _, mono, _ = machine
 
     run = glyph_run(mono, text, features)
-    assert run == glyph_run(color, text, features)
     x = y = 0
     result = []
     for gid, _, advance, vertical, dx, dy in run:
@@ -108,9 +107,8 @@ def screen(
 
 def terminal(machine: Machine, program: str) -> str:
     """Represent each custom character by its bracketed hex bitmap."""
-    tt, _, mono, color = machine
+    tt, _, mono, _ = machine
     result = glyph_run(mono, program, {"calt": False})
-    assert result == glyph_run(color, program, {"calt": False})
     text = []
     parts = []
     for gid, _, advance, _, dx, dy in result:

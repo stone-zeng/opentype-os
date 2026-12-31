@@ -31,8 +31,9 @@ def test_matching_layout(machine: Machine):
     assert "COLR" not in mono and "CPAL" not in mono
     assert mono.getGlyphOrder() == color.getGlyphOrder()
     assert mono["hmtx"].metrics == color["hmtx"].metrics
+    assert mono.reader is not None and color.reader is not None
     for tag in ("GSUB", "GPOS", "GDEF"):
-        assert mono.getTableData(tag) == color.getTableData(tag)
+        assert mono.reader[tag] == color.reader[tag]
     names = mono.getGlyphOrder()
     assert sum(name.startswith("pixel_") for name in names) == COLORS
     assert sum(name.startswith("ramBus_") for name in names) == COLORS

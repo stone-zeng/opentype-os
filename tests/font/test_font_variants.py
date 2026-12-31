@@ -24,7 +24,23 @@ def test_font_tables_and_metrics(fonts: tuple[TTFont, TTFont]):
     assert "COLR" in color and "CPAL" in color
     assert mono.getGlyphOrder() == color.getGlyphOrder()
     assert mono.getBestCmap() == color.getBestCmap()
-    assert mono["hmtx"].metrics == color["hmtx"].metrics
+    # Byte-identical shaping, metric, outline, and variation tables guarantee
+    # monochrome and color runs match without double-shaping in every test.
+    assert mono.reader is not None and color.reader is not None
+    for tag in (
+        "cmap",
+        "hmtx",
+        "GDEF",
+        "GSUB",
+        "GPOS",
+        "fvar",
+        "STAT",
+        "glyf",
+        "loca",
+        "gvar",
+        "post",
+    ):
+        assert mono.reader[tag] == color.reader[tag], tag
 
 
 def test_variation_axes(fonts: tuple[TTFont, TTFont]):

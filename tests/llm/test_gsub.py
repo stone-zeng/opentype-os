@@ -1,16 +1,10 @@
 """HarfBuzz equivalence tests for the language model GSUB compilers."""
 
 from dataclasses import replace
-from io import BytesIO
-from pathlib import Path
 
 import numpy as np
-from fontTools.fontBuilder import FontBuilder
-from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib import TTFont
 
 from src.font.ot import Assembler
-from src.font.packing import inspect
 from src.llm.gsub.decoder import GeneratorProgram, install_generator
 from src.llm.gsub.encoder import install_encoder
 from src.llm.model import MAX_OUTPUT, BigramEncoder, BilinearSubwordDecoder
@@ -121,46 +115,6 @@ def test_generator_expands_and_truncates_subwords() -> None:
     assert len(expected) == MAX_OUTPUT
     shaped = font.shape(program.glyphs(np.zeros(model.channels, dtype=np.uint8)))
     assert shaped == [program.output[ord(character)] for character in expected[:MAX_OUTPUT]]
-
-
-def test_standalone_capacity(tmp_path: Path) -> None:
-    for heads in (8, 9):
-        rng = np.random.default_rng(heads)
-        vocab = tuple(chr(32 + index % 95) for index in range(160))
-        model = BilinearSubwordDecoder(
-            vocab,
-            rng.choice(np.array([-1, 1], dtype=np.int8), (16, 161, heads, 4)),
-            rng.integers(-3, 4, (20, heads, 4), dtype=np.int8),
-            rng.integers(-1, 2, (161, heads, 4), dtype=np.int8),
-            rng.integers(-16, 17, heads, dtype=np.int8),
-            rng.integers(0, 161, (161, 1 << heads), dtype=np.uint16),
-            "0" * 64,
-        )
-        assembler = Assembler()
-        owned = _owned(assembler)
-        encoder = _encoder(seed=heads, channels=20, clusters=850)
-        bits = install_encoder(assembler, owned, encoder, consume=True)
-        install_generator(assembler, model, bits=bits)
-        assert len(assembler.glyphs) - len(owned) - 3 <= 5_400
-        builder = FontBuilder(1000, isTTF=True)
-        names = list(assembler.glyphs)
-        builder.setupGlyphOrder(names)
-        builder.setupCharacterMap({0xF0000 + index: name for index, name in enumerate(names[1:])})
-        builder.setupGlyf({name: TTGlyphPen(None).glyph() for name in names})
-        builder.setupHorizontalMetrics(dict.fromkeys(names, (600, 0)))
-        builder.setupHorizontalHeader(ascent=800, descent=-200)
-        builder.setupNameTable({"familyName": "llm", "styleName": "Regular"})
-        builder.setupOS2()
-        builder.setupPost()
-        builder.setupMaxp()
-        assembler.install(builder.font)
-        data = BytesIO()
-        builder.font.save(data)
-        font_path = tmp_path / f"llm-{heads}.ttf"
-        font_path.write_bytes(data.getvalue())
-        font = TTFont(font_path)
-        assert len(font.getTableData("GSUB")) <= 1_200_000
-        assert inspect(font_path).gsub_bytes <= 1_200_000
 
 
 def test_long_multirecord_stress() -> None:

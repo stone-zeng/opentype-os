@@ -43,13 +43,16 @@ def shape(font: HBFont, text: str, variations: Mapping[str, float]) -> list[Glyp
     return glyph_run(font, text)
 
 
-@pytest.mark.parametrize("source", [MONO_FONT, COLOR_FONT], ids=["monochrome", "color"])
-def test_woff2_matches_ttf(source: Path):
+@pytest.mark.parametrize(
+    "index,source", [(0, MONO_FONT), (1, COLOR_FONT)], ids=["monochrome", "color"]
+)
+def test_woff2_matches_ttf(index: int, source: Path, fonts: tuple[TTFont, TTFont]):
     web_font = source.with_suffix(".woff2")
     with web_font.open("rb") as file:
         assert file.read(4) == b"wOF2"
 
-    with TTFont(source) as original, TTFont(web_font) as compressed:
+    original = fonts[index]
+    with TTFont(web_font, lazy=True) as compressed:
         assert compressed.flavor == "woff2"
         assert set(original.keys()) == set(compressed.keys())
         assert original.getGlyphOrder() == compressed.getGlyphOrder()
@@ -61,59 +64,49 @@ def test_woff2_matches_ttf(source: Path):
                 name_id
             )
         assert original.reader is not None and compressed.reader is not None
-        for tag in ("GDEF", "GSUB", "GPOS", "fvar", "STAT", "COLR", "CPAL"):
+        for tag in ("GDEF", "GSUB", "GPOS", "fvar", "STAT", "gvar", "cmap", "COLR", "CPAL"):
             if tag in original:
-                assert original.reader[tag] == compressed.reader[tag]
+                assert original.reader[tag] == compressed.reader[tag], tag
 
-        # WOFF2 can transform outlines, so compare variation data rather than bytes.
-        for name in (
-            "radar.cursor0",
-            "radar.signal0",
-            "bow.trail90_220.1",
-            "bow.trail240_10.2",
-            "video.pixel.ui.mint",
-            "video.vector.ui.mint",
-            "web.dino",
-            "web.cactus",
-            "web.cloud",
-            "web.ground",
-        ):
-            expected = original["gvar"].variations[name]
-            assert expected
-            assert all(
-                -1 <= start <= peak <= end <= 1
-                for variation in expected
-                for start, peak, end in variation.axes.values()
-            )
-            assert compressed["gvar"].variations[name] == expected
 
-        # HarfBuzz in this environment does not decode WOFF2 itself. Convert it
-        # back to SFNT before comparing the shaped glyphs and variable outlines.
-        compressed.flavor = None
-        output = BytesIO()
-        compressed.save(output)
-        decoded = output.getvalue()
-        expected_data = font_data(source)
-        expected_font = HBFont(HBFace(expected_data))
-        decoded_font = HBFont(HBFace(decoded))
-        for text, variations in (
-            ("$echo hello;echo world;", {}),
-            ("$echo hello;echo world;", {"HIST": 1}),
-            ("$llm hello;", {}),
-            ("$llm Q;echo yo;llm x;", {"HIST": 1}),
-            ("$game radar 42;", {"CURX": 0, "CURY": 255}),
-            ("$game bow 53279;", {"CURX": 112, "CURY": 146}),
-            ("$play pixel;", {"TIME": 250}),
-            ("$play vector;", {"TIME": 1000}),
-            ("$chrome google.com;chrome http://github.com;chrome nope.xyz;", {"HIST": 2}),
-            ("$chrome nope.xyz;", {"CURY": 255, "TIME": 750}),
-            ("$chrome <h1>Hello</h1><button>A&amp;B</button>;", {}),
-            ("$write p <h1>Hi</h1>;chrome file://p;", {}),
-        ):
-            assert shape(decoded_font, text, variations) == shape(expected_font, text, variations)
+def test_woff2_sfnt_roundtrip(fonts: tuple[TTFont, TTFont]):
+    """Decompress WOFF2 back to SFNT and check HarfBuzz shaping and outline extents."""
+    # Both WOFF2 variants carry byte-identical transformed glyf streams, so one
+    # full SFNT decompression on the color superset covers both variants.
+    with (
+        TTFont(MONO_FONT.with_suffix(".woff2"), lazy=True) as mono_w2,
+        TTFont(COLOR_FONT.with_suffix(".woff2"), lazy=True) as color_w2,
+    ):
+        assert mono_w2.reader is not None and color_w2.reader is not None
+        ga, gb = mono_w2.reader.tables["glyf"], color_w2.reader.tables["glyf"]
+        assert ga.length == gb.length
+        mono_w2.reader.file.seek(ga.offset)
+        color_w2.reader.file.seek(gb.offset)
+        assert mono_w2.reader.file.read(ga.length) == color_w2.reader.file.read(gb.length)
 
-        gid = original.getGlyphID("radar.cursor0")
-        for variations in ({"CURX": 0, "CURY": 0}, {"CURX": 255, "CURY": 255}):
-            expected_font.set_variations(variations)
-            decoded_font.set_variations(variations)
-            assert decoded_font.get_glyph_extents(gid) == expected_font.get_glyph_extents(gid)
+    original = fonts[0]
+    output = BytesIO()
+    woff2.decompress(COLOR_FONT.with_suffix(".woff2"), output)
+    expected_font = HBFont(HBFace(font_data(COLOR_FONT)))
+    decoded_font = HBFont(HBFace(output.getvalue()))
+    for text, variations in (
+        ("$echo hello;echo world;", {}),
+        ("$echo hello;echo world;", {"HIST": 1}),
+        ("$llm hello;", {}),
+        ("$llm Q;echo yo;llm x;", {"HIST": 1}),
+        ("$game radar 42;", {"CURX": 0, "CURY": 255}),
+        ("$game bow 53279;", {"CURX": 112, "CURY": 146}),
+        ("$play pixel;", {"TIME": 250}),
+        ("$play vector;", {"TIME": 1000}),
+        ("$chrome google.com;chrome http://github.com;chrome nope.xyz;", {"HIST": 2}),
+        ("$chrome nope.xyz;", {"CURY": 255, "TIME": 750}),
+        ("$chrome <h1>Hello</h1><button>A&amp;B</button>;", {}),
+        ("$write p <h1>Hi</h1>;chrome file://p;", {}),
+    ):
+        assert shape(decoded_font, text, variations) == shape(expected_font, text, variations)
+
+    gid = original.getGlyphID("radar.cursor0")
+    for variations in ({"CURX": 0, "CURY": 0}, {"CURX": 255, "CURY": 255}):
+        expected_font.set_variations(variations)
+        decoded_font.set_variations(variations)
+        assert decoded_font.get_glyph_extents(gid) == expected_font.get_glyph_extents(gid)

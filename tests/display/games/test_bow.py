@@ -60,6 +60,7 @@ def test_seeded_double_hits(machine: Machine):
     assert target(42) == (210, 190)
     assert target(53279) == (210, 160)
     assert boards(machine, "$game bow 53279;")[-1][0] == "bow.board210_160"
+    font = HBFont(machine[2].face)
     for (x, y), seed in seeds.items():
         program = f"$game bow {seed};"
         origin = 4400 + 10 * x
@@ -76,10 +77,10 @@ def test_seeded_double_hits(machine: Machine):
             (x - 7, y, False),
             (x, y + 7, False),
         ):
-            for font in at(machine, a, b)[2:]:
-                pen = AreaPen(None)
-                font.draw_glyph_with_pen(gid, pen)
-                assert (abs(pen.value) > 1) == hit, (x, y, a, b)
+            font.set_variations({"CURX": a, "CURY": b})
+            pen = AreaPen(None)
+            font.draw_glyph_with_pen(gid, pen)
+            assert (abs(pen.value) > 1) == hit, (x, y, a, b)
 
 
 def test_ring_and_trail_paint_order(machine: Machine):
@@ -132,25 +133,25 @@ def test_bezier_and_integrated_tip(machine: Machine, x: float, y: int):
     def point(v: float) -> tuple[float, float]:
         return -4100 + reach * v, -2350 + 4 * height * v * (1 - v)
 
-    for font in at(machine, x, y)[2:]:
-        arc = list(dashes(machine, font, 210, 190))
-        assert len(arc) == 20
-        for i, dash in enumerate(arc):
-            (control1, end1), (control2, start2) = [args for op, args in dash if op == "qCurveTo"]
-            start1, end2 = dash[0][1][0], dash[-3][1][0]
-            t = (i + 0.18) / 20
-            u = 0.983 if i == 19 else (i + 0.82) / 20
+    font = at(machine, x, y)[2]
+    arc = list(dashes(machine, font, 210, 190))
+    assert len(arc) == 20
+    for i, dash in enumerate(arc):
+        (control1, end1), (control2, start2) = [args for op, args in dash if op == "qCurveTo"]
+        start1, end2 = dash[0][1][0], dash[-3][1][0]
+        t = (i + 0.18) / 20
+        u = 0.983 if i == 19 else (i + 0.82) / 20
 
-            px, py = point(t)
-            control = px + reach * (u - t) / 2, py + 2 * height * (1 - 2 * t) * (u - t)
-            for first, second, expected in (
-                (start1, start2, point(t)),
-                (control1, control2, control),
-                (end1, end2, point(u)),
-            ):
-                center = tuple((a + b) / 2 for a, b in zip(first, second, strict=True))
-                assert center == pytest.approx(expected, abs=1.5)
-        assert arc[-1][3][1][0] == pytest.approx((reach - 4100, -2350), abs=1)
+        px, py = point(t)
+        control = px + reach * (u - t) / 2, py + 2 * height * (1 - 2 * t) * (u - t)
+        for first, second, expected in (
+            (start1, start2, point(t)),
+            (control1, control2, control),
+            (end1, end2, point(u)),
+        ):
+            center = tuple((a + b) / 2 for a, b in zip(first, second, strict=True))
+            assert center == pytest.approx(expected, abs=1.5)
+    assert arc[-1][3][1][0] == pytest.approx((reach - 4100, -2350), abs=1)
 
 
 @pytest.mark.parametrize(
@@ -174,15 +175,15 @@ def test_bezier_and_integrated_tip(machine: Machine, x: float, y: int):
 )
 def test_rim_stops_arrow_no_hairlines(machine: Machine, seed: int, x: int, y: int, visible: int):
     tx, ty = target(seed)
-    for font in at(machine, x, y)[2:]:
-        arc = list(dashes(machine, font, tx, ty))
-        assert len(arc) == 20
-        for i, dash in enumerate(arc):
-            points = [pt for _, args in dash for pt in args]
-            span = max(max(axis) - min(axis) for axis in zip(*points, strict=True))
-            if i < visible:
-                assert span > 100
-            else:
-                # Each hidden contour should fit within rounding error of a
-                # point. A curve with zero area can still paint a hairline.
-                assert span < 2, (i, span)
+    font = at(machine, x, y)[2]
+    arc = list(dashes(machine, font, tx, ty))
+    assert len(arc) == 20
+    for i, dash in enumerate(arc):
+        points = [pt for _, args in dash for pt in args]
+        span = max(max(axis) - min(axis) for axis in zip(*points, strict=True))
+        if i < visible:
+            assert span > 100
+        else:
+            # Each hidden contour should fit within rounding error of a
+            # point. A curve with zero area can still paint a hairline.
+            assert span < 2, (i, span)

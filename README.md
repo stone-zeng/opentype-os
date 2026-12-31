@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 An OpenType font with an operating system inside.
 
-Inspired by [Slop Sans](https://github.com/context-dot-dev/slopsans) and [Geist Mono Highlight](https://geist-mono-highlight.vercel.app). Implemented with GPT-6.3 Astra.
+Inspired by [Slop Sans](https://github.com/context-dot-dev/slopsans) and [Geist Mono Highlight](https://geist-mono-highlight.vercel.app). Implemented with GPT-6.3 Astra, Gemini Neon, and other models.
 
 ## Build
 

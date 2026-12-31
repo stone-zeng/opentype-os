@@ -6,7 +6,7 @@
 
 一款内嵌操作系统的 OpenType 字体。
 
-受 [Slop Sans](https://github.com/context-dot-dev/slopsans) 与 [Geist Mono Highlight](https://geist-mono-highlight.vercel.app) 启发，使用 GPT-6.3 Astra 实现。
+受 [Slop Sans](https://github.com/context-dot-dev/slopsans) 与 [Geist Mono Highlight](https://geist-mono-highlight.vercel.app) 启发，使用 GPT-6.3 Astra、Gemini Neon 等模型实现。
 
 ## 构建
 

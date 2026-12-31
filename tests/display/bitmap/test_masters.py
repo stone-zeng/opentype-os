@@ -246,18 +246,18 @@ def test_anchored_pixels_endpoints(machine: Machine, changing: str):
 
 
 def test_master_pixel_outlines(fonts: tuple[TTFont, TTFont]):
-    for font in fonts:
-        for prefix, size in (("paint.dot", 70), ("paint.tile", 1600), ("tty.ink.paint.dot", 70)):
-            for level in range(1, 17):
-                name = f"{prefix}{256 + level}"
-                assert not font["gvar"].variations.get(name)
-                glyph = font["glyf"][name]
-                inset = size * (16 - level) / 32
-                near, far = otRound(inset), otRound(size - inset)
-                assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == (near, near, far, far)
-                assert font["hmtx"][name][0] == 0
-                if "COLR" in font:
-                    assert name not in color_layers(font)
+    mono, color = fonts
+    layers = color_layers(color)
+    for prefix, size in (("paint.dot", 70), ("paint.tile", 1600), ("tty.ink.paint.dot", 70)):
+        for level in range(1, 17):
+            name = f"{prefix}{256 + level}"
+            assert not mono["gvar"].variations.get(name)
+            glyph = mono["glyf"][name]
+            inset = size * (16 - level) / 32
+            near, far = otRound(inset), otRound(size - inset)
+            assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == (near, near, far, far)
+            assert mono["hmtx"][name][0] == 0
+            assert name not in layers
 
 
 def test_edge_pixels_side_thickness(fonts: tuple[TTFont, TTFont]):
