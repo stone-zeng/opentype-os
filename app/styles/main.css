@@ -1,5 +1,33 @@
 @import 'tailwindcss';
 
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme='light']), :root:not([data-theme='light']) *) {
+      @slot;
+    }
+  }
+}
+
+@font-face {
+  font-family: 'Geist Mono UI';
+  src: url('../../assets/GeistMono-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Geist Mono UI';
+  src: url('../../assets/GeistMono-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @font-face {
   font-family: 'OpenType OS Color';
   src: url('/opentype-os-colr.woff2') format('woff2');
@@ -30,31 +58,43 @@
   override-colors: 7 rgba(139, 148, 158, 0);
 }
 
-#display {
-  font-palette: --cursor-light-on;
-}
-
-#display[data-cursor='off'] {
-  font-palette: --cursor-light-off;
-}
-
-@media (prefers-color-scheme: dark) {
-  #display {
-    font-palette: --cursor-dark-on;
-  }
-
-  #display[data-cursor='off'] {
-    font-palette: --cursor-dark-off;
-  }
-}
-
 @theme inline {
-  --font-os-color: 'OpenType OS Color', monospace;
+  --font-os-color: 'OpenType OS Color', 'Geist Mono UI', monospace;
+  --font-ui: 'Geist Mono UI', ui-monospace, monospace;
+
+  --color-canvas: var(--ui-canvas);
+  --color-surface: var(--ui-surface);
+  --color-subtle: var(--ui-subtle);
+  --color-edge: var(--ui-edge);
+  --color-edge-strong: var(--ui-edge-strong);
+  --color-fg: var(--ui-fg);
+  --color-fg-secondary: var(--ui-fg-secondary);
+  --color-fg-muted: var(--ui-fg-muted);
+  --color-accent: var(--ui-accent);
+  --color-command: var(--ui-command);
+  --color-success: var(--ui-success);
+  --color-warn: var(--ui-warn);
+  --color-danger: var(--ui-danger);
 }
 
-/* Font layout metrics (unitsPerEm = 1000, so 1000 units = 1em) */
+/* Neutral surface tokens (Geist / Linear style) + CPAL semantic accents (src/font/color.py) */
 :root {
   color-scheme: light dark;
+  --ui-canvas: #ffffff;
+  --ui-surface: #fafafa;
+  --ui-subtle: #f0f0f0;
+  --ui-edge: #e5e5e5;
+  --ui-edge-strong: #d4d4d4;
+  --ui-fg: #111111;
+  --ui-fg-secondary: #525252;
+  --ui-fg-muted: #6e7781;
+  --ui-accent: #005cc5;
+  --ui-command: #6f42c1;
+  --ui-success: #22863a;
+  --ui-warn: #e36209;
+  --ui-danger: #d73a49;
+
+  /* Font layout metrics (unitsPerEm = 1000, so 1000 units = 1em) */
   --vga-gap: 1.2em; /* videoMargin 1200 */
   --vga-row-gap: 2.6em; /* 2 terminal rows gap for ss11 */
   --vga-size: 12.8em; /* 256 × 50 */
@@ -64,6 +104,76 @@
   --term-h: 20.83em; /* ascender 1005 + 15 rows × 1300 + cursor bottom 325 */
   --screen-w: var(--term-w);
   --screen-h: calc(var(--vga-size) + var(--vga-row-gap) + var(--term-h));
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ui-canvas: #0a0a0a;
+  --ui-surface: #111111;
+  --ui-subtle: #1c1c1c;
+  --ui-edge: #222222;
+  --ui-edge-strong: #333333;
+  --ui-fg: #f5f5f5;
+  --ui-fg-secondary: #a3a3a3;
+  --ui-fg-muted: #8b949e;
+  --ui-accent: #79b8ff;
+  --ui-command: #b392f0;
+  --ui-success: #85e89d;
+  --ui-warn: #ffab70;
+  --ui-danger: #f97583;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+  }
+}
+
+#display {
+  font-palette: --cursor-light-on;
+}
+
+#display[data-cursor='off'] {
+  font-palette: --cursor-light-off;
+}
+
+:root[data-theme='dark'] #display {
+  font-palette: --cursor-dark-on;
+}
+
+:root[data-theme='dark'] #display[data-cursor='off'] {
+  font-palette: --cursor-dark-off;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ui-canvas: #0a0a0a;
+    --ui-surface: #111111;
+    --ui-subtle: #1c1c1c;
+    --ui-edge: #222222;
+    --ui-edge-strong: #333333;
+    --ui-fg: #f5f5f5;
+    --ui-fg-secondary: #a3a3a3;
+    --ui-fg-muted: #8b949e;
+    --ui-accent: #79b8ff;
+    --ui-command: #b392f0;
+    --ui-success: #85e89d;
+    --ui-warn: #ffab70;
+    --ui-danger: #f97583;
+  }
+
+  :root:not([data-theme='light']) #display {
+    font-palette: --cursor-dark-on;
+  }
+
+  :root:not([data-theme='light']) #display[data-cursor='off'] {
+    font-palette: --cursor-dark-off;
+  }
 }
 
 /* Normal (640px–1023px): 32×24, VGA on right */

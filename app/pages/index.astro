@@ -1,5 +1,6 @@
 ---
 import { TerminalApp } from '../components/terminal/TerminalApp'
+import { THEME_STORAGE_KEY } from '../terminal/theme'
 import '../styles/main.css'
 ---
 
@@ -11,9 +12,17 @@ import '../styles/main.css'
     <meta name="color-scheme" content="light dark" />
     <meta name="generator" content={Astro.generator} />
     <title>OpenType OS</title>
+    <script is:inline define:vars={{ themeStorageKey: THEME_STORAGE_KEY }}>
+      try {
+        const theme = localStorage.getItem(themeStorageKey)
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.dataset.theme = theme
+        }
+      } catch {}
+    </script>
   </head>
 
-  <body class="bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+  <body class="font-ui bg-canvas text-fg">
     <TerminalApp client:load />
   </body>
 </html>
