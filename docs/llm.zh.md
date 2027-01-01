@@ -109,13 +109,13 @@ $$
 ## 权重资产与训练
 
 - **权重与完整性校验**：[`encoder.npz`](../assets/llm/encoder.npz) 和 [`decoder.npz`](../assets/llm/decoder.npz) 存的是量化后的整数张量。`BilinearSubwordDecoder.load()` 会校验 [`encoder.npz`](../assets/llm/encoder.npz) 的 SHA-256 哈希，确认两份权重属于同一版本。
-- **训练**：[`train.py`](../src/llm/tools/train.py) 先用由 SVD 派生的二值答案码本训练编码器，再训练双线性解码器。[`manifest.json`](../assets/llm/manifest.json) 记录架构参数、资产文件哈希和各数据划分的评估结果。清单里的 `original_script` 记的是训练时的脚本名 `train_v3.py`，该脚本后来并入了 `train.py`。
+- **训练**：[`train.py`](../src/llm/train.py) 先用由 SVD 派生的二值答案码本训练编码器，再训练双线性解码器。[`manifest.json`](../assets/llm/manifest.json) 记录架构参数、资产文件哈希和各数据划分的评估结果。清单里的 `original_script` 记的是训练时的脚本名 `train_v3.py`，该脚本后来并入了 `train.py`。
 
 需要注意，`manifest.json` 记录的是导出发布权重时使用的配置，而当前 `TrainingConfig` 的默认值并不相同，例如 `seed`、`enc_epochs`/`dec_epochs` 和 `bigram_dropout`；命令行也不能传入清单里的全部训练参数。直接按默认参数运行只能走通训练流程，无法保证逐位复现随仓库发布的权重。真要复现，应先按清单显式设置可用参数，并核对对应版本的训练逻辑。
 
 ### 数据集
 
-[`build_dataset.py`](../src/llm/tools/build_dataset.py) 以 [`dataset_spec.json`](../assets/llm/dataset_spec.json) 为输入，按固定规则生成 [`train.jsonl`](../assets/llm/train.jsonl)（7,936 条）、[`validation.jsonl`](../assets/llm/validation.jsonl)（1,383 条）和 [`test.jsonl`](../assets/llm/test.jsonl)（1,401 条），共 10,720 条样本。重复运行 `uv run python -m src.llm.tools.build_dataset` 会生成相同的数据。
+[`build_dataset.py`](../scripts/build_dataset.py) 以 [`dataset_spec.json`](../assets/llm/dataset_spec.json) 为输入，按固定规则生成 [`train.jsonl`](../assets/llm/train.jsonl)（7,936 条）、[`validation.jsonl`](../assets/llm/validation.jsonl)（1,383 条）和 [`test.jsonl`](../assets/llm/test.jsonl)（1,401 条），共 10,720 条样本。重复运行 `uv run python -m scripts.build_dataset` 会生成相同的数据。
 
 每行 JSONL 包含四个字符串字段：`prompt`（1–35 个可打印 ASCII 字符，不含 `;`）、`response`（1–16 个可打印 ASCII 字符）、`category`（9 个类别之一）和 `family`（用来隔离数据划分的表达模板族）。291 条答案在三个划分中都有出现；三个划分的表达族互不重叠，分别有 2,972、672 和 671 个。规范化后的提示词和去掉标点后的提示词同样没有跨划分重复。`validate_dataset()` 会检查表达族和规范化提示词是否跨划分重复，并拦截去标点提示词中的答案冲突。
 

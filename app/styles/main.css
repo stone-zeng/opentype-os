@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './geist-mono-ui.css';
 
 @custom-variant dark {
   &:where([data-theme='dark'], [data-theme='dark'] *) {
@@ -10,22 +11,6 @@
       @slot;
     }
   }
-}
-
-@font-face {
-  font-family: 'Geist Mono UI';
-  src: url('../../assets/GeistMono-Regular.ttf') format('truetype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Geist Mono UI';
-  src: url('../../assets/GeistMono-Bold.ttf') format('truetype');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
 }
 
 @font-face {

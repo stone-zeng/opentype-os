@@ -1,6 +1,6 @@
 """Generate and validate the deterministic OpenType OS LLM dataset.
 
-Run python -m src.llm.tools.build_dataset.
+Run `uv run python -m scripts.build_dataset`.
 Use --spec and --output to select a different specification or output directory.
 See assets/README.md for the dataset files and their provenance.
 """
@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from src import ROOT
+ROOT = Path(__file__).resolve().parent.parent
 
 SPLITS = ("train", "validation", "test")
 MAX_PROMPT = 35
@@ -23,7 +23,7 @@ DEFAULT_SPEC = DEFAULT_DIR / "dataset_spec.json"
 
 
 def norm(text: str) -> str:
-    """Exact normalization matching src/llm/tools/train.py."""
+    """Exact normalization matching src/llm/train.py."""
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
 

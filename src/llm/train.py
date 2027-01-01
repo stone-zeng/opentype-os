@@ -1,7 +1,5 @@
 """Train and export the integer language model."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import math
@@ -20,7 +18,6 @@ if TYPE_CHECKING:
     from torch import Tensor, nn
     from torch.nn import functional as F
 else:
-    Tensor = Any
     F = Any
     nn = Any
 

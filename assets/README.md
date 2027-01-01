@@ -25,11 +25,11 @@ The video links were supplied as the sources of these copies. Their licensing te
 | File | Source and use |
 | --- | --- |
 | [dataset_spec.json](llm/dataset_spec.json) | Project dataset specification containing prompt templates, answers and generation parameters. |
-| [train.jsonl](llm/train.jsonl), [validation.jsonl](llm/validation.jsonl), [test.jsonl](llm/test.jsonl) | Dataset splits generated deterministically from the specification by [build_dataset.py](../src/llm/tools/build_dataset.py). |
+| [train.jsonl](llm/train.jsonl), [validation.jsonl](llm/validation.jsonl), [test.jsonl](llm/test.jsonl) | Dataset splits generated deterministically from the specification by [build_dataset.py](../scripts/build_dataset.py). |
 | [encoder.npz](llm/encoder.npz), [decoder.npz](llm/decoder.npz) | Frozen, quantized model parameters trained on the project dataset. The font build reads these files. |
 | [manifest.json](llm/manifest.json) | Training configuration, evaluation metrics and hashes for the released artifacts. |
 
-The recorded training script was subsequently consolidated into [train.py](../src/llm/tools/train.py). Its current defaults do not guarantee bit-for-bit reproduction of the released weights. See [llm.md](../docs/llm.md) for generation and training details.
+The recorded training script was subsequently consolidated into [train.py](../src/llm/train.py). Its current defaults do not guarantee bit-for-bit reproduction of the released weights. See [llm.md](../docs/llm.md) for generation and training details.
 
 ## Digit recognition
 

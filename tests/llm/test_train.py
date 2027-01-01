@@ -13,7 +13,7 @@ from src.font.ot import Assembler
 from src.llm.gsub.decoder import install_generator
 from src.llm.gsub.encoder import install_encoder
 from src.llm.model import BigramEncoder, BilinearSubwordDecoder
-from src.llm.tools.train import build_constrained_bpe, tokenize_response, train
+from src.llm.train import build_constrained_bpe, tokenize_response, train
 from tests.support.fonts import GSUBFont
 
 
@@ -120,7 +120,7 @@ def test_deployed_assets_and_manifest_no_torch() -> None:
     code = """
 import sys
 from src.llm.model import BigramEncoder, BilinearSubwordDecoder
-from src.llm.tools.train import build_constrained_bpe
+from src.llm.train import build_constrained_bpe
 encoder = BigramEncoder.load(sys.argv[1])
 decoder = BilinearSubwordDecoder.load(sys.argv[1])
 assert isinstance(decoder.generate(encoder.encode("hello")), str)

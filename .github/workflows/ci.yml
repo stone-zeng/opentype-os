@@ -27,7 +27,7 @@ jobs:
             build/opentype-os-colr.ttf
             build/opentype-os.woff2
             build/opentype-os-colr.woff2
-          key: fonts-${{ runner.os }}-${{ hashFiles('src/**', 'assets/**', 'tests/**', 'pyproject.toml', 'uv.lock', '.github/workflows/ci.yml') }}
+          key: fonts-${{ runner.os }}-${{ hashFiles('src/**', 'scripts/**', 'assets/**', 'tests/**', 'pyproject.toml', 'uv.lock', '.github/workflows/ci.yml') }}
       - name: Build
         if: steps.fonts.outputs.cache-hit != 'true'
         run: uv run python -m src.build --woff2-quality 11
