@@ -14,8 +14,8 @@ from fontTools.ttLib import TTFont
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "app" / "styles" / "geist-mono-ui.css"
 SOURCES = (
-    (400, ROOT / "assets" / "GeistMono-Regular.ttf"),
-    (700, ROOT / "assets" / "GeistMono-Bold.ttf"),
+    (400, ROOT / "assets" / "fonts" / "GeistMono-Regular.ttf"),
+    (700, ROOT / "assets" / "fonts" / "GeistMono-Bold.ttf"),
 )
 
 ASCII_CHARS = "".join(chr(code) for code in range(0x20, 0x7F))

@@ -88,7 +88,7 @@ def load_clips(assets: Path) -> dict[str, Clip]:
     return {"p": card, "v": vector_card, "b": raster, "n": animation}
 
 
-CLIPS = load_clips(ROOT / "assets")
+CLIPS = load_clips(ROOT / "assets" / "videos")
 
 
 class Player:

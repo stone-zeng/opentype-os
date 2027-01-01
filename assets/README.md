@@ -6,8 +6,8 @@ This directory contains source fonts, videos, datasets and model files used by O
 
 | File | Source and use |
 | --- | --- |
-| [GeistMono-Regular.ttf](GeistMono-Regular.ttf) | Regular style from the [Geist font repository](https://github.com/vercel/geist-font/tree/main/fonts/GeistMono/ttf), used for terminal text outlines. |
-| [GeistMono-Bold.ttf](GeistMono-Bold.ttf) | Bold style from the same repository, used for command highlighting. |
+| [fonts/GeistMono-Regular.ttf](fonts/GeistMono-Regular.ttf) | Regular style from the [Geist font repository](https://github.com/vercel/geist-font/tree/main/fonts/GeistMono/ttf), used for terminal text outlines. |
+| [fonts/GeistMono-Bold.ttf](fonts/GeistMono-Bold.ttf) | Bold style from the same repository, used for command highlighting. |
 
 Both files identify themselves as Geist Mono version 1.700 and credit the Geist Project Authors. Geist Mono is distributed under the SIL Open Font License 1.1. See [OFL.txt](../OFL.txt) for the license text. The repository's current `main` branch may contain a different version from these checked-in files.
 
@@ -15,8 +15,8 @@ Both files identify themselves as Geist Mono version 1.700 and credit the Geist 
 
 | File | Source and use |
 | --- | --- |
-| [bad-apple.mp4](bad-apple.mp4) | [Bad Apple!!](https://www.bilibili.com/video/BV1xx411c79H) on Bilibili, used for the pixel player. |
-| [naiwa.mp4](naiwa.mp4) | [奶蛙大笑](https://naiwahub.com/zh/memes/ghn-naiwa-wallpaper-1c05a2a8af20) on NaiwaHub, used for the vector player. |
+| [videos/bad-apple.mp4](videos/bad-apple.mp4) | [Bad Apple!!](https://www.bilibili.com/video/BV1xx411c79H) on Bilibili, used for the pixel player. |
+| [videos/naiwa.mp4](videos/naiwa.mp4) | [奶蛙大笑](https://naiwahub.com/zh/memes/ghn-naiwa-wallpaper-1c05a2a8af20) on NaiwaHub, used for the vector player. |
 
 The video links were supplied as the sources of these copies. Their licensing terms are not recorded here. The builder samples video frames and does not read audio. When a video file is absent, its player displays a calibration card. See [display.md](../docs/display.md).
 

@@ -7,8 +7,8 @@ from fontTools.ttLib import TTFont
 
 from tests.support.fonts import BUILD, Machine, color_layers, glyph_run
 
-SOURCE_FONT = BUILD.parent / "assets" / "GeistMono-Regular.ttf"
-BOLD_FONT = BUILD.parent / "assets" / "GeistMono-Bold.ttf"
+SOURCE_FONT = BUILD.parent / "assets" / "fonts" / "GeistMono-Regular.ttf"
+BOLD_FONT = BUILD.parent / "assets" / "fonts" / "GeistMono-Bold.ttf"
 
 
 def outline(font: TTFont, name: str) -> tuple[object, ...]:

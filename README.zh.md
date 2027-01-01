@@ -45,7 +45,7 @@ $write greeting hello;cat greeting;
 - `$game bow 42;`——调节射程和弧高，让箭穿过金环、射中靶心。
 - `$llm what is opentype os;`——向内置的纯 GSUB 语言模型提问（输出 `OS inside font.`）。
 
-[视频播放器](docs/display.zh.md#视频播放器)在构建时读取 `assets/` 下的 `bad-apple.mp4` 和 `naiwa.mp4`。
+[视频播放器](docs/display.zh.md#视频播放器)在构建时读取 `assets/videos/` 下的 `bad-apple.mp4` 和 `naiwa.mp4`。
 
 每次编辑都会从初始状态重放整行输入；光标和复制得到的文本仍对应原始输入。显示区域需要留出 24 行（每行 1.3 em）的高度；终端宽 19.2 em，显示图形时为 33.2 em。三个可选排版特性用于响应式布局：`ss11` 把活跃图形移至终端上方居中（留出 2 行间距，关闭图形时自动折叠），`ss12` 把终端行数精简为 16 行，`ss13` 把终端拓宽到 48 列（28.8 em，显示图形时为 42.8 em）。关闭 `calt` 特性后会切到紧凑的单行视图。
 

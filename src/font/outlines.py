@@ -10,7 +10,7 @@ from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 from src import ROOT
 
-SOURCE = ROOT / "assets" / "GeistMono-Regular.ttf"
+SOURCE = ROOT / "assets" / "fonts" / "GeistMono-Regular.ttf"
 BOLD_SOURCE = SOURCE.with_name("GeistMono-Bold.ttf")
 ADVANCE = 600
 
