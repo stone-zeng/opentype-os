@@ -1,6 +1,6 @@
 # AGENTS.md
 
-OpenType OS compiles a dual-process VM, terminal, graphics/multimedia devices, and GSUB ML models into standard OpenType fonts (`build/opentype-os{,-colr}.{ttf,woff2}`), paired with an Astro + Tailwind CSS v4 web preview (`app/`). All runtime behavior lives in OpenType layout/variation tables—do not introduce runtime Python or Wasm dependencies.
+OpenType OS compiles a dual-process VM, terminal, graphics/multimedia devices, and GSUB ML models into standard OpenType fonts (`build/opentype-os{,-colr}.{ttf,woff2}`), paired with an Astro + SolidJS 2 + Tailwind CSS v4 web preview (`app/`). All runtime behavior lives in OpenType layout/variation tables—do not introduce runtime Python or Wasm dependencies.
 
 ## Repository Layout
 
@@ -10,7 +10,7 @@ OpenType OS compiles a dual-process VM, terminal, graphics/multimedia devices, a
 - `src/display/` — Terminal (`calt`, `ss11`–`ss13`, `cv01`), framebuffer, bitmap editor, offline browser, QR, quantum circuits, games, video, and LLM/OCR hooks ([docs/display.md](docs/display.md)).
 - `src/llm/`, `src/ocr/` — Integer reference models and GSUB compilers ([docs/llm.md](docs/llm.md)).
 - `src/debugger/` — `HIST`/`STEP` `FeatureVariations` and `ss01`–`ss05` snapshot views ([docs/debugger.md](docs/debugger.md)).
-- `app/` — Static Astro + Tailwind v4 web demo loading `/opentype-os-colr.woff2` from `public/`.
+- `app/` — Static Astro + SolidJS 2 (`@astrojs/solid-js`, `@solidjs/web`) + Tailwind v4 web demo loading `/opentype-os-colr.woff2` from `public/`, with pure-TS helpers and Vitest unit tests under `app/terminal/`.
 - `tests/` — Unit and end-to-end HarfBuzz (`uharfbuzz`) tests against compiled fonts in `build/`.
 - `docs/` — Paired English (`*.md`) and Chinese (`*.zh.md`) docs; start with [docs/architecture.md](docs/architecture.md) and [docs/usage.md](docs/usage.md).
 
@@ -29,8 +29,9 @@ uv run ruff format --check .
 uv run ruff check .
 uv run python -m pytest
 
-# Web & Markdown format/lint/typecheck and static build
+# Web & Markdown format/lint/typecheck, unit tests, and static build
 pnpm check                  # auto-fix formatting: pnpm exec vp check --fix
+pnpm test                   # Vitest unit tests under app/ (import from vite-plus/test)
 pnpm build                  # preview locally: pnpm dev / pnpm preview
 ```
 
@@ -40,4 +41,5 @@ pnpm build                  # preview locally: pnpm dev / pnpm preview
 - **OpenType & HarfBuzz limits**: Keep `glyphs <= 65,535`, `post` v2 custom names within 16-bit indices, GSUB `LookupList` head `<= 65,534 B`, extension `Offset16 <= 65,535`, referenced subtables `< 16,384`, and shaping ops/buffer expansion bounded. Check `src.font.packing` and [tests/font/test_capacity.py](tests/font/test_capacity.py).
 - **Coordinate & engine safety**: GPOS anchors/deltas must fit signed `int16` (`[-32768, 32767]`). Avoid negative net glyph advances, `GPOS.FeatureVariations`, and deep `MarkMarkPos` chains that hurt HarfBuzz ops or Apple CoreText (Safari/iOS) compatibility.
 - **Features vs. variation axes**: `GSUB.FeatureVariations` is first-match-wins and already holds `HIST` × `STEP` + `TIME` (see [docs/architecture.md](docs/architecture.md)). Prefer orthogonal OpenType features (`ssXX`/`cvXX`) over new GSUB axes for discrete layout switches.
+- **Web & SolidJS 2**: Keep the terminal `<textarea>` uncontrolled (`defaultValue`, no reactive `value={...}`) so native IME, selection, and undo stay intact. Use Solid 2.0 APIs (`onSettled` for mount/cleanup, `"jsxImportSource": "@solidjs/web"`), and import Vitest helpers from `vite-plus/test`.
 - **Parity**: Monochrome and color variants must produce identical shaping runs (`tests/font/test_font_variants.py`). Keep English and `.zh.md` docs (plus `README.md` / `README.zh.md`) in sync when behavior or metrics change.

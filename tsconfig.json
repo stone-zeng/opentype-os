@@ -1,5 +1,9 @@
 {
   "extends": "astro/tsconfigs/strict",
   "include": [".astro/types.d.ts", "app/**/*", "astro.config.mjs"],
-  "exclude": ["dist", "build", "node_modules", ".venv", "temp"]
+  "exclude": ["dist", "build", "node_modules", ".venv", "temp"],
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web"
+  }
 }

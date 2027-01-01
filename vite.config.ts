@@ -26,4 +26,5 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
   },
   plugins: [tailwindcss()],
+  test: { include: ['app/**/*.test.ts'] },
 })

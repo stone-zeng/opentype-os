@@ -7,11 +7,15 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "vp check"
+    "check": "vp check",
+    "test": "vp test run"
   },
   "dependencies": {
+    "@astrojs/solid-js": "^8.0.1",
+    "@solidjs/web": "^2.0.6",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.5.5",
+    "solid-js": "^2.0.6",
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
