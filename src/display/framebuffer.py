@@ -942,10 +942,7 @@ class Framebuffer:
                 if isinstance(role, color.Color) or isinstance(self.colors[role], color.ThemeColor):
                     self.palette_layers[name] = [(component(source), role)]
         # Regular terminal letters already have a plain Geist Mono component.
-        roles = self.cpu.input_colors | {
-            "prompt": color.Color.SEPARATOR,
-            **{g: self.cpu.output_colors[g] for line in self.cpu.messages.values() for g in line},
-        }
+        roles = self.cpu.input_colors | self.cpu.output_colors | {"prompt": color.Color.SEPARATOR}
         for source, ink in self.terminal.inks.items():
             if source in roles:
                 role = roles[source]

@@ -52,19 +52,19 @@ def highlight_input(
     numeric = (
         "pal",
         "master",
-        "axis",
         "vga",
         "fill",
         "blit",
-        "dma",
         "set",
         "clear",
         "shift",
-        "row",
     )
     commands += ("liga", "salt", "ord", "chr", "map", "play", "game")
     commands += (
         *numeric,
+        "axis",
+        "dma",
+        "row",
         "calc",
         "wall",
         "glyph",
@@ -108,26 +108,31 @@ def highlight_input(
         subjects = [literal(c) for c in forms]
         return [a.rule(subjects, action, back=context) for context in contexts]
 
-    game_names = ("radar", "bow")
-    a.add(
-        [
-            chain(
-                [literal(c) for c in name],
-                [(i, replace_command) for i in range(len(name))],
-                back=after("game"),
-                ahead=[[literal(" "), separator, "divider"]],
-            )
-            for name in game_names
-        ],
-        visible=[],
-    )
+    def private(prefix: str, chars: Iterable[str]) -> dict[str, str]:
+        return {c: glyph(f"{prefix}_{ord(c)}", c) for c in sorted(set(chars))}
 
     printable = [chr(k) for k in range(33, 127) if k != 59]
+    hex_chars = "0123456789ABCDEFabcdef"
+    codepoint_chars = hex_chars + "Uu+"
     number = colored("number", "0123456789+-", Color.NUMBER)
+    hex_display = number | colored("number", "ABCDEFabcdefUu", Color.NUMBER)
     calc_number = colored("calc_number", "0123456789+-*/", Color.NUMBER)
     filename = colored("filename", printable, Color.FILENAME)
-    write_filename = colored("write_filename", printable, Color.FILENAME)
+    write_filename = private("write_filename", printable)
     text = colored("text", [*printable, " ", ";"], Color.TEXT)
+    dot = colored("punctuation", ".", Color.SEPARATOR)["."]
+
+    # Private intermediate argument forms keep per-command grammars isolated
+    # without registering extra display/COLR/ink glyphs; the final pass resolves
+    # them to canonical display glyphs.
+    arg_file = private("arg_file", printable)
+    arg_text = private("arg_text", printable)
+    hex_one = private("hex_one", hex_chars)
+    hex_arg = private("hex_arg", hex_chars)
+    chr_arg = private("chr_arg", codepoint_chars)
+    map_hex = private("map_hex", codepoint_chars)
+    row_num = private("row_num", "0123456789")
+    row_pattern = private("row_pattern", ".#123")
 
     # Only cc has a colored filename in this pass. Mark its source up to the
     # separator or divider before other commands start using the same forms.
@@ -141,13 +146,46 @@ def highlight_input(
     a.add(cc_rules + qc_rules, visible=[])
 
     rules = arguments(
+        arg_file,
+        [after("axis"), after("game"), [tuple(arg_file.values())]],
+    )
+    rules += arguments(
+        arg_text,
+        [after("liga"), after("salt"), [tuple(arg_text.values())]],
+    )
+    rules += arguments(
+        hex_one,
+        [
+            after("wall"),
+            [space, tuple(filename.values()), *after("glyph")],
+            [tuple(hex_one.values())],
+        ],
+    )
+    rules += arguments(
+        hex_arg,
+        [after("dma"), [tuple(hex_arg.values())], [space, tuple(hex_arg.values())]],
+    )
+    rules += arguments(
+        chr_arg,
+        [after("chr"), [tuple(chr_arg.values())], [space, tuple(chr_arg.values())]],
+    )
+    rules += arguments(
+        map_hex,
+        [after("map"), [tuple(map_hex.values())]],
+    )
+    rules += arguments(
+        row_num,
+        [after("row"), [tuple(row_num.values())]],
+    )
+    rules += arguments(
+        row_pattern,
+        [[space, tuple(row_num.values())], [tuple(row_pattern.values())]],
+    )
+    rules += arguments(
         number,
         [
             *[after(word) for word in numeric],
-            *[
-                [space, *[command[c] for c in reversed(name)], *after("game")]
-                for name in game_names
-            ],
+            [space, tuple(arg_file.values())],
             [tuple(number.values())],
             [space, tuple(number.values())],
         ],
@@ -167,6 +205,8 @@ def highlight_input(
         "rm",
         "run",
         "exec",
+        "glyph",
+        "play",
         "show",
         "new",
         "edit",
@@ -174,11 +214,19 @@ def highlight_input(
         "dump",
         "ocr",
     )
-    rules += arguments(filename, [*[after(word) for word in files], [tuple(filename.values())]])
+    rules += arguments(
+        filename,
+        [
+            *[after(word) for word in files],
+            [space, tuple(map_hex.values())],
+            [space, tuple(arg_text.values())],
+            [tuple(filename.values())],
+        ],
+    )
     rules += arguments(
         write_filename,
         [
-            *[after(word) for word in ("write", "glyph", "bf", "liga", "salt", "map")],
+            *[after(word) for word in ("write", "bf")],
             [tuple(write_filename.values())],
         ],
     )
@@ -188,7 +236,6 @@ def highlight_input(
             after("qr"),
             after("chrome"),
             after("ord"),
-            after("chr"),
             after("echo"),
             after("llm"),
             after("type"),
@@ -219,8 +266,20 @@ def highlight_input(
     quoted = cc_action(text)
     keyword = cc_action(command)
     gate = sub({g: number[c] if c.isdigit() else text[c] for c, g in circuit.items()})
+    resolve_args = {
+        **{g: filename[c] for c, g in write_filename.items()},
+        **{g: filename[c] for c, g in arg_file.items()},
+        **{g: text[c] for c, g in arg_text.items()},
+        **{g: hex_display[c] for c, g in hex_one.items()},
+        **{g: hex_display[c] for c, g in hex_arg.items()},
+        **{g: hex_display[c] for c, g in chr_arg.items()},
+        **{g: hex_display[c] for c, g in map_hex.items()},
+        **{g: number[c] for c, g in row_num.items()},
+        **{g: dot if c == "." else text[c] for c, g in row_pattern.items()},
+    }
     a.add(
         [
+            a.rule(resolve_args, sub(resolve_args)),
             a.rule(circuit.values(), gate),
             chain(
                 [quote, [name for name in source.values() if name != quote], quote],

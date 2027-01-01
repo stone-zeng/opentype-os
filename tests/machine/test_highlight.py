@@ -89,9 +89,113 @@ def shaped(text: str, machine: Machine) -> list[tuple[str, int]]:
         ("$chrome html:A&amp;B;", [("chrome", 1), (" ", None), ("html:A&amp;B", 4), (";", 0)]),
         (
             "$game radar 42;",
-            [("game", 1), (" ", None), ("radar", 1), (" ", None), ("42", 2), (";", 0)],
+            [("game", 1), (" ", None), ("radar", 3), (" ", None), ("42", 2), (";", 0)],
         ),
-        ("$game bow 42;", [("game", 1), (" ", None), ("bow", 1), (" ", None), ("42", 2), (";", 0)]),
+        ("$game bow 42;", [("game", 1), (" ", None), ("bow", 3), (" ", None), ("42", 2), (";", 0)]),
+        ("$game radar;", [("game", 1), (" ", None), ("radar", 3), (";", 0)]),
+        (
+            "$game custom 99;",
+            [("game", 1), (" ", None), ("custom", 3), (" ", None), ("99", 2), (";", 0)],
+        ),
+        (
+            "$axis FLIP 0 100 50;",
+            [
+                ("axis", 1),
+                (" ", None),
+                ("FLIP", 3),
+                (" ", None),
+                ("0", 2),
+                (" ", None),
+                ("100", 2),
+                (" ", None),
+                ("50", 2),
+                (";", 0),
+            ],
+        ),
+        (
+            "$axis wght -100 +400 700;",
+            [
+                ("axis", 1),
+                (" ", None),
+                ("wght", 3),
+                (" ", None),
+                ("-100", 2),
+                (" ", None),
+                ("+400", 2),
+                (" ", None),
+                ("700", 2),
+                (";", 0),
+            ],
+        ),
+        ("$axis FLIP;", [("axis", 1), (" ", None), ("FLIP", 3), (";", 0)]),
+        ("$play pixel;", [("play", 1), (" ", None), ("pixel", 3), (";", 0)]),
+        ("$play vector;", [("play", 1), (" ", None), ("vector", 3), (";", 0)]),
+        ("$play bad-apple;", [("play", 1), (" ", None), ("bad-apple", 3), (";", 0)]),
+        ("$play naiwa;", [("play", 1), (" ", None), ("naiwa", 3), (";", 0)]),
+        (
+            "$wall 3C42A581a599423c;",
+            [("wall", 1), (" ", None), ("3C42A581a599423c", 2), (";", 0)],
+        ),
+        (
+            "$dma 100 120 0066FFFF7e3c1800;",
+            [
+                ("dma", 1),
+                (" ", None),
+                ("100", 2),
+                (" ", None),
+                ("120", 2),
+                (" ", None),
+                ("0066FFFF7e3c1800", 2),
+                (";", 0),
+            ],
+        ),
+        (
+            "$chr 41 U+0042 u+43 20 4e2D;",
+            [
+                ("chr", 1),
+                (" ", None),
+                ("41", 2),
+                (" ", None),
+                ("U+0042", 2),
+                (" ", None),
+                ("u+43", 2),
+                (" ", None),
+                ("20", 2),
+                (" ", None),
+                ("4e2D", 2),
+                (";", 0),
+            ],
+        ),
+        (
+            "$row 3 .#123..#;",
+            [
+                ("row", 1),
+                (" ", None),
+                ("3", 2),
+                (" ", None),
+                (".", 0),
+                ("#123", 4),
+                ("..", 0),
+                ("#", 4),
+                (";", 0),
+            ],
+        ),
+        (
+            "$map U+2665 H;",
+            [("map", 1), (" ", None), ("U+2665", 2), (" ", None), ("H", 3), (";", 0)],
+        ),
+        (
+            "$map 2665 H;",
+            [("map", 1), (" ", None), ("2665", 2), (" ", None), ("H", 3), (";", 0)],
+        ),
+        (
+            "$liga -> R;",
+            [("liga", 1), (" ", None), ("->", 4), (" ", None), ("R", 3), (";", 0)],
+        ),
+        (
+            "$salt r R;",
+            [("salt", 1), (" ", None), ("r", 4), (" ", None), ("R", 3), (";", 0)],
+        ),
         (
             "$glyph A 183C66667E666600;type A!;show A;",
             [
@@ -99,7 +203,7 @@ def shaped(text: str, machine: Machine) -> list[tuple[str, int]]:
                 (" ", None),
                 ("A", 3),
                 (" ", None),
-                ("183C66667E666600", 4),
+                ("183C66667E666600", 2),
                 (";", 0),
                 ("type", 1),
                 (" ", None),
@@ -475,3 +579,50 @@ def test_unsupported_calc_not_colored(
     for char, glyph in zip(expression, glyphs[6:-1], strict=True):
         if char in "()%":
             assert colors.get(glyph) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("$vga 123abc;", [Color.NUMBER] * 3 + [None] * 3),
+        ("$axis FLIP abc;", [Color.FILENAME] * 4 + [None] + [None] * 3),
+        ("$axis FLIP 12abc;", [Color.FILENAME] * 4 + [None] + [Color.NUMBER] * 2 + [None] * 3),
+        ("$game radar xyz;", [Color.FILENAME] * 5 + [None] + [None] * 3),
+        ("$wall 3C42 1234;", [Color.NUMBER] * 4 + [None] + [None] * 4),
+        ("$glyph A 183C 99;", [Color.FILENAME] + [None] + [Color.NUMBER] * 4 + [None] + [None] * 2),
+        ("$row 4 xyz;", [Color.NUMBER] + [None] + [None] * 3),
+        ("$chr 41 ZZZ;", [Color.NUMBER] * 2 + [None] + [None] * 3),
+        (
+            "$map 2665 H extra;",
+            [Color.NUMBER] * 4 + [None] + [Color.FILENAME] + [None] + [None] * 5,
+        ),
+        ("$liga -> R extra;", [Color.TEXT] * 2 + [None] + [Color.FILENAME] + [None] + [None] * 5),
+        ("$salt r R extra;", [Color.TEXT] + [None] + [Color.FILENAME] + [None] + [None] * 5),
+    ],
+)
+def test_command_argument_isolation(
+    highlighter: tuple[GSUBFont, dict[str, Color]], text: str, expected: list[Color | None]
+) -> None:
+    font, colors = highlighter
+    glyphs, _ = font.shape_text(text)
+    arg_start = text.index(" ") + 1
+    assert [colors.get(g) for g in glyphs[arg_start:-1]] == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "$row 10 .######.;",
+            [Color.NUMBER] * 2 + [None, Color.SEPARATOR] + [Color.TEXT] * 6 + [Color.SEPARATOR],
+        ),
+        ("$glyph A 183C66667e666600;", [Color.FILENAME, None] + [Color.NUMBER] * 16),
+    ],
+)
+def test_row_and_glyph_edge_cases(
+    highlighter: tuple[GSUBFont, dict[str, Color]], text: str, expected: list[Color | None]
+) -> None:
+    font, colors = highlighter
+    glyphs, _ = font.shape_text(text)
+    arg_start = text.index(" ") + 1
+    assert [colors.get(g) for g in glyphs[arg_start:-1]] == expected

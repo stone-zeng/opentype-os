@@ -8,7 +8,7 @@ Python 整数参考模型在 [`model.py`](../src/llm/model.py)，纯 GSUB 编译
 
 1. **Shell 校验**（[`shell/__init__.py`](../src/machine/shell/__init__.py)）：`llm` 命令后面要跟一个空格和 1–35 个可打印 ASCII 字符，作为提示词（`ENC_LEN = 35`）。这个长度由 40 字节的命令 RAM 决定：扣除 4 字节的 `"llm "` 前缀和末尾的 NUL，正好剩下 35 字节。空提示词或超长输入返回 `ERR`。
 2. **写入请求标记**（[`llm.py`](../src/display/llm.py)）：Shell 调用扩展操作码 `\M`（`LanguageModel.begin()`），检查输出缓冲区是否还有位置，然后向输出流写入 `llmRequest` 标记，再原样回显提示词并换行。
-3. **渲染时替换回复**（`LanguageModel.scanout()`）：CPU 调度结束、终端字符形渲染之前，`llmRequest` 转成 `llmStart`，后面的提示词转成 `llmByte*` 基础字符形，并在换行符前插入 `llmEnd`。随后 GSUB 编码器和解码器把这一段请求替换成生成的回复（最多 16 个可打印 ASCII 字符，`MAX_OUTPUT = 16`）；不足 16 格时用 `tty.pad` 补齐，颜色采用终端的 `text` 语义角色。
+3. **渲染时替换回复**（`LanguageModel.scanout()`）：CPU 调度结束、终端字符形渲染之前，`llmRequest` 转成 `llmStart`，后面的提示词转成 `llmByte*` 基础字符形，并在换行符前插入 `llmEnd`。随后 GSUB 编码器和解码器把这一段请求替换成生成的回复（最多 16 个可打印 ASCII 字符，`MAX_OUTPUT = 16`）；不足 16 格时用 `tty.pad` 补齐，回复按 `echo` 等普通终端输出显示。
 
 `LanguageModel.scanout()` 安排在 CPU 执行以及 `bye`/`cls` 清屏之后，所以 `HIST`、`STEP`、`cls`、`bye` 和 `ss01`–`ss05` 调试视图对 `llm` 请求同样有效。
 

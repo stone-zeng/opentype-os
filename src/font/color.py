@@ -103,11 +103,11 @@ def gradient(stops: tuple[str, ...], count: int) -> list[RGBA]:
 PALETTES: list[list[RGBA]] = [
     [
         rgba(c)
-        for c in ("6E7781", "6F42C1", "005CC5", "E36209", "032F62", "22863A", "D73A49", "22863A")
+        for c in ("6E7781", "6F42C1", "005CC5", "E36209", "032F62", "22863A", "D73A49", "6E7781")
     ],
     [
         rgba(c)
-        for c in ("8B949E", "B392F0", "79B8FF", "FFAB70", "9ECBFF", "85E89D", "F97583", "85E89D")
+        for c in ("8B949E", "B392F0", "79B8FF", "FFAB70", "9ECBFF", "85E89D", "F97583", "8B949E")
     ],
 ]
 

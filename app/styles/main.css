@@ -6,16 +6,46 @@
   font-display: swap;
 }
 
-@font-palette-values --cursor-on {
+@font-palette-values --cursor-light-on {
   font-family: 'OpenType OS Color';
   base-palette: light;
-  override-colors: 7 rgba(34, 134, 58, 1);
+  override-colors: 7 rgba(110, 119, 129, 1);
 }
 
-@font-palette-values --cursor-off {
+@font-palette-values --cursor-light-off {
   font-family: 'OpenType OS Color';
   base-palette: light;
-  override-colors: 7 rgba(34, 134, 58, 0);
+  override-colors: 7 rgba(110, 119, 129, 0);
+}
+
+@font-palette-values --cursor-dark-on {
+  font-family: 'OpenType OS Color';
+  base-palette: dark;
+  override-colors: 7 rgba(139, 148, 158, 1);
+}
+
+@font-palette-values --cursor-dark-off {
+  font-family: 'OpenType OS Color';
+  base-palette: dark;
+  override-colors: 7 rgba(139, 148, 158, 0);
+}
+
+#display {
+  font-palette: --cursor-light-on;
+}
+
+#display[data-cursor='off'] {
+  font-palette: --cursor-light-off;
+}
+
+@media (prefers-color-scheme: dark) {
+  #display {
+    font-palette: --cursor-dark-on;
+  }
+
+  #display[data-cursor='off'] {
+    font-palette: --cursor-dark-off;
+  }
 }
 
 @theme inline {
@@ -24,6 +54,7 @@
 
 /* Font layout metrics (unitsPerEm = 1000, so 1000 units = 1em) */
 :root {
+  color-scheme: light dark;
   --vga-gap: 1.2em; /* videoMargin 1200 */
   --vga-row-gap: 2.6em; /* 2 terminal rows gap for ss11 */
   --vga-size: 12.8em; /* 256 × 50 */

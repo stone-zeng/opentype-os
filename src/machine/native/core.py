@@ -153,7 +153,6 @@ class MachineBase:
             "success": Color.SUCCESS,
             "error": Color.ERROR,
             "number": Color.NUMBER,
-            "text": Color.TEXT,
         }
         self.output_characters: dict[OutputRole, set[int]] = defaultdict(set)
         for tag in self.shell.output_roles.values():
@@ -604,9 +603,10 @@ class MachineBase:
             ],
             visible,
         )
-        self.shown_roles["text"] = video.llm.scanout(video.terminal.padding)
+        llm_output = video.llm.scanout(video.terminal.padding)
         video.ocr.scanout()
         output = {v: glyph("dout" + str(k), chr(k) if k else "") for k, v in self.shown.items()}
+        output.update({value: output[self.shown[k]] for k, value in llm_output.items()})
         output[self.missing_char] = self.g("missingGlyph", width=600, internal=False)
         for role, field in self.shown_roles.items():
             for k, value in field.items():

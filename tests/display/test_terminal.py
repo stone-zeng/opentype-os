@@ -97,7 +97,7 @@ def test_prompt_colors(machine: Machine):
         for name, *_ in entries
         if name in {INK + "dollar", INK + "greater"}
     }
-    assert roles == {"dollar": Color.SUCCESS, "greater": Color.SEPARATOR}
+    assert roles == {"dollar": Color.SEPARATOR, "greater": Color.SEPARATOR}
 
 
 def test_startup_and_repeated_clear(machine: Machine):
@@ -296,10 +296,23 @@ def test_cursor_outline_and_color_palettes(machine: Machine):
         # Use a plain non-COLR component layer so Firefox macOS respects dark palettes.
         assert layers[0].name != name and layers[0].name not in all_layers
         assert layers[0].colorID == Color.CURSOR
-    assert color_layers(color_tt)[INK + "dollar"][0].colorID == Color.SUCCESS
+    # Every palette-sensitive terminal ink glyph must use a plain non-COLR layer.
+    ink_colr = {
+        name: layers
+        for name, layers in all_layers.items()
+        if name.startswith(INK) and any(layer.colorID < len(PALETTES[0]) for layer in layers)
+    }
+    assert any(name.endswith(".success") for name in ink_colr)
+    assert any(name.endswith(".error") for name in ink_colr)
+    assert any(name.endswith(".number") for name in ink_colr)
+    for name, layers in ink_colr.items():
+        assert len(layers) == 1
+        assert layers[0].name != name and layers[0].name not in all_layers
+    assert color_layers(color_tt)[INK + "dollar"][0].colorID == Color.SEPARATOR
     palettes = color_tt["CPAL"].palettes
     assert len(palettes) == 2
     for index, expected in enumerate(PALETTES):
+        assert expected[Color.CURSOR] == expected[Color.SEPARATOR]
         r, g, b, a = expected[Color.CURSOR]
         entry = palettes[index][Color.CURSOR]
         assert (entry.red, entry.green, entry.blue, entry.alpha) == (

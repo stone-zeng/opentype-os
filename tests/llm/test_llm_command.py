@@ -6,7 +6,6 @@ import pytest
 from fontTools.ttLib import TTFont
 
 from src import ROOT
-from src.font.color import Color
 from src.llm.model import BigramEncoder, BilinearSubwordDecoder
 from tests.support.fonts import Machine, color_layers, instance, shape_buffer
 from tests.support.terminal import INK, LEADING, PITCH, screen, shape
@@ -20,10 +19,16 @@ def answer() -> Callable[[str], str]:
     return lambda text: decoder.generate(encoder.encode(text))
 
 
-def reply_ink(
-    run: Sequence[tuple[str, int, int, int, int]],
+def plain_dout_ink(
+    run: Sequence[tuple[str, int, int, int, int]], *, row: int | None = None
 ) -> list[tuple[str, int, int, int, int]]:
-    return [item for item in run if item[0].startswith(INK + "dout") and item[0].endswith(".text")]
+    return [
+        item
+        for item in run
+        if item[0].startswith(INK + "dout")
+        and "." not in item[0][len(INK) :]
+        and (row is None or item[2] == row * LEADING)
+    ]
 
 
 @pytest.mark.parametrize("prompt", ["hi", "Hello, World!", "Q", "Q ", "x" * 35])
@@ -32,24 +37,26 @@ def test_reply_placement_advance(machine: Machine, answer: Callable[[str], str],
     program = f"$echo yo;llm {prompt};calc 3 + 4;"
     run = shape(machine, program)
     row = -(3 + (len(f"$ llm {prompt}") > 32))
-    assert reply_ink(run) == [
-        (f"{INK}dout{ord(c)}.text", (i + 2) * PITCH, row * LEADING, 0, 0)
-        for i, c in enumerate(expected)
+    assert plain_dout_ink(run, row=row) == [
+        (f"{INK}dout{ord(c)}", (i + 2) * PITCH, row * LEADING, 0, 0) for i, c in enumerate(expected)
     ]
     assert (INK + "greater", 0, row * LEADING, 0, 0) in run
     assert sum(dx for _, _, _, dx, _ in run) == 32 * PITCH
     compact = shape(machine, program, {"calt": False})
-    reply = [(g, dx) for g, _, _, dx, _ in compact if g.endswith(".text") and g.startswith("dout")]
-    assert reply == [(f"dout{ord(c)}.text", PITCH) for c in expected]
+    advancing = [(g, dx) for g, _, _, dx, _ in compact if dx]
+    seps = [i for i, (g, _) in enumerate(advancing) if g == "separator"]
+    assert len(seps) == 2
+    reply = [item for item in advancing[seps[0] + 1 : seps[1]] if item[0].startswith("dout")]
+    assert reply == [(f"dout{ord(c)}", PITCH) for c in expected]
     assert sum(dx for g, _, _, dx, _ in compact if g == "tty.pad") == (16 - len(expected)) * PITCH
-    advancing = [g for g, _, _, dx, _ in compact if dx]
-    assert advancing[-1] == "dout55.number"
-    assert "dout121" in advancing and "dout111" in advancing
+    names = [g for g, _ in advancing]
+    assert names[-1] == "dout55.number"
+    assert "dout121" in names and "dout111" in names
 
 
 def test_prompt_boundaries_and_isolation(machine: Machine, answer: Callable[[str], str]):
     run = shape(machine, "$  llm  Q;")
-    assert [g for g, *_ in reply_ink(run)] == [f"{INK}dout{ord(c)}.text" for c in answer("Q")]
+    assert [g for g, *_ in plain_dout_ink(run)] == [f"{INK}dout{ord(c)}" for c in answer("Q")]
     for role, text in [("command_", "llm"), ("text_", " Q")]:
         prefix = INK + role
         assert [g for g, *_ in run if g.startswith(prefix)] == [prefix + str(ord(c)) for c in text]
@@ -68,16 +75,20 @@ def test_prompt_boundaries_and_isolation(machine: Machine, answer: Callable[[str
 def test_replay_suppression_requests(machine: Machine, answer: Callable[[str], str]):
     first, second = "a", "Q"
     program = f"$llm {first};llm {second};"
-    first_glyphs = [f"{INK}dout{ord(c)}.text" for c in answer(first)]
-    both = first_glyphs + [f"{INK}dout{ord(c)}.text" for c in answer(second)]
-    assert [g for g, *_ in reply_ink(shape(machine, program))] == both
-    assert [g for g, *_ in reply_ink(shape(instance(machine, HIST=1), program))] == first_glyphs
+    first_glyphs = [f"{INK}dout{ord(c)}" for c in answer(first)]
+    both = first_glyphs + [f"{INK}dout{ord(c)}" for c in answer(second)]
+    assert [g for g, *_ in plain_dout_ink(shape(machine, program))] == both
+    assert [g for g, *_ in plain_dout_ink(shape(instance(machine, HIST=1), program))] == (
+        first_glyphs
+    )
     stepped = f"$llm {first};write p +H;run p;llm {second};"
-    assert [g for g, *_ in reply_ink(shape(instance(machine, STEP=0), stepped))] == first_glyphs
-    assert not reply_ink(shape(machine, program, {"ss01": True}))
-    assert not reply_ink(shape(machine, program + "bye;"))
+    assert [g for g, *_ in plain_dout_ink(shape(instance(machine, STEP=0), stepped))] == (
+        first_glyphs
+    )
+    assert not plain_dout_ink(shape(machine, program, {"ss01": True}))
+    assert not plain_dout_ink(shape(machine, program + "bye;"))
     assert screen(machine, program + "cls;pwd;")[0] == ["$ pwd", "> /", "$"]
-    assert [g for g, *_ in reply_ink(shape(machine, program + "exit;llm x;"))] == both
+    assert [g for g, *_ in plain_dout_ink(shape(machine, program + "exit;llm x;"))] == both
 
 
 @pytest.mark.parametrize(
@@ -92,26 +103,26 @@ def test_many_requests_without_padding(
     assert [line for line in lines if line.startswith("> ")] == ["> " + answer(prompt)] * 12
     assert sum(dx for _, _, _, dx, _ in shape(machine, full)) == 32 * PITCH
     compact = shape(machine, full, {"calt": False})
-    assert [g for g, *_ in compact if g.startswith("dout") and g.endswith(".text")] == [
-        f"dout{ord(c)}.text" for _ in range(13) for c in answer(prompt)
+    assert [g for g, *_ in compact if g.startswith("dout") and "." not in g] == [
+        f"dout{ord(c)}" for _ in range(13) for c in answer(prompt)
     ]
 
 
-def test_reply_colors(fonts: tuple[TTFont, TTFont]):
+def test_reply_uses_plain_foreground_like_echo(
+    machine: Machine, fonts: tuple[TTFont, TTFont], answer: Callable[[str], str]
+):
     mono, color = fonts
     layers = color_layers(color)
-    glyphs = {
-        name for name in mono.getGlyphOrder() if name.startswith("dout") and name.endswith(".text")
-    }
-    assert glyphs
-    for name in glyphs:
-        for glyph in (name, INK + name):
-            assert [(layer.name, layer.colorID) for layer in layers[glyph]] == [(glyph, Color.TEXT)]
-            original = glyph.removesuffix(".text")
-            assert original not in layers
-            assert mono["glyf"][glyph].compile(mono["glyf"]) == mono["glyf"][original].compile(
-                mono["glyf"]
-            )
+    assert not any(
+        name.startswith("dout") and name.endswith(".text") for name in mono.getGlyphOrder()
+    )
+    reply = answer("Q")
+    run = shape(machine, "$llm Q;")
+    glyphs = [g for g, *_ in plain_dout_ink(run)]
+    assert glyphs == [f"{INK}dout{ord(c)}" for c in reply]
+    for g in glyphs:
+        assert g not in layers
+        assert g.removeprefix(INK) not in layers
 
 
 def test_reply_clusters(machine: Machine, answer: Callable[[str], str]):
@@ -123,8 +134,8 @@ def test_reply_clusters(machine: Machine, answer: Callable[[str], str]):
             replies = [
                 info
                 for info in buf.glyph_infos
-                if tt.getGlyphName(info.codepoint).endswith(".text")
-                and "dout" in tt.getGlyphName(info.codepoint)
+                if "dout" in tt.getGlyphName(info.codepoint)
+                and "." not in tt.getGlyphName(info.codepoint).removeprefix(INK)
             ]
             assert len(replies) == len(answer("a")) + len(answer("Q"))
             assert {info.cluster for info in replies} == {len(program) - 1}

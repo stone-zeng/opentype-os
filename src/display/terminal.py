@@ -153,7 +153,7 @@ class Terminal:
         hidden, slot = self.cpu.g("tty.hidden"), self.cpu.g("tty.slot")
         dollar = self.cpu.g("dollar", self.cpu.PROMPT, ADVANCE, internal=False)
         greater = self.cpu.g("greater", ">", ADVANCE, internal=False)
-        self.cpu.input_colors[dollar] = Color.SUCCESS
+        self.cpu.input_colors[dollar] = Color.SEPARATOR
         self.cpu.input_colors[greater] = Color.SEPARATOR
         # On power-off, keep the raw typed input wrapped at 32 (or 48) columns in calt
         # while leaving calt-off single-line text untouched.
