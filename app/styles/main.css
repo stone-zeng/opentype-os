@@ -13,12 +13,6 @@
   }
 }
 
-@font-face {
-  font-family: 'OpenType OS Color';
-  src: url('/opentype-os-colr.woff2') format('woff2');
-  font-display: swap;
-}
-
 @font-palette-values --cursor-light-on {
   font-family: 'OpenType OS Color';
   base-palette: light;

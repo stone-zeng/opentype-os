@@ -77,11 +77,10 @@ class Terminal:
         self.vga_active = next(alloc)
 
     def install_outlines(self, outlines: dict[str, Glyph]) -> None:
-        """Install the CMD-style underline cursor marks cleanly below descenders."""
-        for name, dx in ((self.cursor, 0), (self.cursor_after, ADVANCE)):
-            pen = TTGlyphPen(None)
-            rectangle(pen, 40 + dx, -325, 560 + dx, -165)
-            outlines[name] = pen.glyph()
+        """Both cursor positions share one underline. GPOS selects the column."""
+        pen = TTGlyphPen(None)
+        rectangle(pen, 40, -325, 560, -165)
+        outlines[self.cursor] = outlines[self.cursor_after] = pen.glyph()
 
     def ink(self, original: str) -> str:
         """Allocate a zero-advance mark sharing the original glyph's outline."""
@@ -311,19 +310,25 @@ class Terminal:
         drop_caret = self.drop_hidden = self.cpu.multi(
             {g: [] for g in (caret, *self.retire)}, tag=None
         )
-        mark_slot = self.cpu.multi({slot: [slot, self.cursor]}, tag=None)
-        cursor_after = self.cpu.const(caret, self.cursor_after)
+        # Firefox can discard a lone U+034F cluster before ';'. Expand the
+        # target itself so the underline shares its cluster, even when a
+        # trailing semicolon has no slot of its own.
+        targets = {slot: [slot, self.cursor], self.semi: [self.semi, self.cursor_after]}
+        mark_target = self.cpu.multi(targets, tag=None)
+        end_cursor = self.cpu.const(caret, self.cursor_after)
         empty_cursor = self.cpu.multi({caret: [slot, self.cursor]}, tag=None)
         self.cpu.a.add(
             [
                 self.cpu.chain(
-                    [caret, slot], [(1, mark_slot), (0, drop_caret)], back=[[*cursor_starts, slot]]
+                    [caret, targets],
+                    [(1, mark_target), (0, drop_caret)],
+                    back=[[*cursor_starts, slot]],
                 ),
-                self.cpu.a.rule(caret, cursor_after, back=[slot], ahead=[cursor_ends]),
+                self.cpu.a.rule(caret, end_cursor, back=[slot], ahead=[cursor_ends]),
                 self.cpu.a.rule(caret, empty_cursor, back=[starts], ahead=[cursor_ends]),
                 self.cpu.a.rule(caret, drop_caret),
             ],
-            self.cpu.vis(caret, slot, cursor_starts, cursor_ends),
+            self.cpu.vis(caret, targets.keys(), cursor_starts, cursor_ends),
             tag="calt",
         )
 
@@ -668,10 +673,8 @@ class Terminal:
         # down to y = -45,300 stay within signed 16-bit OpenType coordinates.
         bias = 16000
         origin = buildAnchor(0, bias)
-        marks = dict.fromkeys(
-            (*self.inks.values(), self.cursor, self.cursor_after, self.semi_empty), (0, origin)
-        )
-        marks[self.semi] = (0, buildAnchor(-ADVANCE, bias))
+        marks = dict.fromkeys((*self.inks.values(), self.cursor, self.semi_empty), (0, origin))
+        marks[self.semi] = marks[self.cursor_after] = (0, buildAnchor(-ADVANCE, bias))
         bases = {
             glyph: {0: buildAnchor(column * ADVANCE, bias - row * LEADING)}
             for (row, column), glyph in self.cells.items()

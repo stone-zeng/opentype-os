@@ -151,6 +151,14 @@ export function TerminalApp() {
     notifyGuide = false,
   ) => {
     const resolved = layout()
+    const resolvedManual = (fallback: FeaturesState['manual']) =>
+      resolved
+        ? {
+            topGraphics: resolved.topGraphics,
+            compactRows: resolved.compactRows,
+            wideCols: resolved.wideCols,
+          }
+        : fallback
     setFeatures((prev) => {
       switch (feature) {
         case 'calt':
@@ -160,16 +168,8 @@ export function TerminalApp() {
           return { ...prev, debugView: (value === '' ? null : value) as DebugView }
         case 'layoutMode': {
           if (value !== 'auto' && value !== 'manual') return prev
-          if (value === 'manual' && prev.layoutMode === 'auto' && resolved) {
-            return {
-              ...prev,
-              layoutMode: 'manual',
-              manual: {
-                topGraphics: resolved.topGraphics,
-                compactRows: resolved.compactRows,
-                wideCols: resolved.wideCols,
-              },
-            }
+          if (value === 'manual' && prev.layoutMode === 'auto') {
+            return { ...prev, layoutMode: 'manual', manual: resolvedManual(prev.manual) }
           }
           return { ...prev, layoutMode: value }
         }
@@ -177,14 +177,7 @@ export function TerminalApp() {
         case 'compactRows':
         case 'wideCols': {
           if (typeof value !== 'boolean') return prev
-          const baseManual =
-            prev.layoutMode === 'auto' && resolved
-              ? {
-                  topGraphics: resolved.topGraphics,
-                  compactRows: resolved.compactRows,
-                  wideCols: resolved.wideCols,
-                }
-              : prev.manual
+          const baseManual = prev.layoutMode === 'auto' ? resolvedManual(prev.manual) : prev.manual
           return {
             ...prev,
             layoutMode: 'manual',
@@ -402,6 +395,8 @@ export function TerminalApp() {
     const reset = resetAllControls()
     setAxes(reset.axes)
     setFeatures(reset.features)
+    guideRunner.handleUserEvent({ kind: 'axis', axis: 'HIST', value: reset.axes.HIST })
+    guideRunner.handleUserEvent({ kind: 'axis', axis: 'STEP', value: reset.axes.STEP })
   }
 
   const videoSpec = createMemo(() => detectVideoSpec(text()))

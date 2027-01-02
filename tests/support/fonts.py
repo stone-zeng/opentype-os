@@ -144,8 +144,16 @@ def color_layers(tt: TTFont) -> Mapping[str, Sequence[ColorLayer]]:
     return colr.ColorLayers if colr.version == 0 else colr._decompileColorLayersV0(colr.table)
 
 
-def shape_buffer(font: HBFont, text: str, features: Mapping[str, bool] | None = None) -> HBBuffer:
+def shape_buffer(
+    font: HBFont,
+    text: str,
+    features: Mapping[str, bool] | None = None,
+    *,
+    character_clusters: bool = False,
+) -> HBBuffer:
     buffer = HBBuffer()
+    if character_clusters:
+        buffer._buffer.cluster_level = hb.BufferClusterLevel.MONOTONE_CHARACTERS
     buffer.add_str(text)
     buffer.guess_segment_properties()
     hb_shape(font, buffer, features)

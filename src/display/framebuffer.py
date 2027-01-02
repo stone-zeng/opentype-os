@@ -953,8 +953,9 @@ class Framebuffer:
                     else component_name(char)
                 )
                 self.palette_layers[ink] = [(plain, role)]
+        underline = component(self.terminal.cursor)
         for cursor in (self.terminal.cursor, self.terminal.cursor_after):
-            self.palette_layers[cursor] = [(component(cursor), color.Color.CURSOR)]
+            self.palette_layers[cursor] = [(underline, color.Color.CURSOR)]
         for semi in (self.terminal.semi, self.terminal.semi_empty):
             self.palette_layers[semi] = [(component_name(";"), color.Color.SEPARATOR)]
 

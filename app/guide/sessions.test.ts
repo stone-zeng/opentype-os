@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_AXES, DEFAULT_FEATURES, cloneAxes, cloneFeatures } from '../data/controls'
-import { getNextUncompletedChapter } from './chapters'
 import {
   COMPLETED_CHAPTERS_STORAGE_KEY,
   INTRO_SEEN_STORAGE_KEY,
@@ -137,13 +136,5 @@ describe('createSessionManager', () => {
     expect(manager.getActiveId()).toBe('personal')
     manager.saveActive(createDefaultSnapshot('$hi'))
     expect(manager.restorePersonal().text).toBe('$hi')
-  })
-})
-
-describe('getNextUncompletedChapter', () => {
-  it('returns the first uncompleted chapter or null when all are done', () => {
-    expect(getNextUncompletedChapter([])?.id).toBe('ch01')
-    expect(getNextUncompletedChapter(['ch01'])?.id).toBe('ch02')
-    expect(getNextUncompletedChapter(['ch01', 'ch02'])).toBeNull()
   })
 })

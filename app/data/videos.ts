@@ -1,5 +1,5 @@
 export const VIDEO_FPS = 10
-export const VIDEO_TICK_MS = 100
+export const VIDEO_TICK_MS = 1000 / VIDEO_FPS
 export const VIDEO_SPEEDS = [1, 2] as const
 
 export type VideoSpeed = (typeof VIDEO_SPEEDS)[number]

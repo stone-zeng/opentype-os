@@ -129,15 +129,6 @@ export function AdjustmentsHorizontalIcon(props: IconProps) {
   )
 }
 
-export function XIcon(props: IconProps) {
-  return (
-    <TablerIcon class={props.class}>
-      <path d="M18 6l-12 12" />
-      <path d="M6 6l12 12" />
-    </TablerIcon>
-  )
-}
-
 export function RefreshIcon(props: IconProps) {
   return (
     <TablerIcon class={props.class}>

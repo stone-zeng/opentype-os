@@ -1,7 +1,16 @@
 ---
+import { hash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { TerminalApp } from '../components/terminal/TerminalApp'
 import { THEME_STORAGE_KEY } from '../terminal/theme'
 import '../styles/main.css'
+
+// Public files keep their names across builds. Refresh the face when its layout tables change.
+const fontPath = '/opentype-os-colr.woff2'
+const fontFile = `public${fontPath}`
+const fontUrl = existsSync(fontFile)
+  ? `${fontPath}?v=${hash('sha256', readFileSync(fontFile)).slice(0, 12)}`
+  : fontPath
 ---
 
 <!doctype html>
@@ -12,6 +21,14 @@ import '../styles/main.css'
     <meta name="color-scheme" content="light dark" />
     <meta name="generator" content={Astro.generator} />
     <title>OpenType OS</title>
+    <style
+      is:inline
+      set:html={`@font-face {
+        font-family: 'OpenType OS Color';
+        src: url('${fontUrl}') format('woff2');
+        font-display: swap;
+      }`}
+    />
     <script is:inline define:vars={{ themeStorageKey: THEME_STORAGE_KEY }}>
       try {
         const theme = localStorage.getItem(themeStorageKey)

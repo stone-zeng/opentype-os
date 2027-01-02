@@ -9,6 +9,53 @@ interface CursorPadProps {
   onChange: (x: number, y: number) => void
 }
 
+function AxisSliderRow(props: {
+  axis: 'CURX' | 'CURY'
+  value: number
+  onChange: (value: number) => void
+}) {
+  const meta = AXIS_META[props.axis]
+  const id = `axis-${props.axis.toLowerCase()}`
+  return (
+    <div class="flex items-center gap-1 sm:gap-2">
+      <label for={id} title={meta.label} class="text-fg shrink-0">
+        {meta.tag} <span class="text-accent inline-block w-[3ch] text-right">{props.value}</span>
+      </label>
+      <button
+        type="button"
+        class="bar-button"
+        disabled={props.value === meta.min}
+        onClick={() => props.onChange(clampAxisValue(props.axis, props.value - 1))}
+        aria-label={`Decrease ${meta.label.toLowerCase()}`}
+      >
+        <MinusIcon class="size-3.5" />
+      </button>
+      <input
+        id={id}
+        type="range"
+        min={meta.min}
+        max={meta.max}
+        step={meta.step}
+        value={props.value}
+        aria-label={`${meta.label} (${meta.tag})`}
+        onInput={(event) =>
+          props.onChange(clampAxisValue(props.axis, event.currentTarget.valueAsNumber))
+        }
+        class="bar-range h-7 w-0 min-w-0 flex-1 cursor-pointer rounded-sm focus-visible:outline-1"
+      />
+      <button
+        type="button"
+        class="bar-button"
+        disabled={props.value === meta.max}
+        onClick={() => props.onChange(clampAxisValue(props.axis, props.value + 1))}
+        aria-label={`Increase ${meta.label.toLowerCase()}`}
+      >
+        <PlusIcon class="size-3.5" />
+      </button>
+    </div>
+  )
+}
+
 export function CursorPad(props: CursorPadProps) {
   const curX = AXIS_META.CURX
   const curY = AXIS_META.CURY
@@ -138,79 +185,8 @@ export function CursorPad(props: CursorPadProps) {
       </div>
 
       <div class="flex min-w-0 flex-1 flex-col gap-1">
-        <div class="flex items-center gap-1 sm:gap-2">
-          <label for="axis-curx" title="Cursor X" class="text-fg shrink-0">
-            CURX <span class="text-accent inline-block w-[3ch] text-right">{props.x}</span>
-          </label>
-          <button
-            type="button"
-            class="bar-button"
-            disabled={props.x === curX.min}
-            onClick={() => props.onChange(clampAxisValue('CURX', props.x - 1), props.y)}
-            aria-label="Decrease cursor X"
-          >
-            <MinusIcon class="size-3.5" />
-          </button>
-          <input
-            id="axis-curx"
-            type="range"
-            min={curX.min}
-            max={curX.max}
-            step={curX.step}
-            value={props.x}
-            aria-label="Cursor X (CURX)"
-            onInput={(event) =>
-              props.onChange(clampAxisValue('CURX', event.currentTarget.valueAsNumber), props.y)
-            }
-            class="bar-range h-7 w-0 min-w-0 flex-1 cursor-pointer rounded-sm focus-visible:outline-1"
-          />
-          <button
-            type="button"
-            class="bar-button"
-            disabled={props.x === curX.max}
-            onClick={() => props.onChange(clampAxisValue('CURX', props.x + 1), props.y)}
-            aria-label="Increase cursor X"
-          >
-            <PlusIcon class="size-3.5" />
-          </button>
-        </div>
-
-        <div class="flex items-center gap-1 sm:gap-2">
-          <label for="axis-cury" title="Cursor Y" class="text-fg shrink-0">
-            CURY <span class="text-accent inline-block w-[3ch] text-right">{props.y}</span>
-          </label>
-          <button
-            type="button"
-            class="bar-button"
-            disabled={props.y === curY.min}
-            onClick={() => props.onChange(props.x, clampAxisValue('CURY', props.y - 1))}
-            aria-label="Decrease cursor Y"
-          >
-            <MinusIcon class="size-3.5" />
-          </button>
-          <input
-            id="axis-cury"
-            type="range"
-            min={curY.min}
-            max={curY.max}
-            step={curY.step}
-            value={props.y}
-            aria-label="Cursor Y (CURY)"
-            onInput={(event) =>
-              props.onChange(props.x, clampAxisValue('CURY', event.currentTarget.valueAsNumber))
-            }
-            class="bar-range h-7 w-0 min-w-0 flex-1 cursor-pointer rounded-sm focus-visible:outline-1"
-          />
-          <button
-            type="button"
-            class="bar-button"
-            disabled={props.y === curY.max}
-            onClick={() => props.onChange(props.x, clampAxisValue('CURY', props.y + 1))}
-            aria-label="Increase cursor Y"
-          >
-            <PlusIcon class="size-3.5" />
-          </button>
-        </div>
+        <AxisSliderRow axis="CURX" value={props.x} onChange={(x) => props.onChange(x, props.y)} />
+        <AxisSliderRow axis="CURY" value={props.y} onChange={(y) => props.onChange(props.x, y)} />
       </div>
     </div>
   )

@@ -46,7 +46,3 @@ export function getNextChapterId(id: string): string | null {
   if (index === -1 || index + 1 >= GUIDE_CHAPTERS.length) return null
   return GUIDE_CHAPTERS[index + 1].id
 }
-
-export function getNextUncompletedChapter(completedIds: readonly string[]): GuideChapter | null {
-  return GUIDE_CHAPTERS.find((chapter) => !completedIds.includes(chapter.id)) ?? null
-}

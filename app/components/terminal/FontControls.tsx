@@ -11,11 +11,7 @@ import {
   type FeaturesState,
 } from '../../data/controls'
 import type { VideoSpec, VideoSpeed } from '../../data/videos'
-import {
-  hasNonDefaultControls,
-  hasReplayConflictForVideo,
-  isGroupModified,
-} from '../../terminal/controls'
+import { hasReplayConflictForVideo, isGroupModified } from '../../terminal/controls'
 import type { ResolvedLayout } from '../../terminal/layout'
 import {
   MinusIcon,
@@ -51,6 +47,67 @@ interface FontControlsProps {
   onResetAll: () => void
 }
 
+function ReplayAxisRow(props: {
+  axis: 'HIST' | 'STEP'
+  value: number
+  readout: string
+  hasBye: boolean
+  byeMessage: string
+  prevTitle: string
+  nextTitle: string
+  onChange: (value: number) => void
+}) {
+  const meta = AXIS_META[props.axis]
+  const id = `axis-${props.axis.toLowerCase()}`
+  const labelLower = meta.label.toLowerCase()
+
+  return (
+    <div class="flex w-full items-center gap-1 sm:gap-2">
+      <label for={id} title={meta.label} class="text-fg shrink-0">
+        {meta.tag} <span class="text-accent inline-block w-[2ch] text-right">{props.value}</span>
+      </label>
+      <Show
+        when={!props.hasBye}
+        fallback={<span class="text-fg-secondary flex-1 text-center">{props.byeMessage}</span>}
+      >
+        <span class="text-fg-muted hidden w-[6ch] sm:inline">{props.readout}</span>
+        <button
+          type="button"
+          class="bar-button"
+          disabled={props.value === meta.min}
+          onClick={() => props.onChange(props.value - 1)}
+          aria-label={`Decrease ${labelLower}`}
+          title={props.prevTitle}
+        >
+          <MinusIcon class="size-3.5" />
+        </button>
+        <input
+          id={id}
+          type="range"
+          min={meta.min}
+          max={meta.max}
+          step={meta.step}
+          value={props.value}
+          aria-label={`${meta.label} (${meta.tag})`}
+          aria-valuetext={`${props.value} · ${props.readout}`}
+          onInput={(event) => props.onChange(event.currentTarget.valueAsNumber)}
+          class="bar-range h-7 w-0 min-w-0 flex-1 cursor-pointer rounded-sm focus-visible:outline-1"
+        />
+        <button
+          type="button"
+          class="bar-button"
+          disabled={props.value === meta.max}
+          onClick={() => props.onChange(props.value + 1)}
+          aria-label={`Increase ${labelLower}`}
+          title={props.nextTitle}
+        >
+          <PlusIcon class="size-3.5" />
+        </button>
+      </Show>
+    </div>
+  )
+}
+
 export function FontControls(props: FontControlsProps) {
   const hist = AXIS_META.HIST
   const step = AXIS_META.STEP
@@ -71,7 +128,8 @@ export function FontControls(props: FontControlsProps) {
   const groupModified = (group: ControlGroupId) =>
     isGroupModified(group, props.axes, props.features)
 
-  const anyModified = () => hasNonDefaultControls(props.axes, props.features)
+  const otherGroupModified = () =>
+    CONTROL_GROUPS.some((group) => group.id !== props.activeGroup && groupModified(group.id))
 
   const layoutIgnoredReason = () => {
     if (!props.features.calt) return 'Ignored in single-line mode'
@@ -125,7 +183,7 @@ export function FontControls(props: FontControlsProps) {
             <RefreshIcon class="size-3.5" />
             <span class="hidden sm:inline">Reset</span>
           </button>
-          <Show when={anyModified()}>
+          <Show when={otherGroupModified()}>
             <button
               type="button"
               class="bar-button text-fg-muted"
@@ -140,51 +198,16 @@ export function FontControls(props: FontControlsProps) {
       </div>
 
       <Show when={props.activeGroup === 'playback'}>
-        <div class="flex w-full items-center gap-1 sm:gap-2">
-          <label for="axis-hist" title="History" class="text-fg shrink-0">
-            HIST <span class="text-accent inline-block w-[2ch] text-right">{props.axes.HIST}</span>
-          </label>
-          <Show
-            when={!props.hasBye}
-            fallback={
-              <span class="text-fg-secondary flex-1 text-center">Remove bye; to use replay.</span>
-            }
-          >
-            <span class="text-fg-muted hidden w-[6ch] sm:inline">{histReadout()}</span>
-            <button
-              type="button"
-              class="bar-button"
-              disabled={props.axes.HIST === hist.min}
-              onClick={() => props.onSetAxis('HIST', props.axes.HIST - 1)}
-              aria-label="Decrease history"
-              title="Previous history position"
-            >
-              <MinusIcon class="size-3.5" />
-            </button>
-            <input
-              id="axis-hist"
-              type="range"
-              min={hist.min}
-              max={hist.max}
-              step={hist.step}
-              value={props.axes.HIST}
-              aria-label="History (HIST)"
-              aria-valuetext={`${props.axes.HIST} · ${histReadout()}`}
-              onInput={(event) => props.onSetAxis('HIST', event.currentTarget.valueAsNumber)}
-              class="bar-range h-7 w-0 min-w-0 flex-1 cursor-pointer rounded-sm focus-visible:outline-1"
-            />
-            <button
-              type="button"
-              class="bar-button"
-              disabled={props.axes.HIST === hist.max}
-              onClick={() => props.onSetAxis('HIST', props.axes.HIST + 1)}
-              aria-label="Increase history"
-              title="Next history position"
-            >
-              <PlusIcon class="size-3.5" />
-            </button>
-          </Show>
-        </div>
+        <ReplayAxisRow
+          axis="HIST"
+          value={props.axes.HIST}
+          readout={histReadout()}
+          hasBye={props.hasBye}
+          byeMessage="Remove bye; to use replay."
+          prevTitle="Previous history position"
+          nextTitle="Next history position"
+          onChange={(value) => props.onSetAxis('HIST', value)}
+        />
       </Show>
 
       <Show when={props.activeGroup === 'debugger'}>
@@ -219,52 +242,16 @@ export function FontControls(props: FontControlsProps) {
             </For>
           </div>
 
-          <div class="flex w-full items-center gap-1 sm:gap-2">
-            <label for="axis-step" title="Step" class="text-fg shrink-0">
-              STEP{' '}
-              <span class="text-accent inline-block w-[2ch] text-right">{props.axes.STEP}</span>
-            </label>
-            <Show
-              when={!props.hasBye}
-              fallback={
-                <span class="text-fg-secondary flex-1 text-center">Remove bye; to use step.</span>
-              }
-            >
-              <span class="text-fg-muted hidden w-[5ch] sm:inline">{stepReadout()}</span>
-              <button
-                type="button"
-                class="bar-button"
-                disabled={props.axes.STEP === step.min}
-                onClick={() => props.onSetAxis('STEP', props.axes.STEP - 1)}
-                aria-label="Decrease step"
-                title="Previous bytecode fetch"
-              >
-                <MinusIcon class="size-3.5" />
-              </button>
-              <input
-                id="axis-step"
-                type="range"
-                min={step.min}
-                max={step.max}
-                step={step.step}
-                value={props.axes.STEP}
-                aria-label="Step (STEP)"
-                aria-valuetext={`${props.axes.STEP} · ${stepReadout()}`}
-                onInput={(event) => props.onSetAxis('STEP', event.currentTarget.valueAsNumber)}
-                class="bar-range h-7 w-0 min-w-0 flex-1 cursor-pointer rounded-sm focus-visible:outline-1"
-              />
-              <button
-                type="button"
-                class="bar-button"
-                disabled={props.axes.STEP === step.max}
-                onClick={() => props.onSetAxis('STEP', props.axes.STEP + 1)}
-                aria-label="Increase step"
-                title="Next bytecode fetch"
-              >
-                <PlusIcon class="size-3.5" />
-              </button>
-            </Show>
-          </div>
+          <ReplayAxisRow
+            axis="STEP"
+            value={props.axes.STEP}
+            readout={stepReadout()}
+            hasBye={props.hasBye}
+            byeMessage="Remove bye; to use step."
+            prevTitle="Previous bytecode fetch"
+            nextTitle="Next bytecode fetch"
+            onChange={(value) => props.onSetAxis('STEP', value)}
+          />
         </div>
       </Show>
 
@@ -276,9 +263,7 @@ export function FontControls(props: FontControlsProps) {
         <div class="flex w-full flex-col gap-1.5">
           <Show when={hasReplayConflictForVideo(props.axes)}>
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-warn text-2xs">
-                HIST / STEP is paused away from defaults and may hide video frames.
-              </span>
+              <span class="text-warn text-2xs">Reset HIST/STEP to play video.</span>
               <button
                 type="button"
                 class="bar-button text-accent"

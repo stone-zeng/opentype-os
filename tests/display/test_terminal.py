@@ -1,7 +1,7 @@
 """Check virtual terminal positions with a real OpenType shaper."""
 
 from src.font.color import PALETTES, Color
-from tests.support.fonts import Machine, color_layers
+from tests.support.fonts import Machine, color_layers, shape_buffer
 from tests.support.terminal import INK, LEADING, PITCH, replay, screen, shape
 from tests.support.terminal import A as BITMAP_A
 
@@ -19,14 +19,10 @@ def cursors(
     for name, x, y, advance, y_advance in shape(machine, text, features):
         if not allow_caret:
             assert name != "tty.caret"
-        if name == "tty.cursor":
+        if name in ("tty.cursor", "tty.cursor_after"):
             assert advance == y_advance == 0
             assert x % PITCH == (y - y_offset) % LEADING == 0
             result.append((-(y - y_offset) // LEADING, x // PITCH))
-        elif name == "tty.cursor_after":
-            assert advance == y_advance == 0
-            assert x % PITCH == (y - y_offset) % LEADING == 0
-            result.append((-(y - y_offset) // LEADING, x // PITCH + 1))
     return result
 
 
@@ -286,11 +282,11 @@ def test_layer1_live_end_cursor(machine: Machine):
 def test_cursor_outline_and_color_palettes(machine: Machine):
     tt, color_tt, _, _ = machine
     glyf = tt["glyf"]
-    for name, dx in (("tty.cursor", 0), ("tty.cursor_after", PITCH)):
+    all_layers = color_layers(color_tt)
+    for name in ("tty.cursor", "tty.cursor_after"):
         glyph = glyf[name]
-        assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == (40 + dx, -325, 560 + dx, -165)
+        assert (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax) == (40, -325, 560, -165)
         assert tt["hmtx"][name][0] == 0
-        all_layers = color_layers(color_tt)
         layers = all_layers[name]
         assert len(layers) == 1
         # Use a plain non-COLR component layer so Firefox macOS respects dark palettes.
@@ -544,6 +540,31 @@ def semicolons(
             assert x % PITCH == (y - y_offset) % LEADING == 0
             result.append((-(y - y_offset) // LEADING, x // PITCH))
     return result
+
+
+def test_cursor_shares_semicolon_cluster_and_position(machine: Machine):
+    """Firefox can skip a cursor isolated on the default-ignorable U+034F."""
+    _, tt, _, font = machine
+    for text in (
+        "$\u034f;",
+        "$d\u034f;",
+        "$echo hi\u034f;pwd;",
+        "$echo hi;\u034f;pwd;",
+        "$echo hi;pwd\u034f;",
+        "$echo " + "x" * 41 + "\u034f;",
+    ):
+        target = text.index("\u034f;") + 1
+        buf = shape_buffer(font, text, {"ss13": True}, character_clusters=True)
+        underlines = []
+        markers = []
+        for info, pos in zip(buf.glyph_infos, buf.glyph_positions, strict=True):
+            name = tt.getGlyphName(info.codepoint)
+            if name in ("tty.cursor", "tty.cursor_after"):
+                underlines.append((info.cluster, pos))
+            if name in ("tty.semi", "tty.semi_empty") and info.cluster == target:
+                markers.append((info.cluster, pos))
+        assert len(markers) == 1, text
+        assert underlines == markers, text
 
 
 def test_semicolon_end_markers(machine: Machine):
