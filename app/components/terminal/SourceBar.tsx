@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onSettled, Show } from 'solid-js'
+import { createEffect, createSignal, onSettled, Show, untrack } from 'solid-js'
 import { clampSelection, type SelectionRange } from '../../terminal/edit'
 import { CheckIcon, CopyIcon, CornerDownLeftIcon } from '../icons'
 import {
@@ -18,40 +18,16 @@ interface SourceBarProps {
   open: boolean
   text: string
   selection: SelectionRange
-  hasNonAscii: boolean
+  onClose: () => void
+  onCompositionStart: () => void
   onChange: (value: string, selection: SelectionRange) => void
   onSelectionChange: (selection: SelectionRange) => void
   onFocusChange: (focused: boolean) => void
   onReady?: (handle: SourceBarHandle | undefined) => void
 }
 
-async function copyToClipboard(value: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(value)
-      return true
-    }
-  } catch {
-    // Fall back to legacy execCommand below.
-  }
-  try {
-    const temp = document.createElement('textarea')
-    temp.value = value
-    temp.setAttribute('readonly', '')
-    temp.style.position = 'fixed'
-    temp.style.opacity = '0'
-    document.body.append(temp)
-    temp.select()
-    const ok = document.execCommand('copy')
-    temp.remove()
-    return ok
-  } catch {
-    return false
-  }
-}
-
 export function SourceBar(props: SourceBarProps) {
-  const [copied, setCopied] = createSignal(false)
+  const [copyStatus, setCopyStatus] = createSignal<'idle' | 'copied' | 'error'>('idle')
 
   let inputEl!: HTMLInputElement
   let preferredCol: number | null = null
@@ -86,13 +62,16 @@ export function SourceBar(props: SourceBarProps) {
     })
   }
 
-  const handleCopy = () => {
-    void copyToClipboard(props.text).then((ok) => {
-      if (!ok) return
-      clearTimeout(copyTimer)
-      setCopied(true)
-      copyTimer = window.setTimeout(() => setCopied(false), COPIED_RESET_MS)
-    })
+  const handleCopy = async () => {
+    inputEl.focus({ preventScroll: true })
+    clearTimeout(copyTimer)
+    try {
+      await navigator.clipboard.writeText(inputEl.value)
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('error')
+    }
+    copyTimer = window.setTimeout(() => setCopyStatus('idle'), COPIED_RESET_MS)
   }
 
   const handle: SourceBarHandle = {
@@ -106,14 +85,12 @@ export function SourceBar(props: SourceBarProps) {
   }
 
   createEffect(
-    () => ({ open: props.open, text: props.text, selection: props.selection }),
-    ({ open, text, selection }, prev) => {
-      if (!open || prev?.open) return
-      if (inputEl.value !== text) inputEl.value = text
-      const range = clampSelection(inputEl.value, selection.start, selection.end)
+    () => props.open,
+    (open) => {
+      if (!open) return
+      const range = untrack(() => props.selection)
       inputEl.focus({ preventScroll: true })
       inputEl.setSelectionRange(range.start, range.end)
-      props.onFocusChange(true)
     },
   )
 
@@ -140,64 +117,56 @@ export function SourceBar(props: SourceBarProps) {
   })
 
   return (
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 overflow-hidden">
-      <section
-        aria-label="Source editor"
-        aria-hidden={props.open ? undefined : 'true'}
-        inert={!props.open}
-        data-open={props.open ? '' : undefined}
-        class="border-edge bg-surface pointer-events-auto flex h-9 translate-y-full items-center gap-2 border-t px-3 text-xs transition-transform duration-150 ease-out data-open:translate-y-0 motion-reduce:transition-none sm:px-4"
+    <div class="flex w-full items-center gap-2 text-xs">
+      <input
+        ref={(el) => (inputEl = el)}
+        id="source-input"
+        type="text"
+        defaultValue={props.text}
+        spellcheck="false"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        aria-label="Single-line command source"
+        class="text-fg font-ui focus:bg-canvas h-7 min-w-0 flex-1 rounded-sm bg-transparent px-2 text-xs focus-visible:outline-1 focus-visible:-outline-offset-1"
+        onKeyDown={handleKeyDown}
+        onMouseDown={() => (preferredCol = null)}
+        onInput={(event) => commitInput(event instanceof InputEvent && event.isComposing)}
+        onCompositionStart={() => props.onCompositionStart()}
+        onCompositionEnd={() => commitInput()}
+        onFocus={() => props.onFocusChange(true)}
+        onBlur={() => props.onFocusChange(false)}
+      />
+      <Show when={copyStatus() === 'error'}>
+        <span role="alert" class="text-warn">
+          Copy manually
+        </span>
+      </Show>
+      <button
+        type="button"
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={submitSemicolon}
+        aria-label="Submit command"
+        title="Submit command (;)"
+        class="bar-button sm:hidden"
       >
-        <input
-          ref={(el) => (inputEl = el)}
-          id="source-input"
-          type="text"
-          defaultValue={props.text}
-          spellcheck="false"
-          autocomplete="off"
-          autocorrect="off"
-          autocapitalize="off"
-          aria-label="Single-line command source"
-          class="bg-canvas border-edge text-fg font-ui h-7 min-w-0 flex-1 rounded border px-2 text-xs outline-none"
-          onKeyDown={handleKeyDown}
-          onMouseDown={() => (preferredCol = null)}
-          onInput={(event) => commitInput(event instanceof InputEvent && event.isComposing)}
-          onCompositionEnd={() => commitInput()}
-          onFocus={() => props.onFocusChange(true)}
-          onBlur={() => props.onFocusChange(false)}
-        />
-        <Show when={props.hasNonAscii}>
-          <span
-            class="text-warn shrink-0"
-            title="OpenType OS commands support printable ASCII (0x20–0x7E)"
-          >
-            ASCII only
-          </span>
+        <CornerDownLeftIcon class="size-3.5" />
+      </button>
+      <button
+        type="button"
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={handleCopy}
+        aria-label={copyStatus() === 'copied' ? 'Copied' : 'Copy source'}
+        title={copyStatus() === 'copied' ? 'Copied' : 'Copy source'}
+        class="bar-button"
+      >
+        <Show when={copyStatus() === 'copied'} fallback={<CopyIcon class="size-3.5" />}>
+          <CheckIcon class="text-success size-3.5" />
         </Show>
-        <div class="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={submitSemicolon}
-            aria-label="Submit command"
-            title="Submit command (;)"
-            class="text-fg-muted hover:bg-subtle hover:text-fg inline-flex size-7 cursor-pointer items-center justify-center rounded transition-colors duration-150"
-          >
-            <CornerDownLeftIcon class="size-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleCopy}
-            aria-label={copied() ? 'Copied' : 'Copy source'}
-            title={copied() ? 'Copied' : 'Copy source'}
-            class="text-fg-muted hover:bg-subtle hover:text-fg inline-flex size-7 cursor-pointer items-center justify-center rounded transition-colors duration-150"
-          >
-            <Show when={copied()} fallback={<CopyIcon class="size-3.5" />}>
-              <CheckIcon class="text-success size-3.5" />
-            </Show>
-          </button>
-        </div>
-      </section>
+      </button>
+      <button type="button" onClick={props.onClose} class="bar-button hidden sm:inline-flex">
+        Esc
+      </button>
     </div>
   )
 }

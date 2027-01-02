@@ -1,5 +1,5 @@
 export const CARET = '\u034F'
-export const INITIAL_INPUT = '$help;llm what is opentype os;chrome about:help;'
+export const INITIAL_INPUT = '$'
 
 const HTML_ENTITIES = ['&lt;', '&gt;', '&amp;', '&nbsp;'] as const
 const HTML_ENTITY_PREFIXES = HTML_ENTITIES.map((entity) => entity.slice(0, -1))

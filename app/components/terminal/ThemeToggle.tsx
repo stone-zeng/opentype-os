@@ -51,11 +51,7 @@ export function ThemeToggle() {
   })
 
   return (
-    <div
-      role="radiogroup"
-      aria-label="Color theme"
-      class="border-edge bg-canvas inline-flex items-center rounded-md border p-0.5"
-    >
+    <div role="radiogroup" aria-label="Color theme" class="flex items-center max-sm:ml-auto">
       {THEME_OPTIONS.map((option) => {
         const Icon = THEME_ICONS[option]
         return (
@@ -66,7 +62,7 @@ export function ThemeToggle() {
             aria-label={`Use ${THEME_LABELS[option].toLowerCase()} theme`}
             title={THEME_LABELS[option]}
             onClick={() => selectTheme(option)}
-            class="hover:text-fg aria-checked:bg-subtle aria-checked:text-fg inline-flex size-6 cursor-pointer items-center justify-center rounded transition-colors duration-150"
+            class="bar-button"
           >
             <Icon class="size-3.5" />
           </button>

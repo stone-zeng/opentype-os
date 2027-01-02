@@ -1,24 +1,22 @@
-import { Show } from 'solid-js'
+import type { JSX } from '@solidjs/web'
+import { createEffect, Show } from 'solid-js'
+import type { StatusSummaryItem } from '../../terminal/controls'
+import type { FontLoadStatus } from '../../terminal/fontLoader'
 import {
+  AdjustmentsHorizontalIcon,
+  BookIcon,
   BrandBilibiliIcon,
   BrandGithubIcon,
   BrandXIcon,
+  ChevronDownIcon,
   CodeIcon,
   CornerDownLeftIcon,
 } from '../icons'
-// import { ThemeToggle } from './ThemeToggle'
+import { ThemeToggle } from './ThemeToggle'
 
 const LINKS = [
-  {
-    href: 'https://github.com/stone-zeng/opentype-os',
-    label: 'GitHub',
-    icon: BrandGithubIcon,
-  },
-  {
-    href: 'https://x.com/xiangdong_zeng/status/2136542240889774455',
-    label: 'X',
-    icon: BrandXIcon,
-  },
+  { href: 'https://github.com/stone-zeng/opentype-os', label: 'GitHub', icon: BrandGithubIcon },
+  { href: 'https://x.com/xiangdong_zeng/status/2136542240889774455', label: 'X', icon: BrandXIcon },
   {
     href: 'https://www.bilibili.com/video/BV1aYSLzzEJo',
     label: 'Bilibili',
@@ -26,68 +24,156 @@ const LINKS = [
   },
 ] as const
 
+const TOOLS = [
+  { id: 'guide', label: 'Guide', icon: BookIcon },
+  { id: 'controls', label: 'Controls', icon: AdjustmentsHorizontalIcon },
+  { id: 'source', label: 'Source', icon: CodeIcon },
+] as const
+
+export type Panel = 'about' | (typeof TOOLS)[number]['id']
+
 interface StatusBarProps {
+  panel: Panel | null
   hasNonAscii: boolean
-  sourceOpen: boolean
-  onToggleSource: () => void
+  summaryItems: readonly StatusSummaryItem[]
+  fontStatus: FontLoadStatus
+  onRetryFont: () => void
+  onToggle: (panel: Panel) => void
   onSubmit: () => void
+  prompt: JSX.Element
+  children: JSX.Element
+}
+
+export function BarPanel(props: {
+  id: Panel
+  active: Panel | null
+  label: string
+  children: JSX.Element
+}) {
+  let panel!: HTMLElement
+  createEffect(
+    () => props.active === props.id,
+    (open) => {
+      if (open && document.activeElement?.matches('button:focus-visible')) {
+        const target =
+          panel.querySelector('input') ?? panel.querySelector<HTMLElement>('a, button:enabled')
+        target?.focus({ preventScroll: true })
+      }
+    },
+  )
+  return (
+    <section
+      ref={(el) => (panel = el)}
+      id={`panel-${props.id}`}
+      aria-label={props.label}
+      aria-hidden={props.active === props.id ? undefined : 'true'}
+      inert={props.active !== props.id}
+      class="bar-panel"
+    >
+      {props.children}
+    </section>
+  )
 }
 
 export function StatusBar(props: StatusBarProps) {
+  const params = () =>
+    props.summaryItems
+      .filter((item) => item.kind === 'param')
+      .map((item) => item.label)
+      .join('  ')
+  const grid = () => props.summaryItems.find((item) => item.kind === 'grid')?.label
   return (
-    <footer
-      data-source-open={props.sourceOpen ? '' : undefined}
-      class="border-edge bg-surface text-fg-muted flex h-9 shrink-0 items-center justify-between gap-3 border-t px-3 text-xs transition-colors duration-150 data-source-open:border-transparent sm:px-4"
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <span class="min-w-0 truncate">&copy; 2026&ndash;2027 Xiangdong Zeng</span>
-        <Show when={props.hasNonAscii && !props.sourceOpen}>
-          <span
-            class="text-warn shrink-0"
-            title="OpenType OS commands support printable ASCII (0x20–0x7E)"
-          >
-            ASCII only
-          </span>
-        </Show>
+    <footer class="bg-surface text-fg-secondary relative shrink-0 text-xs tabular-nums">
+      <div class="bar-panels" data-open={props.panel !== null ? '' : undefined}>
+        <BarPanel id="about" active={props.panel} label="About OpenType OS">
+          <span class="mr-auto max-sm:basis-full">&copy; 2026–2027 Xiangdong Zeng</span>
+          <div class="flex items-center sm:gap-1">
+            {LINKS.map(({ href, label, icon: Icon }) => (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={label}
+                title={label}
+                class="bar-button"
+              >
+                <Icon class="size-4 sm:hidden" />
+                <span class="hidden sm:inline">{label}</span>
+              </a>
+            ))}
+          </div>
+          <ThemeToggle />
+        </BarPanel>
+        {props.children}
       </div>
-      <div class="flex shrink-0 items-center gap-1">
-        <Show when={!props.sourceOpen}>
-          <button
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => props.onSubmit()}
-            aria-label="Submit command"
-            title="Submit command (;)"
-            class="hover:bg-subtle hover:text-fg inline-flex size-7 cursor-pointer items-center justify-center rounded transition-colors duration-150 sm:hidden"
-          >
-            <CornerDownLeftIcon class="size-3.5" />
-          </button>
-        </Show>
+      <div class="bar-line">
         <button
           type="button"
-          onClick={() => props.onToggleSource()}
-          aria-pressed={props.sourceOpen ? 'true' : 'false'}
-          aria-label="Toggle source editor"
-          title="Toggle source editor"
-          class="hover:bg-subtle hover:text-fg aria-pressed:bg-subtle aria-pressed:text-fg inline-flex h-7 cursor-pointer items-center gap-1.5 rounded px-2 transition-colors duration-150"
+          class="bar-button text-fg gap-1"
+          aria-label="About OpenType OS"
+          aria-expanded={props.panel === 'about' ? 'true' : 'false'}
+          aria-controls="panel-about"
+          onClick={() => props.onToggle('about')}
         >
-          <CodeIcon class="size-3.5" />
-          <span class="hidden sm:inline">Source</span>
+          <span>
+            <span class="bar-name">OpenType </span>OS
+          </span>
+          <ChevronDownIcon class={props.panel === 'about' ? 'size-3' : 'size-3 rotate-180'} />
         </button>
-        <span class="bg-edge mx-1 h-3.5 w-px" aria-hidden="true" />
-        {/* <ThemeToggle /> */}
-        {LINKS.map(({ href, label, icon: Icon }) => (
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={label}
-            title={label}
-            class="hover:bg-subtle hover:text-fg inline-flex size-7 items-center justify-center rounded transition-colors duration-150"
+        <div class="bar-status flex min-w-0 items-center gap-2 whitespace-nowrap">
+          <Show when={props.fontStatus === 'slow' || props.fontStatus === 'error'}>
+            <button type="button" class="bar-button text-danger" onClick={props.onRetryFont}>
+              Retry font
+            </button>
+          </Show>
+          <Show when={props.hasNonAscii}>
+            <span
+              role="status"
+              class="text-warn"
+              title="OpenType OS commands support printable ASCII (0x20–0x7E)"
+            >
+              ASCII only
+            </span>
+          </Show>
+          <Show
+            when={!props.hasNonAscii && props.fontStatus === 'ready' && props.panel !== 'controls'}
           >
-            <Icon />
-          </a>
-        ))}
+            <Show when={params()} fallback={<span class="bar-grid text-fg-muted">{grid()}</span>}>
+              <span class="bar-param text-accent truncate whitespace-pre" title={params()}>
+                {params()}
+              </span>
+            </Show>
+          </Show>
+        </div>
+        {props.prompt}
+        <div class="ml-auto flex shrink-0 items-center sm:gap-1">
+          <Show when={props.panel !== 'source'}>
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={props.onSubmit}
+              aria-label="Submit command"
+              title="Submit command (;)"
+              class="bar-button sm:hidden"
+            >
+              <CornerDownLeftIcon class="size-4" />
+            </button>
+          </Show>
+          {TOOLS.map(({ id, label, icon: Icon }) => (
+            <button
+              type="button"
+              class="bar-button"
+              aria-controls={`panel-${id}`}
+              aria-expanded={props.panel === id ? 'true' : 'false'}
+              aria-label={label}
+              title={label}
+              onClick={() => props.onToggle(id)}
+            >
+              <Icon class="size-4" />
+              <span class="hidden sm:inline">{label}</span>
+            </button>
+          ))}
+        </div>
       </div>
     </footer>
   )

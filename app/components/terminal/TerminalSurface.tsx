@@ -1,6 +1,7 @@
 import type { JSX } from '@solidjs/web'
-import { createEffect, createMemo, createSignal, onSettled } from 'solid-js'
+import { createEffect, createMemo, createSignal, onSettled, Show } from 'solid-js'
 import { clampSelection, renderCaretText, type SelectionRange } from '../../terminal/edit'
+import { OS_FONT_SIZE_LABEL, type FontLoadStatus } from '../../terminal/fontLoader'
 import type { ResolvedLayout } from '../../terminal/layout'
 import {
   ensurePromptOnElement,
@@ -12,6 +13,7 @@ import {
 const BLINK_HALF_PERIOD_MS = 530
 
 export interface TerminalSurfaceHandle {
+  getText: () => string
   syncFromExternal: (value: string, start: number, end: number) => void
   syncSelection: (start: number, end: number) => void
   focus: () => void
@@ -23,6 +25,13 @@ interface TerminalSurfaceProps {
   selection: SelectionRange
   externalFocused?: boolean
   layout?: ResolvedLayout
+  fontVariationSettings?: string
+  displayOverride?: string | null
+  fontStatus?: FontLoadStatus
+  showLoadingOverlay?: boolean
+  onRetryFont?: () => void
+  onOpenSource?: () => void
+  onCompositionStart?: () => void
   onChange: (value: string, selection: SelectionRange) => void
   onSelectionChange: (selection: SelectionRange) => void
   onReady?: (handle: TerminalSurfaceHandle | undefined) => void
@@ -38,21 +47,17 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
   let inputEl!: HTMLTextAreaElement
   let preferredCol: number | null = null
   let hasFocusedOnce = false
-  let composing = false
   let lastSelection: SelectionRange | null = null
 
   const hasActiveCaret = createMemo(() => selfFocused() || Boolean(props.externalFocused))
   const shouldBlink = createMemo(() => !reducedMotion() && !pageHidden())
 
-  const displayText = createMemo(() => renderCaretText(props.text, props.selection.start, true))
+  const displayText = createMemo(() => {
+    if (props.displayOverride != null) return props.displayOverride
+    return renderCaretText(props.text, props.selection.start, true)
+  })
 
   const resetBlink = () => setBlinkTick((n) => n + 1)
-
-  const syncFromPropsIfNeeded = () => {
-    if (composing || inputEl.value === props.text) return
-    inputEl.value = props.text
-    lastSelection = clampSelection(props.text, props.selection.start, props.selection.end)
-  }
 
   const getRestoredSelection = (): SelectionRange => {
     if (!hasFocusedOnce || !lastSelection) {
@@ -73,7 +78,6 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
 
   const commitInput = (isComposing = false) => {
     preferredCol = null
-    composing = isComposing
     if (!isComposing) ensurePromptOnElement(inputEl)
     const range = readSelection(inputEl)
     lastSelection = range
@@ -96,7 +100,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
     if (event.button !== 0) return
     preferredCol = null
     event.preventDefault()
-    syncFromPropsIfNeeded()
+
     const target = getRestoredSelection()
     lastSelection = target
     if (document.activeElement !== inputEl) {
@@ -109,7 +113,6 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
   }
 
   const handleFocus = () => {
-    syncFromPropsIfNeeded()
     const target = getRestoredSelection()
     lastSelection = target
     inputEl.setSelectionRange(target.start, target.end)
@@ -123,6 +126,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
   }
 
   const handle: TerminalSurfaceHandle = {
+    getText: () => inputEl.value,
     syncFromExternal: (value, start, end) => {
       if (inputEl.value !== value) inputEl.value = value
       const range = clampSelection(value, start, end)
@@ -141,7 +145,6 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       }
     },
     focus: () => {
-      syncFromPropsIfNeeded()
       const target = getRestoredSelection()
       inputEl.focus({ preventScroll: true })
       inputEl.setSelectionRange(target.start, target.end)
@@ -150,7 +153,6 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       resetBlink()
     },
     submitSemicolon: () => {
-      syncFromPropsIfNeeded()
       if (document.activeElement !== inputEl) {
         const target = getRestoredSelection()
         inputEl.focus({ preventScroll: true })
@@ -213,9 +215,23 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
   const containerStyle = createMemo(
     () => (props.layout?.cssVars ?? undefined) as JSX.CSSProperties | undefined,
   )
-  const preStyle = createMemo<JSX.CSSProperties | undefined>(() =>
-    props.layout ? { 'font-feature-settings': props.layout.fontFeatureSettings } : undefined,
-  )
+  const preStyle = createMemo<JSX.CSSProperties | undefined>(() => {
+    const style: JSX.CSSProperties = {}
+    if (props.layout) style['font-feature-settings'] = props.layout.fontFeatureSettings
+    if (props.fontVariationSettings) {
+      style['font-variation-settings'] = props.fontVariationSettings
+    }
+    return Object.keys(style).length > 0 ? style : undefined
+  })
+
+  const preClass = createMemo(() => {
+    const classes = [
+      "font-os-color font-features-['ss11'_1,'ss12'_1] leading-none select-none sm:font-features-[normal] lg:font-features-['ss13'_1]",
+      props.displayOverride != null ? 'whitespace-pre-wrap' : 'whitespace-pre',
+    ]
+    if (props.showLoadingOverlay) classes.push('opacity-0')
+    return classes.join(' ')
+  })
 
   return (
     <div
@@ -224,18 +240,57 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       onMouseDown={handleMouseDown}
     >
       <div
-        class="relative min-h-(--screen-h) min-w-(--screen-w) text-base md:text-lg lg:text-xl xl:text-2xl"
+        class="terminal-scale relative min-h-(--screen-h) w-(--screen-w)"
         style={containerStyle()}
       >
         <pre
           id="display"
-          data-cursor={cursorHidden() ? 'off' : undefined}
-          class="font-os-color font-features-['ss11'_1,'ss12'_1] leading-none whitespace-pre select-none sm:font-features-[normal] lg:font-features-['ss13'_1]"
+          data-cursor={cursorHidden() || props.displayOverride != null ? 'off' : undefined}
+          class={preClass()}
           style={preStyle()}
           aria-hidden="true"
         >
           {displayText()}
         </pre>
+        <Show when={props.showLoadingOverlay}>
+          <div class="text-fg-muted pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center text-xs">
+            <Show when={props.fontStatus === 'loading'}>
+              <p>Loading OpenType OS font ({OS_FONT_SIZE_LABEL})…</p>
+            </Show>
+            <Show when={props.fontStatus === 'slow'}>
+              <p>Still loading OpenType OS font ({OS_FONT_SIZE_LABEL})…</p>
+              <button
+                type="button"
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={() => props.onRetryFont?.()}
+                class="border-edge bg-surface text-fg hover:bg-subtle pointer-events-auto inline-flex h-7 cursor-pointer items-center rounded border px-2.5 transition-colors duration-150"
+              >
+                Retry
+              </button>
+            </Show>
+            <Show when={props.fontStatus === 'error'}>
+              <p class="text-danger">Could not load OpenType OS font.</p>
+              <div class="pointer-events-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={() => props.onRetryFont?.()}
+                  class="border-edge bg-surface text-fg hover:bg-subtle inline-flex h-7 cursor-pointer items-center rounded border px-2.5 transition-colors duration-150"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={() => props.onOpenSource?.()}
+                  class="border-edge bg-surface text-fg-secondary hover:bg-subtle hover:text-fg inline-flex h-7 cursor-pointer items-center rounded border px-2.5 transition-colors duration-150"
+                >
+                  Open Source
+                </button>
+              </div>
+            </Show>
+          </div>
+        </Show>
         <textarea
           ref={(el) => (inputEl = el)}
           id="input"
@@ -249,7 +304,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
           defaultValue={props.text}
           onKeyDown={handleKeyDown}
           onInput={(event) => commitInput(event instanceof InputEvent && event.isComposing)}
-          onCompositionStart={() => (composing = true)}
+          onCompositionStart={props.onCompositionStart}
           onCompositionEnd={() => commitInput()}
           onFocus={handleFocus}
           onBlur={handleBlur}

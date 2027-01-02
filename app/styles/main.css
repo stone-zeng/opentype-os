@@ -46,6 +46,8 @@
 @theme inline {
   --font-os-color: 'OpenType OS Color', 'Geist Mono UI', monospace;
   --font-ui: 'Geist Mono UI', ui-monospace, monospace;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
 
   --color-canvas: var(--ui-canvas);
   --color-surface: var(--ui-surface);
@@ -119,6 +121,134 @@
   }
 }
 
+@layer components {
+  .bar-line,
+  .bar-panel {
+    @apply border-edge bg-surface flex min-h-9 items-center gap-2 border-t px-2 py-1 sm:px-3;
+  }
+
+  .bar-line {
+    @apply relative flex-wrap gap-y-0;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  }
+
+  .bar-button {
+    @apply inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded px-2 whitespace-nowrap disabled:cursor-default disabled:opacity-40;
+    transition:
+      background-color 100ms,
+      color 100ms;
+  }
+
+  .bar-button:is(
+    :hover:not(:disabled),
+    [aria-expanded='true'],
+    [aria-current='step'],
+    [aria-checked='true']
+  ) {
+    @apply bg-subtle text-fg;
+  }
+
+  .bar-prompt {
+    @apply text-fg-secondary flex min-w-0 flex-1 items-center gap-2;
+  }
+
+  .bar-line:has(.bar-prompt) .bar-grid,
+  .bar-status:not(:has(span, button)) {
+    display: none;
+  }
+
+  .bar-range {
+    appearance: none;
+    background: linear-gradient(var(--ui-edge-strong), var(--ui-edge-strong)) center / 100% 2px
+      no-repeat;
+  }
+
+  .bar-range::-webkit-slider-thumb {
+    @apply bg-fg size-3 appearance-none rounded-full;
+  }
+
+  .bar-range::-moz-range-thumb {
+    @apply bg-fg size-3 rounded-full border-0;
+  }
+
+  /* Move the group on open and close. Switch panels in place. */
+  .bar-panels {
+    @apply absolute inset-x-0 bottom-full;
+    transform: translateY(6px);
+    transition: transform 100ms ease-in;
+  }
+
+  .bar-panels[data-open] {
+    transform: translateY(0);
+    transition: transform 150ms ease-out;
+  }
+
+  .bar-panels[data-open] + .bar-line {
+    border-top-color: transparent;
+  }
+
+  .bar-panel {
+    @apply absolute inset-x-0 bottom-0 flex-wrap overflow-y-auto;
+    max-height: 50dvh;
+    transition: opacity 120ms ease-out;
+  }
+
+  .bar-panel[inert] {
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .bar-panels:not([data-open]) .bar-panel {
+    transition-duration: 100ms;
+  }
+
+  @media (width < 25rem) {
+    .bar-line:has(.bar-param, [role='status'], .text-danger) .bar-name {
+      display: none;
+    }
+  }
+
+  @media (width < 64rem) {
+    .bar-prompt {
+      @apply order-first basis-full px-1;
+    }
+  }
+
+  @media (width < 40rem) {
+    .bar-line,
+    .bar-panel {
+      @apply gap-x-1 px-1;
+    }
+
+    .bar-grid {
+      display: none;
+    }
+
+    #source-input {
+      font-size: 1rem;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .bar-button {
+      @apply min-h-11 min-w-11;
+    }
+
+    .bar-range {
+      @apply h-11;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bar-panels,
+    .bar-panels[data-open],
+    .bar-panel,
+    .bar-button {
+      transition: none;
+    }
+  }
+}
+
 #display {
   font-palette: --cursor-light-on;
 }
@@ -178,5 +308,34 @@
     --term-h: 31.23em;
     --screen-w: calc(var(--term-w) + var(--vga-gap) + var(--vga-size));
     --screen-h: var(--term-h);
+  }
+}
+
+/* Smoothly cap desktop terminal font size to avoid vertical scrolling on shorter screens */
+.terminal-scale {
+  font-size: 1rem;
+}
+
+@media (width >= 640px) {
+  .terminal-scale {
+    font-size: clamp(0.8125rem, calc((100dvh - 10.5rem) / 31.23), 1rem);
+  }
+}
+
+@media (width >= 768px) {
+  .terminal-scale {
+    font-size: clamp(0.875rem, calc((100dvh - 10.5rem) / 31.23), 1.125rem);
+  }
+}
+
+@media (width >= 1024px) {
+  .terminal-scale {
+    font-size: clamp(0.875rem, calc((100dvh - 10.5rem) / 31.23), 1.25rem);
+  }
+}
+
+@media (width >= 1280px) {
+  .terminal-scale {
+    font-size: clamp(0.875rem, calc((100dvh - 10.5rem) / 31.23), 1.5rem);
   }
 }

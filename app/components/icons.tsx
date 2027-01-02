@@ -112,3 +112,70 @@ export function CornerDownLeftIcon(props: IconProps) {
     </TablerIcon>
   )
 }
+
+export function AdjustmentsHorizontalIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M14 6m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+      <path d="M4 6l8 0" />
+      <path d="M16 6l4 0" />
+      <path d="M8 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+      <path d="M4 12l2 0" />
+      <path d="M10 12l10 0" />
+      <path d="M17 18m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+      <path d="M4 18l11 0" />
+      <path d="M19 18l1 0" />
+    </TablerIcon>
+  )
+}
+
+export function XIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M18 6l-12 12" />
+      <path d="M6 6l12 12" />
+    </TablerIcon>
+  )
+}
+
+export function RefreshIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" />
+      <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" />
+    </TablerIcon>
+  )
+}
+
+export function BookIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14" />
+    </TablerIcon>
+  )
+}
+
+export function ChevronDownIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M6 9l6 6l6 -6" />
+    </TablerIcon>
+  )
+}
+
+export function MinusIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M5 12l14 0" />
+    </TablerIcon>
+  )
+}
+
+export function PlusIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M12 5l0 14" />
+      <path d="M5 12l14 0" />
+    </TablerIcon>
+  )
+}
