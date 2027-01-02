@@ -1,150 +1,260 @@
-import { createSignal, onSettled } from 'solid-js'
+import type { JSX } from '@solidjs/web'
+import { createEffect, createMemo, createSignal, onSettled } from 'solid-js'
+import { clampSelection, renderCaretText, type SelectionRange } from '../../terminal/edit'
+import type { ResolvedLayout } from '../../terminal/layout'
 import {
-  INITIAL_INPUT,
-  ensurePromptValue,
-  moveCommandPosition,
-  renderCaretText,
-} from '../../terminal/edit'
+  ensurePromptOnElement,
+  handlePromptKeyDown,
+  insertSemicolonOnElement,
+  readSelection,
+} from './promptInput'
 
 const BLINK_HALF_PERIOD_MS = 530
 
-export function TerminalSurface() {
-  const [displayText, setDisplayText] = createSignal(INITIAL_INPUT)
+export interface TerminalSurfaceHandle {
+  syncFromExternal: (value: string, start: number, end: number) => void
+  syncSelection: (start: number, end: number) => void
+  focus: () => void
+  submitSemicolon: () => void
+}
+
+interface TerminalSurfaceProps {
+  text: string
+  selection: SelectionRange
+  externalFocused?: boolean
+  layout?: ResolvedLayout
+  onChange: (value: string, selection: SelectionRange) => void
+  onSelectionChange: (selection: SelectionRange) => void
+  onReady?: (handle: TerminalSurfaceHandle | undefined) => void
+}
+
+export function TerminalSurface(props: TerminalSurfaceProps) {
   const [cursorHidden, setCursorHidden] = createSignal(false)
+  const [selfFocused, setSelfFocused] = createSignal(false)
+  const [reducedMotion, setReducedMotion] = createSignal(false)
+  const [pageHidden, setPageHidden] = createSignal(false)
+  const [blinkTick, setBlinkTick] = createSignal(0)
 
   let inputEl!: HTMLTextAreaElement
-  let reducedMotion: MediaQueryList | undefined
-  let blinkTimer: number | undefined
   let preferredCol: number | null = null
+  let hasFocusedOnce = false
+  let composing = false
+  let lastSelection: SelectionRange | null = null
 
-  const stopBlink = () => {
-    clearInterval(blinkTimer)
-    blinkTimer = undefined
-    setCursorHidden(false)
+  const hasActiveCaret = createMemo(() => selfFocused() || Boolean(props.externalFocused))
+  const shouldBlink = createMemo(() => !reducedMotion() && !pageHidden())
+
+  const displayText = createMemo(() => renderCaretText(props.text, props.selection.start, true))
+
+  const resetBlink = () => setBlinkTick((n) => n + 1)
+
+  const syncFromPropsIfNeeded = () => {
+    if (composing || inputEl.value === props.text) return
+    inputEl.value = props.text
+    lastSelection = clampSelection(props.text, props.selection.start, props.selection.end)
   }
 
-  const startBlink = () => {
-    stopBlink()
-    if (reducedMotion?.matches || document.hidden) return
-    blinkTimer = window.setInterval(
-      () => setCursorHidden((hidden) => !hidden),
-      BLINK_HALF_PERIOD_MS,
-    )
-  }
-
-  const syncDisplay = () =>
-    setDisplayText(
-      renderCaretText(inputEl.value, inputEl.selectionStart, document.activeElement === inputEl),
-    )
-
-  const handleActivity = () => {
-    syncDisplay()
-    startBlink()
-  }
-
-  const ensurePrompt = () => {
-    const next = ensurePromptValue(inputEl.value, inputEl.selectionStart, inputEl.selectionEnd)
-    if (!next.changed) return
-    inputEl.value = next.value
-    if (next.selectionStart !== null && next.selectionEnd !== null) {
-      inputEl.setSelectionRange(next.selectionStart, next.selectionEnd)
+  const getRestoredSelection = (): SelectionRange => {
+    if (!hasFocusedOnce || !lastSelection) {
+      hasFocusedOnce = true
+      const end = inputEl.value.length
+      lastSelection = { start: end, end }
+      return lastSelection
     }
+    return clampSelection(inputEl.value, lastSelection.start, lastSelection.end)
+  }
+
+  const notifySelection = () => {
+    const range = readSelection(inputEl)
+    lastSelection = range
+    props.onSelectionChange(range)
+    resetBlink()
   }
 
   const commitInput = (isComposing = false) => {
     preferredCol = null
-    if (!isComposing) ensurePrompt()
-    handleActivity()
+    composing = isComposing
+    if (!isComposing) ensurePromptOnElement(inputEl)
+    const range = readSelection(inputEl)
+    lastSelection = range
+    props.onChange(inputEl.value, range)
+    resetBlink()
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
-    if (plain && !event.isComposing && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-      event.preventDefault()
-      const { position, preferredCol: col } = moveCommandPosition(
-        inputEl.value,
-        inputEl.selectionStart,
-        event.key === 'ArrowUp' ? -1 : 1,
-        preferredCol,
-      )
-      preferredCol = col
-      inputEl.setSelectionRange(position, position)
-      handleActivity()
-      return
-    }
-
-    preferredCol = null
-    const { selectionStart: start, selectionEnd: end } = inputEl
-    const atPrompt = start === 1 && end === 1
-
-    if (event.key === 'Enter' && !event.isComposing) {
-      event.preventDefault()
-      const pos = start ?? inputEl.value.length
-      inputEl.setRangeText(';', pos, end ?? pos, 'end')
-      commitInput()
-    } else if (
-      (event.key === 'Backspace' && atPrompt) ||
-      (plain && event.key === 'ArrowLeft' && atPrompt)
-    ) {
-      event.preventDefault()
-    } else if (event.key === 'Delete' && start === 0 && end === 0) {
-      event.preventDefault()
-      inputEl.setSelectionRange(1, 1)
-    } else if (plain && event.key === 'Home') {
-      event.preventDefault()
-      inputEl.setSelectionRange(1, 1)
-      handleActivity()
-    }
+    handlePromptKeyDown({
+      event,
+      el: inputEl,
+      preferredCol,
+      setPreferredCol: (col) => (preferredCol = col),
+      onCommit: () => commitInput(),
+      onSelectionMove: notifySelection,
+    })
   }
+
+  const handleMouseDown = (event: MouseEvent) => {
+    if (event.button !== 0) return
+    preferredCol = null
+    event.preventDefault()
+    syncFromPropsIfNeeded()
+    const target = getRestoredSelection()
+    lastSelection = target
+    if (document.activeElement !== inputEl) {
+      inputEl.focus({ preventScroll: true })
+    }
+    inputEl.setSelectionRange(target.start, target.end)
+    setSelfFocused(true)
+    props.onSelectionChange(target)
+    resetBlink()
+  }
+
+  const handleFocus = () => {
+    syncFromPropsIfNeeded()
+    const target = getRestoredSelection()
+    lastSelection = target
+    inputEl.setSelectionRange(target.start, target.end)
+    setSelfFocused(true)
+    props.onSelectionChange(target)
+    resetBlink()
+  }
+
+  const handleBlur = () => {
+    setSelfFocused(false)
+  }
+
+  const handle: TerminalSurfaceHandle = {
+    syncFromExternal: (value, start, end) => {
+      if (inputEl.value !== value) inputEl.value = value
+      const range = clampSelection(value, start, end)
+      lastSelection = range
+      hasFocusedOnce = true
+      if (document.activeElement === inputEl) {
+        inputEl.setSelectionRange(range.start, range.end)
+      }
+    },
+    syncSelection: (start, end) => {
+      const range = clampSelection(inputEl.value, start, end)
+      lastSelection = range
+      hasFocusedOnce = true
+      if (document.activeElement === inputEl) {
+        inputEl.setSelectionRange(range.start, range.end)
+      }
+    },
+    focus: () => {
+      syncFromPropsIfNeeded()
+      const target = getRestoredSelection()
+      inputEl.focus({ preventScroll: true })
+      inputEl.setSelectionRange(target.start, target.end)
+      setSelfFocused(true)
+      props.onSelectionChange(target)
+      resetBlink()
+    },
+    submitSemicolon: () => {
+      syncFromPropsIfNeeded()
+      if (document.activeElement !== inputEl) {
+        const target = getRestoredSelection()
+        inputEl.focus({ preventScroll: true })
+        inputEl.setSelectionRange(target.start, target.end)
+      }
+      insertSemicolonOnElement(inputEl)
+      commitInput()
+    },
+  }
+
+  createEffect(
+    () => ({ active: shouldBlink(), tick: blinkTick(), caret: props.selection.start }),
+    ({ active }) => {
+      setCursorHidden(false)
+      if (!active) return
+      const timer = window.setInterval(
+        () => setCursorHidden((hidden) => !hidden),
+        BLINK_HALF_PERIOD_MS,
+      )
+      return () => {
+        clearInterval(timer)
+        setCursorHidden(false)
+      }
+    },
+  )
 
   onSettled(() => {
     const controller = new AbortController()
     const { signal } = controller
-    reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+    setReducedMotion(media.matches)
+    setPageHidden(document.hidden)
 
     document.addEventListener(
       'selectionchange',
-      () => document.activeElement === inputEl && handleActivity(),
+      () => {
+        if (document.activeElement !== inputEl) return
+        notifySelection()
+      },
       { signal },
     )
-    document.addEventListener('visibilitychange', startBlink, { signal })
-    reducedMotion.addEventListener('change', startBlink, { signal })
+    document.addEventListener('visibilitychange', () => setPageHidden(document.hidden), { signal })
+    media.addEventListener('change', () => setReducedMotion(media.matches), { signal })
 
-    handleActivity()
+    props.onReady?.(handle)
+    if (document.activeElement === inputEl) {
+      const target = getRestoredSelection()
+      inputEl.setSelectionRange(target.start, target.end)
+      setSelfFocused(true)
+      props.onSelectionChange(target)
+    }
+
     return () => {
-      stopBlink()
+      props.onReady?.(undefined)
       controller.abort()
     }
   })
 
+  const containerStyle = createMemo(
+    () => (props.layout?.cssVars ?? undefined) as JSX.CSSProperties | undefined,
+  )
+  const preStyle = createMemo<JSX.CSSProperties | undefined>(() =>
+    props.layout ? { 'font-feature-settings': props.layout.fontFeatureSettings } : undefined,
+  )
+
   return (
-    <div class="relative m-auto min-h-(--screen-h) min-w-(--screen-w) text-base md:text-lg lg:text-xl xl:text-2xl">
-      <pre
-        id="display"
-        data-cursor={cursorHidden() ? 'off' : undefined}
-        class="font-os-color font-features-['ss11'_1,'ss12'_1] leading-none whitespace-pre select-none sm:font-features-[normal] lg:font-features-['ss13'_1]"
-        aria-hidden="true"
+    <div
+      data-focused={hasActiveCaret() ? '' : undefined}
+      class="bg-canvas border-edge data-focused:border-fg-muted/60 m-auto cursor-text rounded-lg border p-4 transition-colors duration-150 sm:p-5"
+      onMouseDown={handleMouseDown}
+    >
+      <div
+        class="relative min-h-(--screen-h) min-w-(--screen-w) text-base md:text-lg lg:text-xl xl:text-2xl"
+        style={containerStyle()}
       >
-        {displayText()}
-      </pre>
-      <textarea
-        ref={(el) => (inputEl = el)}
-        id="input"
-        class="absolute inset-0 h-full w-full resize-none text-transparent caret-transparent outline-none selection:bg-transparent"
-        aria-label="OpenType OS input"
-        spellcheck="false"
-        autocomplete="off"
-        autocorrect="off"
-        autocapitalize="off"
-        autofocus
-        defaultValue={INITIAL_INPUT}
-        onKeyDown={handleKeyDown}
-        onMouseDown={() => (preferredCol = null)}
-        onInput={(event) => commitInput(event instanceof InputEvent && event.isComposing)}
-        onCompositionEnd={() => commitInput()}
-        onFocus={handleActivity}
-        onBlur={syncDisplay}
-      />
+        <pre
+          id="display"
+          data-cursor={cursorHidden() ? 'off' : undefined}
+          class="font-os-color font-features-['ss11'_1,'ss12'_1] leading-none whitespace-pre select-none sm:font-features-[normal] lg:font-features-['ss13'_1]"
+          style={preStyle()}
+          aria-hidden="true"
+        >
+          {displayText()}
+        </pre>
+        <textarea
+          ref={(el) => (inputEl = el)}
+          id="input"
+          class="absolute inset-0 h-full w-full resize-none text-transparent caret-transparent outline-none selection:bg-transparent"
+          aria-label="OpenType OS input"
+          spellcheck="false"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          autofocus
+          defaultValue={props.text}
+          onKeyDown={handleKeyDown}
+          onInput={(event) => commitInput(event instanceof InputEvent && event.isComposing)}
+          onCompositionStart={() => (composing = true)}
+          onCompositionEnd={() => commitInput()}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+        />
+      </div>
     </div>
   )
 }

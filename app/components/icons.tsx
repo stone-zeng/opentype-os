@@ -77,3 +77,38 @@ export function BrandBilibiliIcon(props: IconProps) {
     </TablerIcon>
   )
 }
+
+export function CodeIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M7 8l-4 4l4 4" />
+      <path d="M17 8l4 4l-4 4" />
+      <path d="M14 4l-4 16" />
+    </TablerIcon>
+  )
+}
+
+export function CopyIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M7 7m0 2.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667z" />
+      <path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" />
+    </TablerIcon>
+  )
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M5 12l5 5l10 -10" />
+    </TablerIcon>
+  )
+}
+
+export function CornerDownLeftIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M18 6v6a3 3 0 0 1 -3 3h-10l4 -4m0 8l-4 -4" />
+    </TablerIcon>
+  )
+}
