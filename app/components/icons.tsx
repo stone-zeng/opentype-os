@@ -179,3 +179,29 @@ export function PlusIcon(props: IconProps) {
     </TablerIcon>
   )
 }
+
+export function PlayerPlayIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M7 4v16l13 -8z" />
+    </TablerIcon>
+  )
+}
+
+export function PlayerPauseIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M6 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z" />
+      <path d="M14 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z" />
+    </TablerIcon>
+  )
+}
+
+export function RepeatIcon(props: IconProps) {
+  return (
+    <TablerIcon class={props.class}>
+      <path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3" />
+      <path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3" />
+    </TablerIcon>
+  )
+}

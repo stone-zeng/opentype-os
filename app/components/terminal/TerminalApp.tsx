@@ -10,6 +10,7 @@ import {
   type FeatureKey,
   type FeaturesState,
 } from '../../data/controls'
+import { type VideoSpeed } from '../../data/videos'
 import { GUIDE_CHAPTERS, getChapterById, getNextChapterId } from '../../guide/chapters'
 import { createGuideRunner } from '../../guide/runner'
 import {
@@ -34,10 +35,13 @@ import {
   formatFontVariationSettings,
   formatStatusSummary,
   hasByeCommand,
+  resetAllControls,
   resetControlGroup,
+  restoreReplayDefaults,
 } from '../../terminal/controls'
 import { INITIAL_INPUT, hasNonAscii, type SelectionRange } from '../../terminal/edit'
 import { resolveLayout, type DebugView } from '../../terminal/layout'
+import { createVideoPlaybackController, detectVideoSpec } from '../../terminal/video'
 import { FontControls } from './FontControls'
 import { GuideBar, GuidePrompt } from './GuideBar'
 import { SourceBar, type SourceBarHandle } from './SourceBar'
@@ -56,6 +60,10 @@ export function TerminalApp() {
   const [features, setFeatures] = createSignal<FeaturesState>(cloneFeatures(DEFAULT_FEATURES))
 
   const [panel, setPanel] = createSignal<Panel | null>(null)
+  const [controlGroup, setControlGroup] = createSignal<ControlGroupId>('playback')
+  const [videoPlaying, setVideoPlaying] = createSignal(false)
+  const [videoSpeed, setVideoSpeed] = createSignal<VideoSpeed>(1)
+  const [videoLoop, setVideoLoop] = createSignal(false)
   const [sourceFocused, setSourceFocused] = createSignal(false)
 
   const [viewportWidth, setViewportWidth] = createSignal<number | null>(null)
@@ -111,9 +119,14 @@ export function TerminalApp() {
   }
 
   const openGuidePanel = (tool: GuidePanel) => {
-    if (tool === 'source') openSource()
-    else if (tool === 'playback') setPanel('controls')
-    else if (tool === null) closePanel()
+    if (tool === 'source') {
+      openSource()
+    } else if (tool === null) {
+      closePanel()
+    } else {
+      setControlGroup(tool)
+      setPanel('controls')
+    }
   }
 
   const togglePanel = (next: Panel) => {
@@ -132,7 +145,12 @@ export function TerminalApp() {
     }
   }
 
-  const applyFeatureChange = (feature: FeatureKey, value: boolean | string) => {
+  const applyFeatureChange = (
+    feature: FeatureKey,
+    value: boolean | string,
+    notifyGuide = false,
+  ) => {
+    const resolved = layout()
     setFeatures((prev) => {
       switch (feature) {
         case 'calt':
@@ -140,16 +158,44 @@ export function TerminalApp() {
           return typeof value === 'boolean' ? { ...prev, [feature]: value } : prev
         case 'debugView':
           return { ...prev, debugView: (value === '' ? null : value) as DebugView }
-        case 'layoutMode':
-          return value === 'auto' || value === 'manual' ? { ...prev, layoutMode: value } : prev
+        case 'layoutMode': {
+          if (value !== 'auto' && value !== 'manual') return prev
+          if (value === 'manual' && prev.layoutMode === 'auto' && resolved) {
+            return {
+              ...prev,
+              layoutMode: 'manual',
+              manual: {
+                topGraphics: resolved.topGraphics,
+                compactRows: resolved.compactRows,
+                wideCols: resolved.wideCols,
+              },
+            }
+          }
+          return { ...prev, layoutMode: value }
+        }
         case 'topGraphics':
         case 'compactRows':
-        case 'wideCols':
-          return typeof value === 'boolean'
-            ? { ...prev, manual: { ...prev.manual, [feature]: value } }
-            : prev
+        case 'wideCols': {
+          if (typeof value !== 'boolean') return prev
+          const baseManual =
+            prev.layoutMode === 'auto' && resolved
+              ? {
+                  topGraphics: resolved.topGraphics,
+                  compactRows: resolved.compactRows,
+                  wideCols: resolved.wideCols,
+                }
+              : prev.manual
+          return {
+            ...prev,
+            layoutMode: 'manual',
+            manual: { ...baseManual, [feature]: value },
+          }
+        }
       }
     })
+    if (notifyGuide) {
+      guideRunner.handleUserEvent({ kind: 'feature', feature, value })
+    }
   }
 
   const markChapterComplete = (chapterId: string) => {
@@ -165,6 +211,7 @@ export function TerminalApp() {
     if (saveCurrent && guideState().chapterId === chapterId) return closePanel()
     const chapter = getChapterById(chapterId)
     if (!chapter) return
+    videoController.pause()
     const result = sessionManager.enterChapter(chapterId, saveCurrent ? currentSnapshot() : null)
     setPanel(null)
     applySessionSnapshot(result.snapshot)
@@ -208,6 +255,7 @@ export function TerminalApp() {
   })
 
   const exitGuide = () => {
+    videoController.pause()
     guideRunner.stop()
     setCanRestoreDraft(false)
     setPanel(null)
@@ -219,6 +267,7 @@ export function TerminalApp() {
     const chapterId = guideState().chapterId
     const chapter = chapterId ? getChapterById(chapterId) : undefined
     if (!chapterId || !chapter) return
+    videoController.pause()
     const fresh = sessionManager.replayChapter(chapterId, currentSnapshot())
     setCanRestoreDraft(true)
     setPanel(null)
@@ -233,6 +282,7 @@ export function TerminalApp() {
   }
 
   const replayIntro = () => {
+    videoController.pause()
     sessionManager.saveActive(currentSnapshot())
     guideRunner.stop()
     setCanRestoreDraft(false)
@@ -300,14 +350,69 @@ export function TerminalApp() {
     terminalHandle?.syncSelection(nextSelection.start, nextSelection.end)
   }
 
+  const handleSetCursor = (rawX: number, rawY: number) => {
+    const nextX = clampAxisValue('CURX', rawX)
+    const nextY = clampAxisValue('CURY', rawY)
+    const prev = axes()
+    if (prev.CURX === nextX && prev.CURY === nextY) return
+    setAxes({ ...prev, CURX: nextX, CURY: nextY })
+    if (prev.CURX !== nextX) {
+      guideRunner.handleUserEvent({ kind: 'axis', axis: 'CURX', value: nextX })
+    }
+    if (prev.CURY !== nextY) {
+      guideRunner.handleUserEvent({ kind: 'axis', axis: 'CURY', value: nextY })
+    }
+  }
+
+  const handleScrubTime = (value: number) => {
+    videoController.pause()
+    applyAxisChange('TIME', value, true)
+  }
+
+  const handleToggleVideoPlay = () => {
+    if (videoController.isPlaying()) {
+      videoController.pause()
+      guideRunner.handleUserEvent({ kind: 'action', action: 'videoPause' })
+    } else {
+      videoController.play()
+      guideRunner.handleUserEvent({ kind: 'action', action: 'videoPlay' })
+    }
+  }
+
+  const handleRestoreReplayDefaults = () => {
+    setAxes((prev) => restoreReplayDefaults(prev))
+    guideRunner.handleUserEvent({ kind: 'axis', axis: 'HIST', value: DEFAULT_AXES.HIST })
+    guideRunner.handleUserEvent({ kind: 'axis', axis: 'STEP', value: DEFAULT_AXES.STEP })
+  }
+
   const handleResetGroup = (group: ControlGroupId) => {
+    if (group === 'video') videoController.pause()
     const reset = resetControlGroup(group, axes(), features())
     setAxes(reset.axes)
     setFeatures(reset.features)
     if (group === 'playback') {
       guideRunner.handleUserEvent({ kind: 'axis', axis: 'HIST', value: reset.axes.HIST })
+    } else if (group === 'debugger') {
+      guideRunner.handleUserEvent({ kind: 'axis', axis: 'STEP', value: reset.axes.STEP })
     }
   }
+
+  const handleResetAllControls = () => {
+    videoController.pause()
+    const reset = resetAllControls()
+    setAxes(reset.axes)
+    setFeatures(reset.features)
+  }
+
+  const videoSpec = createMemo(() => detectVideoSpec(text()))
+  const videoController = createVideoPlaybackController({
+    getTime: () => axes().TIME,
+    getDurationSec: () => videoSpec().durationSec,
+    getSpeed: () => videoSpeed(),
+    getLoop: () => videoLoop(),
+    onCommitTime: (value) => applyAxisChange('TIME', value, true),
+    onPlayingChange: setVideoPlaying,
+  })
 
   const layout = createMemo(() => {
     const width = viewportWidth()
@@ -367,6 +472,7 @@ export function TerminalApp() {
       'visibilitychange',
       () => {
         if (!document.hidden) return
+        videoController.pause()
         if (guideState().mode === 'intro') skipIntro()
         else guideRunner.pause()
       },
@@ -391,6 +497,7 @@ export function TerminalApp() {
     )
 
     return () => {
+      videoController.dispose()
       guideRunner.stop()
       controller.abort()
     }
@@ -459,11 +566,27 @@ export function TerminalApp() {
         </BarPanel>
         <BarPanel id="controls" active={panel()} label="Font controls">
           <FontControls
-            history={axes().HIST}
+            activeGroup={controlGroup()}
+            axes={axes()}
+            features={features()}
+            layout={layout()}
             hasBye={byePresent()}
             commandCount={commandCount()}
-            onChange={(value) => applyAxisChange('HIST', value, true)}
-            onReset={() => handleResetGroup('playback')}
+            videoSpec={videoSpec()}
+            videoPlaying={videoPlaying()}
+            videoSpeed={videoSpeed()}
+            videoLoop={videoLoop()}
+            onSelectGroup={setControlGroup}
+            onSetAxis={(axis, value) => applyAxisChange(axis, value, true)}
+            onSetCursor={handleSetCursor}
+            onSetFeature={(feature, value) => applyFeatureChange(feature, value, true)}
+            onScrubTime={handleScrubTime}
+            onToggleVideoPlay={handleToggleVideoPlay}
+            onCycleVideoSpeed={() => setVideoSpeed((speed) => (speed === 1 ? 2 : 1))}
+            onToggleVideoLoop={() => setVideoLoop((loop) => !loop)}
+            onRestoreReplayDefaults={handleRestoreReplayDefaults}
+            onResetGroup={handleResetGroup}
+            onResetAll={handleResetAllControls}
           />
         </BarPanel>
         <BarPanel id="source" active={panel()} label="Source editor">

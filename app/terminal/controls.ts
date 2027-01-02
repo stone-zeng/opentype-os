@@ -17,7 +17,7 @@ export function clampAxisValue(axis: AxisTag, value: number): number {
   const meta = AXIS_META[axis]
   if (!Number.isFinite(value)) return meta.defaultValue
   const clamped = Math.min(meta.max, Math.max(meta.min, value))
-  return meta.step === 1 ? Math.round(clamped) : clamped
+  return meta.step === 1 ? Math.round(clamped) : Math.round(clamped * 100) / 100
 }
 
 export function formatFontVariationSettings(axes: Readonly<AxesState>): string {
@@ -88,6 +88,48 @@ export function resetControlGroup(
   return { axes: nextAxes, features: nextFeatures }
 }
 
+export function isGroupModified(
+  group: ControlGroupId,
+  axes: Readonly<AxesState>,
+  features: Readonly<FeaturesState>,
+): boolean {
+  for (const tag of AXIS_ORDER) {
+    if (AXIS_META[tag].group === group && axes[tag] !== DEFAULT_AXES[tag]) {
+      return true
+    }
+  }
+  if (group === 'debugger') {
+    return features.debugView !== DEFAULT_FEATURES.debugView
+  }
+  if (group === 'display') {
+    return (
+      features.calt !== DEFAULT_FEATURES.calt ||
+      features.cv01 !== DEFAULT_FEATURES.cv01 ||
+      features.layoutMode !== DEFAULT_FEATURES.layoutMode
+    )
+  }
+  return false
+}
+
+export function resetAllControls(): { axes: AxesState; features: FeaturesState } {
+  return {
+    axes: cloneAxes(DEFAULT_AXES),
+    features: cloneFeatures(DEFAULT_FEATURES),
+  }
+}
+
+export function hasReplayConflictForVideo(axes: Readonly<AxesState>): boolean {
+  return axes.HIST !== DEFAULT_AXES.HIST || axes.STEP !== DEFAULT_AXES.STEP
+}
+
+export function restoreReplayDefaults(axes: Readonly<AxesState>): AxesState {
+  return {
+    ...cloneAxes(axes),
+    HIST: DEFAULT_AXES.HIST,
+    STEP: DEFAULT_AXES.STEP,
+  }
+}
+
 export interface StatusSummaryItem {
   label: string
   kind: 'param' | 'grid'
@@ -111,7 +153,7 @@ export function formatStatusSummary(input: {
     items.push({ label: `CUR ${axes.CURX},${axes.CURY}`, kind: 'param' })
   }
   if (axes.TIME !== DEFAULT_AXES.TIME) {
-    items.push({ label: `TIME ${axes.TIME}`, kind: 'param' })
+    items.push({ label: `TIME ${Number(axes.TIME.toFixed(1))}`, kind: 'param' })
   }
   if (features.debugView !== null) {
     items.push({ label: features.debugView, kind: 'param' })

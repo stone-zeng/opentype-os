@@ -7,7 +7,11 @@ import {
   formatStatusSummary,
   hasByeCommand,
   hasNonDefaultControls,
+  hasReplayConflictForVideo,
+  isGroupModified,
+  resetAllControls,
   resetControlGroup,
+  restoreReplayDefaults,
 } from './controls'
 import { resolveLayout } from './layout'
 
@@ -21,6 +25,7 @@ describe('clampAxisValue', () => {
 
   it('preserves decimals for TIME', () => {
     expect(clampAxisValue('TIME', 12.5)).toBe(12.5)
+    expect(clampAxisValue('TIME', 12.3456)).toBe(12.35)
     expect(clampAxisValue('TIME', -1)).toBe(0)
     expect(clampAxisValue('TIME', 1200)).toBe(1000)
     expect(clampAxisValue('TIME', Number.POSITIVE_INFINITY)).toBe(0)
@@ -80,6 +85,37 @@ describe('hasNonDefaultControls and resetControlGroup', () => {
     expect(debuggerReset.axes.STEP).toBe(65)
     expect(debuggerReset.features.debugView).toBeNull()
     expect(debuggerReset.axes.CURX).toBe(200)
+  })
+
+  it('tracks modified state per group and supports global reset', () => {
+    expect(isGroupModified('playback', DEFAULT_AXES, DEFAULT_FEATURES)).toBe(false)
+    expect(isGroupModified('debugger', DEFAULT_AXES, DEFAULT_FEATURES)).toBe(false)
+    expect(isGroupModified('cursor', DEFAULT_AXES, DEFAULT_FEATURES)).toBe(false)
+    expect(isGroupModified('video', DEFAULT_AXES, DEFAULT_FEATURES)).toBe(false)
+    expect(isGroupModified('display', DEFAULT_AXES, DEFAULT_FEATURES)).toBe(false)
+
+    const axes = { ...cloneAxes(DEFAULT_AXES), STEP: 8, CURY: 190, TIME: 12.5 }
+    const features = { ...cloneFeatures(DEFAULT_FEATURES), debugView: 'ss01' as const, cv01: true }
+    expect(isGroupModified('playback', axes, features)).toBe(false)
+    expect(isGroupModified('debugger', axes, features)).toBe(true)
+    expect(isGroupModified('cursor', axes, features)).toBe(true)
+    expect(isGroupModified('video', axes, features)).toBe(true)
+    expect(isGroupModified('display', axes, features)).toBe(true)
+
+    expect(resetAllControls()).toEqual({ axes: DEFAULT_AXES, features: DEFAULT_FEATURES })
+  })
+
+  it('detects and restores replay conflicts for video without clearing other axes', () => {
+    expect(hasReplayConflictForVideo(DEFAULT_AXES)).toBe(false)
+    const conflicted = { ...cloneAxes(DEFAULT_AXES), HIST: 2, STEP: 10, CURX: 210, TIME: 42 }
+    expect(hasReplayConflictForVideo(conflicted)).toBe(true)
+    expect(restoreReplayDefaults(conflicted)).toEqual({
+      HIST: 33,
+      STEP: 65,
+      CURX: 210,
+      CURY: 128,
+      TIME: 42,
+    })
   })
 })
 

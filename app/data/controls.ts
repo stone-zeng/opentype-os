@@ -18,6 +18,35 @@ export type FeatureKey =
 
 export type ControlGroupId = 'playback' | 'debugger' | 'cursor' | 'video' | 'display'
 
+export const CONTROL_GROUPS: readonly { readonly id: ControlGroupId; readonly label: string }[] = [
+  { id: 'playback', label: 'Playback' },
+  { id: 'debugger', label: 'Debugger' },
+  { id: 'cursor', label: 'Cursor' },
+  { id: 'video', label: 'Video' },
+  { id: 'display', label: 'Display' },
+]
+
+export const DEBUG_VIEWS: readonly {
+  readonly value: Exclude<DebugView, null>
+  readonly label: string
+}[] = [
+  { value: 'ss01', label: 'Registers' },
+  { value: 'ss02', label: 'Memory' },
+  { value: 'ss03', label: 'Disk' },
+  { value: 'ss04', label: 'Disasm' },
+  { value: 'ss05', label: 'IPC' },
+]
+
+export const MANUAL_LAYOUT_OPTIONS: readonly {
+  readonly key: keyof ManualLayout
+  readonly label: string
+  readonly tag: 'ss11' | 'ss12' | 'ss13'
+}[] = [
+  { key: 'topGraphics', label: 'Top Graphics', tag: 'ss11' },
+  { key: 'compactRows', label: '16 Rows', tag: 'ss12' },
+  { key: 'wideCols', label: '48 Cols', tag: 'ss13' },
+]
+
 export interface AxisMeta {
   readonly tag: AxisTag
   readonly label: string

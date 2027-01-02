@@ -143,7 +143,9 @@
     :hover:not(:disabled),
     [aria-expanded='true'],
     [aria-current='step'],
-    [aria-checked='true']
+    [aria-checked='true'],
+    [aria-selected='true'],
+    [aria-pressed='true']
   ) {
     @apply bg-subtle text-fg;
   }
