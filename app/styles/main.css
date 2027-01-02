@@ -145,7 +145,7 @@
   }
 
   .bar-prompt {
-    @apply text-fg-secondary flex min-w-0 flex-1 items-center gap-2;
+    @apply text-fg-secondary flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1;
   }
 
   .bar-line:has(.bar-prompt) .bar-grid,

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_AXES, cloneAxes } from '../data/controls'
+import { DEFAULT_AXES, cloneAxes, type AxisTag, type FeatureKey } from '../data/controls'
 import { GUIDE_CHAPTERS, INTRO_TEXT, getChapterById } from './chapters'
+import { GUIDE_COPY } from './copy'
 import {
   AFTER_EXECUTE_DELAY_MS,
   CHAR_DELAY_MS,
@@ -8,7 +9,7 @@ import {
   REDUCED_INTRO_HOLD_MS,
   createGuideRunner,
 } from './runner'
-import type { GuideClock, GuidePanel, GuideRunState } from './types'
+import { isWaitStep, type GuideClock, type GuidePanel, type GuideRunState } from './types'
 
 function createFakeClock() {
   let now = 0
@@ -65,6 +66,7 @@ function createHarness(options?: { reducedMotion?: boolean }) {
   const fakeClock = createFakeClock()
   let text = '$'
   const axes = cloneAxes(DEFAULT_AXES)
+  const features: Partial<Record<FeatureKey, boolean | string>> = {}
   const openedPanels: GuidePanel[] = []
   const introFrames: Array<string | null> = []
   const states: GuideRunState[] = []
@@ -86,7 +88,9 @@ function createHarness(options?: { reducedMotion?: boolean }) {
       onSetAxis: (axis, value) => {
         axes[axis] = value
       },
-      onSetFeature: () => undefined,
+      onSetFeature: (feature, value) => {
+        features[feature] = value
+      },
       onIntroComplete,
       onChapterComplete,
     },
@@ -99,9 +103,18 @@ function createHarness(options?: { reducedMotion?: boolean }) {
     setText: (value: string) => {
       text = value
     },
-    setAxis: (axis: 'HIST' | 'STEP', value: number) => {
+    getAxes: () => axes,
+    getFeatures: () => features,
+    setAxis: (axis: AxisTag, value: number) => {
       axes[axis] = value
       runner.handleUserEvent({ kind: 'axis', axis, value })
+    },
+    setFeature: (feature: FeatureKey, value: boolean | string) => {
+      features[feature] = value
+      runner.handleUserEvent({ kind: 'feature', feature, value })
+    },
+    triggerAction: (action: 'videoPlay' | 'videoPause' | 'openSource') => {
+      runner.handleUserEvent({ kind: 'action', action })
     },
     openedPanels,
     introFrames,
@@ -249,6 +262,162 @@ describe('guide tools', () => {
     h.runner.restoreChapterWait(chapter, edit, true)
     expect(h.runner.getState().waitSatisfied).toBe(true)
     expect(h.runner.getState().messageKey).toBe('ch02.editFirstDone')
+  })
+})
+
+describe('guide catalog invariants', () => {
+  it('defines 12 chapters with wait steps and Geist Mono UI-subset copy', () => {
+    expect(GUIDE_CHAPTERS.map((chapter) => chapter.id)).toEqual([
+      'ch01',
+      'ch02',
+      'ch03',
+      'ch04',
+      'ch05',
+      'ch06',
+      'ch07',
+      'ch08',
+      'ch09',
+      'ch10',
+      'ch11',
+      'ch12',
+    ])
+    for (const chapter of GUIDE_CHAPTERS) {
+      expect(chapter.steps.some((step) => isWaitStep(step))).toBe(true)
+    }
+
+    const uiSymbols = new Set('©·×–—…•←↑→↓↗−')
+    for (const [key, text] of Object.entries(GUIDE_COPY)) {
+      for (const ch of text) {
+        const code = ch.charCodeAt(0)
+        const allowed = (code >= 0x20 && code <= 0x7e) || uiSymbols.has(ch)
+        expect(allowed, `Unsupported char ${JSON.stringify(ch)} in ${key}`).toBe(true)
+      }
+    }
+  })
+})
+
+describe('guide runner chapters 03–12', () => {
+  it('completes chapter 03 (Graphics & QR) via Source edit and HIST=1', async () => {
+    const h = createHarness({ reducedMotion: true })
+    const ch03 = getChapterById('ch03')!
+
+    await h.runner.startChapter(ch03)
+    expect(h.getText()).toBe('$vga;qr hello;')
+    expect(h.openedPanels).toEqual(['source'])
+    expect(h.runner.getState().messageKey).toBe('ch03.editQr')
+
+    h.setText('$vga;qr opentype;')
+    h.runner.handleUserEvent({ kind: 'edit', text: h.getText() })
+    expect(h.runner.getState().waitSatisfied).toBe(true)
+    expect(h.runner.getState().messageKey).toBe('ch03.editQrDone')
+
+    expect(h.runner.advance()).toBe('continued')
+    await h.fakeClock.flushMicrotasks()
+    expect(h.openedPanels).toEqual(['source', 'playback'])
+    expect(h.runner.getState().messageKey).toBe('ch03.viewVga')
+
+    h.setAxis('HIST', 1)
+    await h.fakeClock.flushMicrotasks()
+    expect(h.runner.getState().messageKey).toBe('ch03.done')
+    expect(h.onChapterComplete).toHaveBeenCalledWith('ch03')
+  })
+
+  it('completes chapter 07 (LLM & OCR) across two replace parts', async () => {
+    const h = createHarness({ reducedMotion: true })
+    const ch07 = getChapterById('ch07')!
+
+    await h.runner.startChapter(ch07)
+    expect(h.getText()).toBe('$llm what is opentype os;')
+    expect(h.runner.getState().messageKey).toBe('ch07.tryLlm')
+
+    expect(h.runner.advance()).toBe('continued')
+    await h.fakeClock.flushMicrotasks()
+    expect(h.getText()).toBe('$glyph A 3C42423C42423C00;ocr A;edit A;row 4 .#....#.;ocr;')
+    expect(h.runner.getState().messageKey).toBe('ch07.editOcr')
+
+    h.setText('$glyph A 3C42423C42423C00;ocr A;edit A;row 4 .######.;ocr;')
+    h.runner.handleUserEvent({ kind: 'edit', text: h.getText() })
+    expect(h.runner.getState().waitSatisfied).toBe(true)
+    expect(h.runner.getState().messageKey).toBe('ch07.editOcrDone')
+
+    expect(h.runner.advance()).toBe('continued')
+    await h.fakeClock.flushMicrotasks()
+    expect(h.openedPanels.at(-1)).toBeNull()
+    expect(h.runner.getState().messageKey).toBe('ch07.done')
+    expect(h.onChapterComplete).toHaveBeenCalledWith('ch07')
+  })
+
+  it('holds chapter 09 (Games) on aimBow after moving CURY and finishes on advance', async () => {
+    const h = createHarness({ reducedMotion: true })
+    const ch09 = getChapterById('ch09')!
+
+    await h.runner.startChapter(ch09)
+    expect(h.getText()).toBe('$game bow 42;')
+    expect(h.openedPanels).toEqual(['cursor'])
+    expect(h.runner.getState().waitingStep?.kind).toBe('awaitAxis')
+    expect(h.runner.getState().waitSatisfied).toBe(false)
+    expect(h.onChapterComplete).not.toHaveBeenCalled()
+
+    h.setAxis('CURY', 190)
+    await h.fakeClock.flushMicrotasks()
+    expect(h.runner.getState().waitSatisfied).toBe(true)
+    expect(h.runner.getState().messageKey).toBe('ch09.aimBowDone')
+    expect(h.runner.getState().waitingStep?.key).toBe('ch09.aimBow')
+    expect(h.onChapterComplete).toHaveBeenCalledWith('ch09')
+    expect(h.runner.advance()).toBe('chapterEnd')
+  })
+
+  it('completes chapter 10 (Video) after scrub, play, and pause actions', async () => {
+    const h = createHarness({ reducedMotion: true })
+    const ch10 = getChapterById('ch10')!
+
+    await h.runner.startChapter(ch10)
+    expect(h.getText()).toBe('$play naiwa;')
+    expect(h.openedPanels).toEqual(['video'])
+    expect(h.runner.getState().messageKey).toBe('ch10.scrub')
+
+    h.setAxis('TIME', 120)
+    await h.fakeClock.flushMicrotasks()
+    expect(h.runner.getState().messageKey).toBe('ch10.play')
+
+    h.triggerAction('videoPlay')
+    await h.fakeClock.flushMicrotasks()
+    expect(h.runner.getState().messageKey).toBe('ch10.pause')
+
+    h.triggerAction('videoPause')
+    await h.fakeClock.flushMicrotasks()
+    expect(h.runner.getState().messageKey).toBe('ch10.done')
+    expect(h.onChapterComplete).toHaveBeenCalledWith('ch10')
+  })
+
+  it('completes chapter 12 (Compiler & Debugger) and transitions into the bye; finale', async () => {
+    const h = createHarness({ reducedMotion: true })
+    const ch12 = getChapterById('ch12')!
+
+    await h.runner.startChapter(ch12)
+    expect(h.getText()).toBe('$cc p a=65,do{out a,a++}while a<70;run p;')
+    expect(h.getAxes().HIST).toBe(33)
+    expect(h.openedPanels).toEqual(['debugger'])
+    expect(h.runner.getState().messageKey).toBe('ch12.openDisasm')
+
+    h.setFeature('debugView', 'ss04')
+    await h.fakeClock.flushMicrotasks()
+    expect(h.getAxes().STEP).toBe(0)
+    expect(h.runner.getState().messageKey).toBe('ch12.stepBytecode')
+
+    h.setAxis('STEP', 15)
+    await h.fakeClock.flushMicrotasks()
+    expect(h.runner.getState().messageKey).toBe('ch12.exploreViews')
+    expect(h.onChapterComplete).not.toHaveBeenCalled()
+
+    expect(h.runner.advance()).toBe('continued')
+    await h.fakeClock.flushMicrotasks()
+    expect(h.getFeatures().debugView).toBe('')
+    expect(h.getAxes().STEP).toBe(65)
+    expect(h.openedPanels.at(-1)).toBeNull()
+    expect(h.getText()).toBe('$cc p a=65,do{out a,a++}while a<70;run p;bye;')
+    expect(h.runner.getState().messageKey).toBe('ch12.finale')
+    expect(h.onChapterComplete).toHaveBeenCalledWith('ch12')
   })
 })
 

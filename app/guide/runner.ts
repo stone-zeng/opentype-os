@@ -54,9 +54,21 @@ export interface GuideRunner {
   stop: () => void
 }
 
-const EDIT_DONE_COPY: Partial<Record<GuideCopyKey, GuideCopyKey>> = {
+const STEP_DONE_COPY: Partial<Record<GuideCopyKey, GuideCopyKey>> = {
   'ch01.editHello': 'ch01.editHelloDone',
   'ch02.editFirst': 'ch02.editFirstDone',
+  'ch03.editQr': 'ch03.editQrDone',
+  'ch04.editRow': 'ch04.editRowDone',
+  'ch05.editText': 'ch05.editTextDone',
+  'ch06.editAxis': 'ch06.editAxisDone',
+  'ch07.tryLlm': 'ch07.tryLlmDone',
+  'ch07.editOcr': 'ch07.editOcrDone',
+  'ch08.editHtml': 'ch08.editHtmlDone',
+  'ch09.aimBow': 'ch09.aimBowDone',
+}
+
+function axisTags(axis: AxisTag | readonly AxisTag[]): readonly AxisTag[] {
+  return typeof axis === 'string' ? [axis] : axis
 }
 
 function matchesAxisWait(
@@ -83,7 +95,7 @@ export function createGuideRunner(options: GuideRunnerOptions): GuideRunner {
   let state: GuideRunState = { ...INITIAL_GUIDE_STATE }
   let baselineText = '$'
   let baselineCommandCount = 0
-  let baselineAxisValue = 0
+  let baselineAxes: Partial<Record<AxisTag, number>> = {}
 
   const emitState = (next: GuideRunState) => {
     state = next
@@ -125,7 +137,11 @@ export function createGuideRunner(options: GuideRunnerOptions): GuideRunner {
     baselineText = currentText
     baselineCommandCount = countCompletedCommands(currentText)
     if (step.kind === 'awaitAxis') {
-      baselineAxisValue = getAxes()[step.axis]
+      const currentAxes = getAxes()
+      baselineAxes = {}
+      for (const tag of axisTags(step.axis)) {
+        baselineAxes[tag] = currentAxes[tag]
+      }
     }
     emitState({
       mode: 'chapter',
@@ -135,7 +151,7 @@ export function createGuideRunner(options: GuideRunnerOptions): GuideRunner {
       interrupted: false,
       waitingStep: step,
       waitSatisfied: satisfied || step.kind === 'suggest',
-      messageKey: satisfied ? (EDIT_DONE_COPY[step.key] ?? step.key) : step.key,
+      messageKey: satisfied ? (STEP_DONE_COPY[step.key] ?? step.key) : step.key,
     })
     if (step.kind === 'suggest' && index === chapter.steps.length - 1) {
       callbacks.onChapterComplete(chapter.id)
@@ -332,10 +348,23 @@ export function createGuideRunner(options: GuideRunnerOptions): GuideRunner {
       } else if (wait.kind === 'awaitAxis') {
         if (
           event.kind === 'axis' &&
-          event.axis === wait.axis &&
-          matchesAxisWait(wait, event.value, baselineAxisValue)
+          axisTags(wait.axis).includes(event.axis) &&
+          matchesAxisWait(wait, event.value, baselineAxes[event.axis] ?? 0)
         ) {
-          void runFrom(activeChapter, state.stepIndex + 1)
+          if (wait.hold) {
+            if (!state.waitSatisfied) {
+              emitState({
+                ...state,
+                waitSatisfied: true,
+                messageKey: STEP_DONE_COPY[wait.key] ?? wait.key,
+              })
+              if (state.stepIndex === activeChapter.steps.length - 1) {
+                callbacks.onChapterComplete(activeChapter.id)
+              }
+            }
+          } else {
+            void runFrom(activeChapter, state.stepIndex + 1)
+          }
         }
       } else if (wait.kind === 'awaitFeature') {
         if (
@@ -359,7 +388,7 @@ export function createGuideRunner(options: GuideRunnerOptions): GuideRunner {
             emitState({
               ...state,
               waitSatisfied: true,
-              messageKey: EDIT_DONE_COPY[wait.key] ?? wait.key,
+              messageKey: STEP_DONE_COPY[wait.key] ?? wait.key,
             })
           }
         }

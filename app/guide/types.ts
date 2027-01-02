@@ -15,9 +15,10 @@ export type GuideWaitStep =
   | {
       readonly kind: 'awaitAxis'
       readonly key: GuideCopyKey
-      readonly axis: AxisTag
+      readonly axis: AxisTag | readonly AxisTag[]
       readonly target: number
       readonly op?: 'eq' | 'lte' | 'gte' | 'changed'
+      readonly hold?: boolean
     }
   | {
       readonly kind: 'awaitFeature'

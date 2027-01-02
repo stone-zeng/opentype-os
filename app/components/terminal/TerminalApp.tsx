@@ -10,6 +10,7 @@ import {
   type FeatureKey,
   type FeaturesState,
 } from '../../data/controls'
+import { type QuickExample } from '../../data/examples'
 import { type VideoSpeed } from '../../data/videos'
 import { GUIDE_CHAPTERS, getChapterById, getNextChapterId } from '../../guide/chapters'
 import { createGuideRunner } from '../../guide/runner'
@@ -292,8 +293,18 @@ export function TerminalApp() {
   }
 
   const handleGuideNext = () => {
-    const wait = guideState().waitingStep
-    if (wait?.kind !== 'awaitAxis') closePanel()
+    const state = guideState()
+    const chapter = state.chapterId ? getChapterById(state.chapterId) : undefined
+    const nextStep = chapter?.steps[state.stepIndex + 1]
+    const keepControlsOpen =
+      panel() === 'controls' &&
+      (nextStep?.kind === 'awaitAxis' ||
+        nextStep?.kind === 'awaitFeature' ||
+        nextStep?.kind === 'awaitAction' ||
+        nextStep?.kind === 'setAxis' ||
+        nextStep?.kind === 'setFeature' ||
+        nextStep?.kind === 'suggest')
+    if (!keepControlsOpen && nextStep?.kind !== 'openPanel') closePanel()
     if (guideRunner.advance() !== 'chapterEnd') return
     const currentId = guideState().chapterId
     const nextId = currentId ? getNextChapterId(currentId) : null
@@ -301,6 +312,31 @@ export function TerminalApp() {
       enterChapter(nextId)
     } else {
       exitGuide()
+    }
+  }
+
+  const handleLoadGuideSnippet = (command: string, options?: { resetCursor?: boolean }) => {
+    videoController.pause()
+    if (options?.resetCursor) {
+      setAxes((prev) => ({ ...prev, CURX: DEFAULT_AXES.CURX, CURY: DEFAULT_AXES.CURY }))
+    }
+    setTextProgrammatic(command)
+    sessionManager.saveActive(currentSnapshot())
+  }
+
+  const handleSelectExample = (example: QuickExample) => {
+    videoController.pause()
+    const reset = resetAllControls()
+    const nextAxes = example.axes ? { ...reset.axes, ...example.axes } : reset.axes
+    setAxes(nextAxes)
+    setFeatures(reset.features)
+    setTextProgrammatic(example.command)
+    sessionManager.saveActive(currentSnapshot())
+    if (example.openGroup) {
+      setControlGroup(example.openGroup)
+      setPanel('controls')
+    } else {
+      closePanel()
     }
   }
 
@@ -405,7 +441,7 @@ export function TerminalApp() {
     getDurationSec: () => videoSpec().durationSec,
     getSpeed: () => videoSpeed(),
     getLoop: () => videoLoop(),
-    onCommitTime: (value) => applyAxisChange('TIME', value, true),
+    onCommitTime: (value) => applyAxisChange('TIME', value, false),
     onPlayingChange: setVideoPlaying,
   })
 
@@ -541,6 +577,8 @@ export function TerminalApp() {
         prompt={
           <GuidePrompt
             state={guideState()}
+            text={text()}
+            onLoadSnippet={handleLoadGuideSnippet}
             onNext={handleGuideNext}
             onSkipIntro={skipIntro}
             onPause={guideRunner.pause}
@@ -553,6 +591,7 @@ export function TerminalApp() {
             completedIds={completedIds()}
             canRestoreDraft={canRestoreDraft()}
             onSelectChapter={enterChapter}
+            onSelectExample={handleSelectExample}
             onReplayIntro={replayIntro}
             onReplayChapter={replayChapter}
             onRestoreDraft={restoreDraft}
